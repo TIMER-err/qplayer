@@ -10,12 +10,12 @@ val okhttpVersion = qplayerPom.getElementsByTagName("okhttp.version").item(0).te
 
 android {
     namespace = "io.github.timer_err.qml4j.android"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "dev.t1m3.qplayer"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 120
         versionName = "2.3.1"
         manifestPlaceholders["appLabel"] = "QPlayer"
@@ -93,7 +93,7 @@ configurations.all {
 }
 
 // Lyricon's AAR was built with compileSdk 36, so AGP refuses it while this
-// app still targets 34. The library does not require API 36 at runtime.
+// app compiles with API 35. The library does not require API 36 at runtime.
 tasks.withType(com.android.build.gradle.internal.tasks.CheckAarMetadataTask::class.java)
     .configureEach { enabled = false }
 
