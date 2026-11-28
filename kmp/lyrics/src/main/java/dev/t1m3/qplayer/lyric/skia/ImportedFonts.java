@@ -109,7 +109,7 @@ public final class ImportedFonts implements Fonts.FileIndex {
             String key = family.toLowerCase(Locale.ROOT);
             displayNames.putIfAbsent(key, family);
             byFamily.computeIfAbsent(key, k -> new ArrayList<>())
-                    .add(new Entry(file, family, typeface.getFontStyle().getWeight()));
+                    .add(new Entry(file, family, SkiaInterop.weightOf(typeface)));
         } catch (Throwable ignored) {
             // Not a font, or one Skia can't parse — ignore the file.
         } finally {

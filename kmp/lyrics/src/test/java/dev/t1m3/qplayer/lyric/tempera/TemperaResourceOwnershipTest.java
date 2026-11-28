@@ -2,7 +2,7 @@ package dev.t1m3.qplayer.lyric.tempera;
 
 import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontMgr;
-import org.jetbrains.skia.FontStyle;
+import dev.t1m3.qplayer.lyric.skia.SkiaInterop;
 import org.jetbrains.skia.Typeface;
 import org.junit.Test;
 
@@ -13,8 +13,7 @@ public class TemperaResourceOwnershipTest {
     @Test
     public void scaledFontEvictionAndDisposalReleaseAllNativeTypefaceReferences() {
         TemperaFonts.dispose();
-        try (Typeface face = FontMgr.Companion.getDefault()
-                .matchFamilyStyle("sans-serif", FontStyle.Companion.getNORMAL());
+        try (Typeface face = SkiaInterop.matchFamilyStyle(FontMgr.Companion.getDefault(), "sans-serif", 400);
              Font template = new Font(face, 64f)) {
             int baseline = face.getRefCount();
             for (int size = 1; size <= 300; size++) TemperaFonts.scaled(template, size);

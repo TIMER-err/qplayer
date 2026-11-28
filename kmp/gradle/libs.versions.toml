@@ -1,11 +1,12 @@
-# Stable pair: miuix 0.9.4 and Nucleus 2.5.x both require Compose Multiplatform 1.12.0.
-# Nucleus pins its Compose minor exactly; move miuix, Nucleus and Compose together.
+# miuix 0.9.5 (the first release with miuix-glass) and Nucleus 3.0 both require
+# Compose Multiplatform 1.13.0-rc01. Nucleus pins its Compose minor exactly; move
+# miuix, Nucleus and Compose together.
 [versions]
-kotlin = "2.4.20"
+kotlin = "2.4.21"
 agp = "9.4.1"
-compose-multiplatform = "1.12.0"
-miuix = "0.9.4"
-nucleus = "2.5.18"
+compose-multiplatform = "1.13.0-rc01"
+miuix = "0.9.5-rc02"
+nucleus = "3.0.0-dev-202611222143"
 composenativetray = "2.1.7"
 kotlinx-coroutines = "1.11.0"
 androidx-activity = "1.13.0"
@@ -15,8 +16,8 @@ rhino = "1.9.1"
 gson = "2.10.1"
 zxing = "3.5.3"
 jna = "5.17.0"
-# Skiko as resolved by Compose Multiplatform 1.12.0; move it with Compose.
-skiko = "0.150.1"
+# Skiko as resolved by Compose Multiplatform 1.13.0-rc01; move it with Compose.
+skiko = "0.156.1"
 # Unicode line and grapheme breaks for lyric wrapping.
 icu4j = "77.1"
 xz = "1.12"
@@ -35,6 +36,10 @@ kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-c
 kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons", version.ref = "miuix" }
+# Liquid glass surfaces (bottom bar, MiniPlayer) and the blur they build on.
+miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass", version.ref = "miuix" }
+miuix-glass-icons = { module = "top.yukonga.miuix.kmp:miuix-glass-icons", version.ref = "miuix" }
+miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur", version.ref = "miuix" }
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
 nucleus-decorated-window-tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
 nucleus-graalvm-runtime = { module = "dev.nucleusframework:nucleus.graalvm-runtime", version.ref = "nucleus" }

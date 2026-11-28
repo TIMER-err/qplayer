@@ -5,6 +5,9 @@ import org.jetbrains.skia.Color4f
 import org.jetbrains.skia.ColorFilter
 import org.jetbrains.skia.ColorMatrix
 import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageFilter
@@ -12,6 +15,7 @@ import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
+import org.jetbrains.skia.Typeface
 
 /**
  * Java entry points for the Skiko calls the renderers need that Java cannot name.
@@ -95,6 +99,42 @@ object SkiaInterop {
     @JvmStatic
     fun matrixTransformFilter(matrix: FloatArray, sampling: SamplingMode, input: ImageFilter?): ImageFilter =
         ImageFilter.makeMatrixTransform(m33(matrix), sampling, input)
+
+    // ---- fonts -------------------------------------------------------------
+    // FontStyle, FontWeight and FontMetrics are value classes too: weights here are
+    // plain OS/2 values (100..900) and styles are upright normal-width.
+
+    @JvmStatic
+    fun matchFamilyStyle(mgr: FontMgr, family: String?, weight: Int): Typeface? =
+        mgr.matchFamilyStyle(family, style(weight))
+
+    @JvmStatic
+    fun matchFamilyStyleCharacter(mgr: FontMgr, family: String?, weight: Int,
+                                  bcp47: Array<String>?, character: Int): Typeface? =
+        mgr.matchFamilyStyleCharacter(family, style(weight), bcp47, character)
+
+    /** A face covering [character] in the same style (weight, width, slant) as [like]. */
+    @JvmStatic
+    fun matchCharacterLike(mgr: FontMgr, like: Typeface, character: Int): Typeface? =
+        mgr.matchFamilyStyleCharacter(null, like.fontStyle, null, character)
+
+    @JvmStatic
+    fun weightOf(typeface: Typeface): Int = typeface.fontStyle.weight.value
+
+    /** `(ascent + descent) / 2`: offset from a text line's centre to its baseline, negated. */
+    @JvmStatic
+    fun verticalCenter(font: Font): Float {
+        val metrics = font.metrics
+        return (metrics.ascent + metrics.descent) / 2f
+    }
+
+    @JvmStatic
+    fun ascent(font: Font): Float = font.metrics.ascent
+
+    @JvmStatic
+    fun descent(font: Font): Float = font.metrics.descent
+
+    private fun style(weight: Int): FontStyle = FontStyle.NORMAL.withWeight(weight)
 
     // The array-backed constructors are internal to Skiko; only the per-element ones are public.
     private fun m33(m: FloatArray): Matrix33 = Matrix33(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8])

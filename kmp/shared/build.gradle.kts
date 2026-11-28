@@ -11,7 +11,7 @@ kotlin {
     android {
         namespace = "dev.t1m3.qplayer.shared"
         compileSdk {
-            version = release(37) { minorApiLevel = 0 }
+            version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 26
     }
@@ -30,6 +30,7 @@ kotlin {
             api(libs.compose.ui)
             api(libs.miuix.ui)
             api(libs.miuix.icons)
+            api(libs.miuix.glass)
             api(libs.kotlinx.coroutines.core)
             // ByteArray.decodeToImageBitmap for covers the core hands over as bytes.
             implementation(libs.compose.components.resources)

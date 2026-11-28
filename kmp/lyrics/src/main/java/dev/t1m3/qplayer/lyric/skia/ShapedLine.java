@@ -141,8 +141,7 @@ final class ShapedLine implements AutoCloseable {
         if (covers(primary, codePoint)) return primary;
         if (current != primary && covers(current, codePoint)) return current;
         Object cached = FALLBACKS.computeIfAbsent(codePoint, cp -> {
-            FontMgr manager = FontMgr.Companion.getDefault();
-            Typeface match = manager.matchFamilyStyleCharacter(null, primary.getFontStyle(), null, cp);
+            Typeface match = SkiaInterop.matchCharacterLike(FontMgr.Companion.getDefault(), primary, cp);
             return match != null && covers(match, cp) ? match : NO_FALLBACK;
         });
         return cached instanceof Typeface fallback ? fallback : primary;

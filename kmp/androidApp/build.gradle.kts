@@ -7,7 +7,7 @@ android {
     // A separate id installs beside the released QPlayer during the migration.
     namespace = "dev.t1m3.qplayer.android.kmp"
     compileSdk {
-        version = release(37) { minorApiLevel = 0 }
+        version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
         applicationId = "dev.t1m3.qplayer.kmp"

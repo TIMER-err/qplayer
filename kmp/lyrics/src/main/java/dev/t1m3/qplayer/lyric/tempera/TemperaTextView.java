@@ -5,7 +5,6 @@ import org.jetbrains.skia.BlendMode;
 import org.jetbrains.skia.Canvas;
 import org.jetbrains.skia.ColorFilter;
 import org.jetbrains.skia.Font;
-import org.jetbrains.skia.FontMetrics;
 import org.jetbrains.skia.ImageFilter;
 import org.jetbrains.skia.Paint;
 import org.jetbrains.skia.TextLine;
@@ -229,8 +228,7 @@ public final class TemperaTextView {
             if (font == null) return;
             view.line = lineFor(font, view.charText);
             view.width = view.line.getWidth();
-            FontMetrics metrics = font.getMetrics();
-            view.baseline = -(metrics.getAscent() + metrics.getDescent()) / 2f;
+            view.baseline = -SkiaInterop.verticalCenter(font);
             view.generation = generation;
         }
         int save = canvas.save();
@@ -321,8 +319,7 @@ public final class TemperaTextView {
         Font font = TemperaMeasure.fontFor(fontWeight, size, watermark.text);
         if (font == null) return;
         TextLine line = lineFor(font, watermark.text);
-        FontMetrics metrics = font.getMetrics();
-        float baseline = -(metrics.getAscent() + metrics.getDescent()) / 2f;
+        float baseline = -SkiaInterop.verticalCenter(font);
         int save = canvas.save();
         canvas.translate(watermark.x * width, watermark.y * height);
         if (watermark.rotation != 0f) canvas.rotate((float) Math.toDegrees(watermark.rotation));
@@ -343,8 +340,7 @@ public final class TemperaTextView {
         Font font = TemperaMeasure.fontFor(fontWeight, size, fragment.charText);
         if (font == null) return;
         TextLine line = lineFor(font, fragment.charText);
-        FontMetrics metrics = font.getMetrics();
-        float baseline = -(metrics.getAscent() + metrics.getDescent()) / 2f;
+        float baseline = -SkiaInterop.verticalCenter(font);
         int invert = inversion ? saveInversion(canvas) : -1;
         int save = canvas.save();
         canvas.translate(fragment.x * width, fragment.y * height);
@@ -362,8 +358,7 @@ public final class TemperaTextView {
                                     float alpha, float centerX, float centerY, float rotation) {
         if (text == null || text.isEmpty() || font == null) return;
         TextLine line = lineFor(font, text);
-        FontMetrics metrics = font.getMetrics();
-        float baseline = -(metrics.getAscent() + metrics.getDescent()) / 2f;
+        float baseline = -SkiaInterop.verticalCenter(font);
         int save = canvas.save();
         canvas.translate(centerX, centerY);
         if (rotation != 0f) canvas.rotate((float) Math.toDegrees(rotation));
@@ -396,8 +391,7 @@ public final class TemperaTextView {
             if (font == null) return 0f;
             line = lineFor(font, trimmed);
         }
-        FontMetrics metrics = font.getMetrics();
-        float baseline = -(metrics.getAscent() + metrics.getDescent()) / 2f;
+        float baseline = -SkiaInterop.verticalCenter(font);
         int invert = difference ? saveInversion(canvas) : -1;
         int save = canvas.save();
         canvas.translate(centerX, centerY);

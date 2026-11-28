@@ -7,7 +7,6 @@ import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontEdging;
 import org.jetbrains.skia.FontHinting;
 import org.jetbrains.skia.FontMgr;
-import org.jetbrains.skia.FontStyle;
 import org.jetbrains.skia.FontVariation;
 import org.jetbrains.skia.FontVariationAxis;
 import org.jetbrains.skia.Typeface;
@@ -50,6 +49,8 @@ public final class Fonts {
      *  matching face of a system/custom family (and to set a variable font's
      *  {@code wght} axis). PingFang's own four files are Thin/Light/Regular/Medium. */
     private static final int[] WEIGHT_VALUES = {100, 300, 400, 500};
+    /** OS/2 weight of a regular (normal) face. */
+    private static final int NORMAL_WEIGHT = 400;
 
     private static final Typeface[] faces = new Typeface[Weight.values().length];
     // Bundled faces are separate from the active table so switching to a system
@@ -285,18 +286,17 @@ public final class Fonts {
         private Typeface resolve(int weight) {
             FontMgr mgr = FontMgr.Companion.getDefault();
             if (mgr == null) return null;
-            FontStyle style = FontStyle.Companion.getNORMAL().withWeight(weight);
             for (String name : families) {
                 // matchFamilyStyle returns the closest face even for an unknown
                 // family, so confirm the result actually carries the glyph.
-                Typeface t = mgr.matchFamilyStyle(name, style);
+                Typeface t = SkiaInterop.matchFamilyStyle(mgr, name, weight);
                 if (t != null && covers(t, probe)) return atWeight(t, weight);
             }
             // Ask for ANY installed font covering the character instead of guessing
             // family names — some OEM skins ship their CJK face under a name no
             // candidate list would have.
             try {
-                Typeface t = mgr.matchFamilyStyleCharacter(null, style, bcp47, probe);
+                Typeface t = SkiaInterop.matchFamilyStyleCharacter(mgr, null, weight, bcp47, probe);
                 if (t != null && covers(t, probe)) return atWeight(t, weight);
             } catch (Throwable ignored) {
                 // fall through
@@ -395,7 +395,7 @@ public final class Fonts {
             if (SYSTEM.equals(selection)) {
                 base = systemDefaultFace(mgr);
             } else {
-                base = mgr.matchFamilyStyle(selection, FontStyle.Companion.getNORMAL());
+                base = SkiaInterop.matchFamilyStyle(mgr, selection, NORMAL_WEIGHT);
                 // matchFamilyStyle answers with the closest face it has rather
                 // than nothing, so a family only the host's file index knows
                 // about comes back as some unrelated face (Roboto on Android).
@@ -447,7 +447,7 @@ public final class Fonts {
         for (Weight w : Weight.values()) {
             int target = WEIGHT_VALUES[w.ordinal()];
             Typeface t = family != null
-                    ? mgr.matchFamilyStyle(family, FontStyle.Companion.getNORMAL().withWeight(target)) : null;
+                    ? SkiaInterop.matchFamilyStyle(mgr, family, target) : null;
             // A family only the host's file index knows about resolves to some
             // unrelated face here, so re-read it from the file for this weight.
             if (family != null && !fileIndexes.isEmpty() && !isFamily(t, family)) {
@@ -459,7 +459,7 @@ public final class Fonts {
             // for all four. Retarget through the variation axis in that case; fonts
             // with real per-weight files report the weight we asked for and are used
             // as-is.
-            if (t == null || t.getFontStyle().getWeight() != target) {
+            if (t == null || SkiaInterop.weightOf(t) != target) {
                 Typeface variable = cloneAtWeight(t != null ? t : base, target);
                 if (variable != null) t = variable;
             }
@@ -528,10 +528,10 @@ public final class Fonts {
         // English fine and every CJK character as tofu. Every candidate below
         // (including the null-family shortcut) has to pass the same covers()
         // check real per-script fallback candidates do.
-        Typeface nullFamily = mgr.matchFamilyStyle(null, FontStyle.Companion.getNORMAL());
+        Typeface nullFamily = SkiaInterop.matchFamilyStyle(mgr, null, NORMAL_WEIGHT);
         if (nullFamily != null && covers(nullFamily, '中')) return nullFamily;
         for (String name : SYSTEM_DEFAULT_CANDIDATES) {
-            Typeface t = mgr.matchFamilyStyle(name, FontStyle.Companion.getNORMAL());
+            Typeface t = SkiaInterop.matchFamilyStyle(mgr, name, NORMAL_WEIGHT);
             if (t != null && covers(t, '中')) return t;
         }
         // Last resort, same as korean()/thai()/japanese() below: ask the font
@@ -542,8 +542,8 @@ public final class Fonts {
         // a working CJK font — matchFamilyStyleCharacter finds it regardless of
         // what it's actually called.
         try {
-            Typeface t = mgr.matchFamilyStyleCharacter(
-                null, FontStyle.Companion.getNORMAL(), new String[]{"zh", "zh-CN"}, '中');
+            Typeface t = SkiaInterop.matchFamilyStyleCharacter(
+                mgr, null, NORMAL_WEIGHT, new String[]{"zh", "zh-CN"}, '中');
             if (t != null && covers(t, '中')) return t;
         } catch (Throwable ignored) {
             // fall through
@@ -663,10 +663,10 @@ public final class Fonts {
                     base = systemDefaultFace(mgr);
                     String name = base != null ? familyNameOf(base, null) : null;
                     Typeface byWeight = name != null
-                            ? mgr.matchFamilyStyle(name, FontStyle.Companion.getNORMAL().withWeight(target)) : null;
+                            ? SkiaInterop.matchFamilyStyle(mgr, name, target) : null;
                     if (byWeight != null) base = byWeight;
                 } else {
-                    base = mgr.matchFamilyStyle(family, FontStyle.Companion.getNORMAL().withWeight(target));
+                    base = SkiaInterop.matchFamilyStyle(mgr, family, target);
                     if (!fileIndexes.isEmpty() && !isFamily(base, family)) {
                         Typeface fromFile = indexFace(family, target);
                         if (fromFile != null) base = fromFile;
@@ -773,7 +773,7 @@ public final class Fonts {
      *  falling back to its variable {@code wght} axis. */
     private static Typeface atWeight(Typeface t, int weight) {
         if (t == null) return null;
-        if (t.getFontStyle().getWeight() == weight) return t;
+        if (SkiaInterop.weightOf(t) == weight) return t;
         Typeface variable = cloneAtWeight(t, weight);
         return variable != null ? variable : t;
     }
@@ -785,7 +785,7 @@ public final class Fonts {
         Integer known = faceWeights.get(t.getUniqueId());
         if (known != null) return known;
         try {
-            return t.getFontStyle().getWeight();
+            return SkiaInterop.weightOf(t);
         } catch (Throwable e) {
             return WEIGHT_VALUES[Weight.REGULAR.ordinal()];
         }

@@ -4,7 +4,6 @@ import dev.t1m3.qplayer.lyric.LyricTimeline;
 import dev.t1m3.qplayer.lyric.Syllable;
 import org.jetbrains.skia.Canvas;
 import org.jetbrains.skia.Font;
-import org.jetbrains.skia.FontMetrics;
 import org.jetbrains.skia.Paint;
 import org.jetbrains.skia.PaintMode;
 import org.jetbrains.skia.Rect;
@@ -291,8 +290,7 @@ public final class DesktopLyricRenderer implements AutoCloseable {
     }
 
     private static float baseline(Font font, float centerY) {
-        FontMetrics metrics = font.getMetrics();
-        return centerY - (metrics.getAscent() + metrics.getDescent()) * 0.5f;
+        return centerY - SkiaInterop.verticalCenter(font);
     }
 
     private static float textX(float left, float viewportWidth, float textWidth, float progress) {

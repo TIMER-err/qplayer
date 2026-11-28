@@ -3,7 +3,6 @@ package dev.t1m3.qplayer.lyric.skia;
 import dev.t1m3.qplayer.lyric.Syllable;
 import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontMgr;
-import org.jetbrains.skia.FontStyle;
 import org.jetbrains.skia.Image;
 import org.jetbrains.skia.ImageFilter;
 import org.jetbrains.skia.ImageInfo;
@@ -23,8 +22,7 @@ import static org.junit.Assert.assertNotNull;
 public class LyricResourceOwnershipTest {
     @Test
     public void repeatedScriptFallbackChecksDoNotRetainNativeTypefaceReferences() {
-        try (Typeface face = FontMgr.Companion.getDefault()
-                .matchFamilyStyle("sans-serif", FontStyle.Companion.getNORMAL());
+        try (Typeface face = SkiaInterop.matchFamilyStyle(FontMgr.Companion.getDefault(), "sans-serif", 400);
              Font font = new Font(face, 32f)) {
             assertNotNull(face);
             // Resolve long-lived fallback faces/fonts before taking the baseline.
@@ -105,7 +103,7 @@ public class LyricResourceOwnershipTest {
         private final ImageFilter holder;
 
         Observer(Image image) {
-            ptr = image.get_ptr$skiko();
+            ptr = image.getNativePtr();
             holder = ImageFilter.Companion.makeImage(image);
         }
 
@@ -121,8 +119,7 @@ public class LyricResourceOwnershipTest {
 
     private static void assertRasterOwnershipReleased(boolean replaceLayout) {
         List<Syllable> syllables = Collections.singletonList(new Syllable("Held", 0, 4000));
-        try (Typeface face = FontMgr.Companion.getDefault()
-                .matchFamilyStyle("sans-serif", FontStyle.Companion.getNORMAL());
+        try (Typeface face = SkiaInterop.matchFamilyStyle(FontMgr.Companion.getDefault(), "sans-serif", 400);
              Font font = new Font(face, 32f);
              Surface surface = Surface.Companion.makeRasterN32Premul(400, 150);
              LyricTextShaper shaper = new LyricTextShaper();
@@ -131,7 +128,7 @@ public class LyricResourceOwnershipTest {
             LyricTextShaper.ShapedRow row = shaper.shapeMainRow(syllables, 0, 1, font);
             try {
                 renderer.drawRow(syllables, row, 30, 70,
-                        font.getMetrics().getAscent(), font.getMetrics().getDescent(),
+                        SkiaInterop.ascent(font), SkiaInterop.descent(font),
                         2000, 1f, 1f, true, false, true, false, true);
                 assertNotNull("the real shader path must have rasterized the row", row.highResImageShader);
                 assertNotNull("the held word must have produced a glow raster", row.glowImageShader);

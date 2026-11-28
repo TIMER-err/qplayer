@@ -109,11 +109,13 @@ fun LyricPage(state: PlaybackState, bridge: PlayerBridge, scene: LyricScene) {
         motion.progress = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f
         if (slide <= 0.001f && !state.lyricsOpen) return
     }
-    // While open, pointer input that neither the scene nor the chrome takes stops
-    // here instead of reaching the queue underneath.
+    // While open, the page is a pointer-input node over the whole window, so the
+    // queue underneath is never hit. It must not consume anything: a parent that
+    // consumes in the Main pass makes every child click see its gesture as taken
+    // in the Final pass and cancel.
     val blockInput = if (!state.lyricsOpen) Modifier else Modifier.pointerInput(Unit) {
         awaitPointerEventScope {
-            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            while (true) awaitPointerEvent()
         }
     }
     Box(Modifier.fillMaxSize().then(blockInput)) {

@@ -570,10 +570,10 @@ public class LyricRenderer {
         // Font vertical metrics are invariant per (face,size) but Font.getMetrics()
         // allocates a fresh FontMetrics on every call — pull them once per frame
         // instead of per visible row.
-        float lyricDescent = lyricFont.getMetrics().getDescent();
-        float lyricAscent = lyricFont.getMetrics().getAscent();
-        float bgDescent = bgFont.getMetrics().getDescent();
-        float bgAscent = bgFont.getMetrics().getAscent();
+        float lyricDescent = SkiaInterop.descent(lyricFont);
+        float lyricAscent = SkiaInterop.ascent(lyricFont);
+        float bgDescent = SkiaInterop.descent(bgFont);
+        float bgAscent = SkiaInterop.ascent(bgFont);
 
         // ---- Layout. Every height below is either fully open or closed for this
         // frame; LyricColumnMotion turns each change into one spring motion per line.
