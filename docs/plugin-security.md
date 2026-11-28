@@ -79,7 +79,7 @@ does not grant permissions or prove that a provider's responses are correct.
 
 A signature proves that the package bytes were produced by the holder of a
 publisher key; it does not prove that the code is benign. The bundled
-`player-core/src/main/resources/dev/t1m3/qplayer/plugin/plugin-catalog.json`
+`kmp/core/src/main/resources/dev/t1m3/qplayer/plugin/plugin-catalog.json`
 pins each known plugin ID to its GitHub `owner/repo` and publisher public key.
 A package offered through that catalog must verify against the pinned key.
 This signature check also applies when a GitHub download uses a third-party

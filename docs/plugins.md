@@ -315,8 +315,8 @@ original asset's raw text, or the first other nonempty asset if none exists,
 without format preference or lyric composition.
 
 For implementation details, see
-[`PluginProviderService`](../player-core/src/main/java/dev/t1m3/qplayer/plugin/PluginProviderService.java)
-and [`LyricParser`](../player-core/src/main/java/dev/t1m3/qplayer/lyric/LyricParser.java).
+[`PluginProviderService`](../kmp/core/src/main/java/dev/t1m3/qplayer/plugin/PluginProviderService.java)
+and [`LyricParser`](../kmp/core/src/main/java/dev/t1m3/qplayer/lyric/LyricParser.java).
 Provider-specific features such as Listen Together use ordinary plugin handlers,
 declarative UI and generic host services, not a host room protocol.
 The deprecated `listenTogether` capability is still accepted for existing

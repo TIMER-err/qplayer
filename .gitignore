@@ -5,9 +5,8 @@
 # Build output
 target/
 build/
-# This package contains build-tool sources, not generated output.
-!qml-aot-tool/src/main/java/dev/t1m3/qplayer/aot/build/
 .gradle/
+.kotlin/
 *.class
 
 # Local machine config (Android SDK path, Termux toolchain overrides, ...)
@@ -23,12 +22,6 @@ local.properties
 
 # log4j2 rolling output (created at runtime next to the app / module dir)
 logs/
-
-# Generated classpath file (mvn dependency:build-classpath), regenerated locally
-desktop-host/cp.txt
-
-# One-off local scripts, kept on disk but never committed
-desktop-host/src/main/java/dev/t1m3/qplayer/desktop/tools/
 
 # Local dev memo — never committed
 /本地开发备忘.md

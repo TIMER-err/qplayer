@@ -1,0 +1,30 @@
+package dev.t1m3.qplayer.android.kmp
+
+import android.app.Application
+import dev.t1m3.qplayer.app.ControllerBridge
+import dev.t1m3.qplayer.bridge.PlayerController
+import dev.t1m3.qplayer.library.CoverScaler
+import dev.t1m3.qplayer.plugin.PluginCompatibility
+import dev.t1m3.qplayer.store.AppDirs
+import dev.t1m3.qplayer.store.CredentialKeyProtection
+
+/** Owns the player for the process, so Activity recreation keeps playback state. */
+class QPlayerKmpApplication : Application() {
+
+    val bridge: ControllerBridge by lazy {
+        val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
+        controller.setHostPlatform("android")
+        controller.setCurrentVersion(BuildConfig.VERSION_NAME)
+        ControllerBridge(controller)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Credential protection must exist before anything reads stored credentials.
+        AppDirs.setBase(filesDir.absolutePath)
+        CredentialKeyProtection.install(AndroidKeystoreKeyProtector())
+        // Plugins are version-checked while the controller starts them.
+        PluginCompatibility.setHostVersion(BuildConfig.VERSION_NAME)
+        CoverScaler.install(BitmapCoverScaler)
+    }
+}

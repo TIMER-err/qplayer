@@ -1,5 +1,0 @@
-{
-  "resources": {
-    "includes": [ { "pattern": "native-webview/.*" } ]
-  }
-}

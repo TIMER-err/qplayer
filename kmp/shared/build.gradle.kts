@@ -1,0 +1,52 @@
+plugins {
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.compose.compiler)
+}
+
+kotlin {
+    jvmToolchain(21)
+
+    android {
+        namespace = "dev.t1m3.qplayer.shared"
+        compileSdk {
+            version = release(37) { minorApiLevel = 0 }
+        }
+        minSdk = 26
+    }
+
+    jvm("desktop")
+
+    // Declared so commonMain stays free of JVM APIs. Kotlin/Native iOS
+    // compilation needs a macOS host; other hosts skip these targets.
+    iosArm64()
+    iosSimulatorArm64()
+
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.compose.runtime)
+            api(libs.compose.foundation)
+            api(libs.compose.ui)
+            api(libs.miuix.ui)
+            api(libs.miuix.icons)
+            api(libs.kotlinx.coroutines.core)
+        }
+
+        // Android and desktop share the JVM player core until it is ported to
+        // commonMain. Only this source set may touch PlayerController.
+        val jvmShared = create("jvmShared") {
+            dependsOn(commonMain.get())
+            dependencies { api(project(":core")) }
+        }
+        androidMain {
+            dependsOn(jvmShared)
+        }
+        getByName("desktopMain") {
+            dependsOn(jvmShared)
+        }
+        val iosMain = create("iosMain") { dependsOn(commonMain.get()) }
+        iosArm64Main { dependsOn(iosMain) }
+        iosSimulatorArm64Main { dependsOn(iosMain) }
+    }
+}

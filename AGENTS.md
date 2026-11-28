@@ -2,84 +2,68 @@
 
 Reply to the user in Chinese.
 
-QPlayer is a cross-platform Java/QML music player. `player-core` contains shared
-Java logic, `shared-qml` contains shared UI, `desktop-host` is the LWJGL/Maven host,
-and `android-shell` is the Gradle host. The engine is [qml4j](https://github.com/TIMER-err/qml4j), not Qt.
+QPlayer is a cross-platform music player built with Kotlin Multiplatform and Compose
+Multiplatform (miuix components). Everything lives in the Gradle build under `kmp/`:
+
+| Module | Content |
+| --- | --- |
+| `core` | Platform-neutral Java player logic: `PlayerController`, sources and plugins (Rhino), library, storage, i18n. No UI, rendering or Skia dependency; dexed into Android. |
+| `lyrics` | Lyric page renderers (row renderer, fluid backdrop, liquid glass, Tempera) on Skiko's `org.jetbrains.skia`. Desktop JVM only. |
+| `shared` | Compose UI. `commonMain` holds the screens and the `PlayerBridge` contract. `jvmShared` holds `ControllerBridge`, which exposes `PlayerController` as a `StateFlow`. |
+| `desktopApp` | Nucleus Tao window, tray, metadata reader and OS credential stores; ships as a GraalVM native image. |
+| `desktopAudio` | Java decoders feeding a miniaudio output through a JNI library built by CMake. |
+| `androidApp` | Media3 backend, Android metadata and keystore integration. |
+
+The QML engine (qml4j) and the legacy QML hosts are gone. `docs/miuix-ui.md` still
+describes the QML version's design; reimplement that design in Compose, not its
+QML mechanics.
 
 ## Repository
 
 - `upstream` (`TIMER-err/qplayer`) is authoritative; `origin` is a personal fork.
-- Work directly on the only local branch, `master`, tracking `upstream/master`.
-  Do not create additional local branches.
-- Fetch `upstream` before pushing. The default push is `git push upstream master`.
-  A force push requires fresh explicit approval for that operation.
+- Fetch `upstream` before pushing. A force push requires fresh explicit approval.
 - Never print or persist remote URLs containing credentials; redact them first.
 
-## Build and dependencies
+## Build
 
-- Android and JVM development require JDK 21 and Maven. Native desktop builds
-  require the GraalVM Community version pinned in `.github/workflows/release.yml`,
-  CMake, and a native C/C++ toolchain. Use `JAVA_HOME`, `PATH`, and the configured
-  Android SDK; do not commit machine-specific installation paths.
-- After changing `player-core`, install it into the local Maven repository;
-  `package` alone leaves stale JARs for other consumers.
-- Set the engine version only through `qml4j.version` in the root POM; Android
-  reads it too. Consume published JitPack artifacts, not locally built JARs
-  installed under JitPack coordinates.
-- Production QML is compiled by `qml-aot-tool` at build time for both hosts.
-  Rebuild after QML changes; do not rely on runtime compilation or stale scenes.
-
-Run from the repository root:
+Use JDK 21, CMake and a C compiler; set `ANDROID_HOME` for Android. Do not commit
+machine-specific paths. Run from `kmp/`:
 
 ```sh
-# Required after player-core changes
-mvn -pl player-core install
-# Build and run the desktop host
-mvn -pl desktop-host -am install
-mvn -pl desktop-host exec:exec
-# Build Android with a bounded Gradle heap
-(cd android-shell && ./gradlew assembleDebug -Dorg.gradle.jvmargs=-Xmx768m --no-daemon)
+./gradlew :core:test :lyrics:test :desktopAudio:test
+./gradlew :desktopApp:run -Pqplayer.dataDir=/tmp/qplayer-dev   # isolated profile
+./gradlew :desktopApp:createGraalvmNativeDistributable          # native image
+./gradlew :androidApp:assembleDebug -Dorg.gradle.jvmargs=-Xmx768m
 ```
 
-## QML conventions
+On NixOS run desktop builds and the app inside `nix-shell shell.nix`; see
+`kmp/README.md` for the native-image linker flags.
 
-- Derived bindings update at `DirtyQueue.flush()`, not on read. In signal
-  handlers, read source properties directly or explicitly update dependent state.
-- Keep layouts shallow and position `Repeater` children explicitly.
-- For non-square local cover previews, use `PreserveAspectFit` with `clip: true`.
-- Take spacing, radii, type sizes and colours from the `Ui` singleton
-  (`shared-qml/design/Ui.qml`, `import design`). Build route headers, detail heroes
-  and section titles from `RouteHeader`, `HeroHeader` and `SectionHeader`.
-- `GradientStop.color` needs a `#AARRGGBB` string (`Ui.hexAlpha`); only
-  `ElideRight` and weights of `DemiBold` and above render as specified.
-- Repeater delegates inside a root-reparented `Dialog` cannot always resolve ids
-  of the enclosing page; call a function declared on the dialog instead. Never
-  give a child the same `id` as a function of its parent.
+## Conventions
+
+- `PlayerController` state is `dev.t1m3.qplayer.reactive.Property`. Mutate and read it
+  under `ControllerLock.MONITOR` from the controller's owner thread; UI code reads
+  snapshots published by `ControllerBridge`, never the controller directly.
+- `commonMain` stays free of JVM APIs. Only `jvmShared` and the app modules may touch
+  `core`.
+- The core reaches platform services through installable seams (`CoverScaler`,
+  `LyricFontHost`, `CredentialKeyProtection`, `AudioBackend`, `MetadataReader`). Hosts
+  install them at startup; don't add platform dependencies to `core`.
+- Desktop AWT runs headless (Compose still uses its event queue). Don't introduce
+  APIs that need an X display, such as AWT windows, the AWT clipboard, or rasterized
+  composable tray icons.
 
 ## Native desktop and verification
 
-Build with the pinned GraalVM selected in `JAVA_HOME`:
-
-```sh
-mvn -pl desktop-host -am -Pdist package -DskipTests
-desktop-host/target/qplayer --build-smoke
-```
-
-The distribution is a native executable, not a bundled JVM. Keep system file
-pickers and the Swing-free JNI WebView. Update the reflection/JNI/resource
-metadata generators for new dynamic entry points; do not edit generated files
-under `target` or disable strict metadata checks to bypass failures.
-
-Follow the behavior gates and platform packaging instructions in
-`desktop-host/dist/README.md`. Exercise changed behavior in the actual application;
+The desktop distribution is a native executable, not a bundled JVM. Nucleus
+generates reachability metadata; extend the module `reachability-metadata.json`
+files for new JNI or resource entry points instead of editing generated files under
+`build`. Exercise changed behavior in the running app (JVM and native image);
 compilation and tests alone are not runtime proof. State hardware verification limits.
 
-## QPlayer releases
+## Releases
 
-- Increment Android `versionCode` and update `versionName` in
-  `android-shell/app/build.gradle.kts`. Match `qplayer.app.version` in
-  `desktop-host/pom.xml` and the `v<versionName>` tag.
-- `.github/workflows/release.yml` builds the platform artifacts and publishes
-  them through a single `publish` job. Treat that workflow as the release source of truth.
-- Write Chinese release notes with `### 新功能`, `### 优化`, and `### 修复`, followed
-  by a `Full Changelog` compare link. Update release text through the GitHub API.
+`.github/workflows/release.yml` still builds the retired Maven/QML artifacts and must
+be rewritten for the KMP modules before the first KMP release. Release notes are
+Chinese, with `### 新功能`, `### 优化` and `### 修复` sections followed by a
+`Full Changelog` compare link; update release text through the GitHub API.

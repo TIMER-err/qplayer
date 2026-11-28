@@ -9,15 +9,14 @@
 </p>
 
 <p align="center">
-  <b>一个界面由 QML 渲染的跨平台、可扩展音乐播放器</b><br>
-  由 <a href="https://github.com/TIMER-err/qml4j">qml4j</a> 强力驱动
+  <b>一个基于 Compose Multiplatform 的跨平台、可扩展音乐播放器</b><br>
+  界面使用 <a href="https://github.com/compose-miuix-ui/miuix">Miuix</a> 组件
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Android%2026%2B%20%C2%B7%20Desktop-A4C639" alt="Android 26+ · Desktop">
-  <img src="https://img.shields.io/badge/graphics-OpenGL%20%2F%20Vulkan-CC3333" alt="OpenGL / Vulkan">
-  <img src="https://img.shields.io/badge/UI-QML%20%2F%20Miuix-7C6CF0" alt="QML / Miuix">
-  <img src="https://img.shields.io/badge/engine-qml4j-465BA6" alt="qml4j">
+  <img src="https://img.shields.io/badge/UI-Compose%20Multiplatform%20%2F%20Miuix-7C6CF0" alt="Compose Multiplatform / Miuix">
+  <img src="https://img.shields.io/badge/Kotlin-Multiplatform-465BA6" alt="Kotlin Multiplatform">
   <a href="https://appimage.github.io/QPlayer/"><img src="https://img.shields.io/badge/AppImage-listed-2F7ED8?logo=appimage&amp;logoColor=white" alt="已收录于 AppImage 应用目录"></a>
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
 </p>
@@ -37,11 +36,9 @@
   <sub>桌面推荐 · 平板设置 · 手机歌词</sub>
 </p>
 
-界面不使用任何原生 View。除歌词页正文外，所有控件都由 QML 描述、经 qml4j 渲染；
-歌词正文（逐字滚动 + 流体背景）由宿主通过 Skija 直接绘制，不走 QML。qml4j 本身是一个
-用纯 Java 实现的 QML 运行时。
-
-安卓与桌面加载同一份 QML 和同一套 `player-core` 逻辑，即同一个界面运行在两个宿主壳中。
+界面由 Compose Multiplatform 与 Miuix 组件编写，安卓与桌面共享同一套界面代码和同一个
+`core` 播放逻辑。歌词页正文（逐字滚动 + 流体背景）由 Skia 直接绘制。桌面版以 GraalVM
+原生镜像发布，无需安装 Java。
 
 <a href="https://www.star-history.com/?repos=TIMER-err%2Fqplayer&type=date&legend=top-left">
  <picture>
@@ -73,42 +70,30 @@ QPlayer 不内置在线音源。未安装音源插件时，它是本地播放器
 
 从 [Releases](https://github.com/TIMER-err/qplayer/releases) 下载 Android APK 或对应平台的桌面包。桌面版无需安装 Java。
 
-Linux 运行依赖及各平台打包要求见[桌面说明](desktop-host/dist/README.md)。
-
 ## 开发
+
+全部模块位于 `kmp/` 下的同一个 Gradle 构建：
 
 | 模块 | 用途 |
 |---|---|
-| `player-core/` | 共享播放逻辑、插件系统与歌词 |
-| `shared-qml/` | 共享界面、组件与字体 |
-| `qml-aot-tool/` | 构建期 QML 编译与原生元数据生成 |
-| `android-shell/` | Android 宿主 |
-| `desktop-host/` | 桌面宿主与原生打包 |
-
-界面引擎 [qml4j](https://github.com/TIMER-err/qml4j) 通过 JitPack 依赖 `com.github.TIMER-err.qml4j:qml4j-core` 使用，版本统一读取根 POM 的 `qml4j.version`，不包含在本仓库中。
+| `core/` | 平台无关的播放逻辑、插件系统、曲库与存储 |
+| `lyrics/` | 歌词页渲染器（逐字歌词、流体背景、液态玻璃、Tempera） |
+| `shared/` | Compose 共享界面 |
+| `desktopApp/` | 桌面应用与原生打包 |
+| `desktopAudio/` | 桌面解码与 miniaudio 音频输出 |
+| `androidApp/` | Android 应用 |
 
 ### 构建与运行
 
-需要 JDK 21、Maven；Android 构建还需 Android SDK。
-
-**Android**
+需要 JDK 21、CMake 与 C 编译器；Android 构建还需 Android SDK。在 `kmp/` 下执行：
 
 ```sh
-mvn -q -pl player-core -am install
-cd android-shell
-./gradlew :app:assembleDebug
+./gradlew :androidApp:assembleDebug                    # Android APK
+./gradlew :desktopApp:run                              # 桌面（JVM）
+./gradlew :desktopApp:createGraalvmNativeDistributable # 桌面原生镜像
 ```
 
-APK 位于 `android-shell/app/build/outputs/apk/debug/`。
-
-**桌面**
-
-```sh
-mvn -q -pl desktop-host -am install
-mvn -pl desktop-host exec:exec
-```
-
-macOS 的 JVM 运行需要 `-XstartOnFirstThread`。原生包使用 GraalVM，构建步骤见[桌面打包说明](desktop-host/dist/README.md)。
+更多说明（NixOS、原生镜像链接参数）见 [kmp/README.md](kmp/README.md)。
 
 ### 文档
 
@@ -120,17 +105,17 @@ macOS 的 JVM 运行需要 `-XstartOnFirstThread`。原生包使用 GraalVM，�
 
 ### 发版
 
-保持 `android-shell/app/build.gradle.kts` 的 `versionName` 与 `desktop-host/pom.xml` 的 `qplayer.app.version` 一致，并递增 Android `versionCode`。推送 `v<versionName>` tag 后，CI 构建并发布 Android 与三平台桌面包。
+KMP 版本的发布流程尚未完成，`.github/workflows/release.yml` 仍对应旧的 QML 构建，首个 KMP 版本发布前需要重写。
 
 
 ## 致谢
 
-- [qml4j](https://github.com/TIMER-err/qml4j) —— 运行整个界面的纯 Java QML 引擎。
-- [Skija](https://github.com/HumbleUI/Skija) —— JVM 上的 Skia 绑定；渲染器与宿主绘制的歌词页都通过它输出。
-- [miuix-qml](https://github.com/TIMER-err/miuix-qml) —— Miuix QML 组件库（`miuix.Core`），视觉参考 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)。版本与许可见 `shared-qml/miuix/`。
+- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) 与 [Skiko](https://github.com/JetBrains/skiko) —— 界面框架与 Skia 绑定；歌词页渲染器直接使用 Skiko 绘制。
+- [Miuix](https://github.com/compose-miuix-ui/miuix) —— Compose 版 Miuix 组件库。
+- [Nucleus](https://github.com/NucleusFramework/Nucleus) —— 桌面窗口、托盘与 GraalVM 原生打包。
+- [miniaudio](https://github.com/mackron/miniaudio) —— 桌面音频输出。
 - [SPlayer](https://github.com/imsyy/SPlayer) —— 流体歌词背景的视觉与实现参考。
 - [AMLL](https://github.com/amll-dev/amll-player) —— Apple Music 风格歌词与流体背景的设计参考。
-- [swingwebview](https://github.com/webliteca/swingwebview) —— 保留其系统 WebView 原生后端，以独立 JNI 层完成桌面网页登录，不加载 Swing 层。
 - 图标使用 Material Symbols Rounded。
 
 > QPlayer 不提供在线音源，也不分发受版权保护的媒体。插件作者与用户需自行遵守服务条款

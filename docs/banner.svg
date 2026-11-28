@@ -61,16 +61,16 @@
   </text>
 
   <text x="66" y="252" font-size="28" font-weight="700" fill="#F5F6FC">Music across every screen.</text>
-  <text x="66" y="291" font-size="20" fill="#A9B2CC">QML-rendered · Android · Desktop</text>
+  <text x="66" y="291" font-size="20" fill="#A9B2CC">Compose Multiplatform · Android · Desktop</text>
 
   <g font-size="16" font-weight="700" fill="#DFE4F6">
     <g transform="translate(64 346)">
       <rect width="196" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
-      <text x="98" y="27" text-anchor="middle">QML · Miuix</text>
+      <text x="98" y="27" text-anchor="middle">Compose · Miuix</text>
     </g>
     <g transform="translate(272 346)">
       <rect width="196" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
-      <text x="98" y="27" text-anchor="middle">OpenGL · Vulkan</text>
+      <text x="98" y="27" text-anchor="middle">Skia · GraalVM</text>
     </g>
     <g transform="translate(64 400)">
       <rect width="204" height="42" rx="21" fill="#FFFFFF" fill-opacity="0.07" stroke="#FFFFFF" stroke-opacity="0.16"/>
@@ -78,7 +78,7 @@
     </g>
     <g transform="translate(280 400)">
       <rect width="208" height="42" rx="21" fill="#8FA5F2" fill-opacity="0.18" stroke="#AEBEFF" stroke-opacity="0.4"/>
-      <text x="104" y="27" text-anchor="middle" fill="#EBEDFF">Powered by qml4j</text>
+      <text x="104" y="27" text-anchor="middle" fill="#EBEDFF">Kotlin Multiplatform</text>
     </g>
   </g>
 
