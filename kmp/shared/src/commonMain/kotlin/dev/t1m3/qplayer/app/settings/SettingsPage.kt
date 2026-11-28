@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -114,11 +115,12 @@ fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
         val topPad = if (wide) Ui.space1 else Ui.space3
 
         if (wide) {
+            val navScroll = rememberScrollState()
             Column(
                 Modifier
                     .offset(x = navX, y = Ui.headerHeight + Ui.space1)
                     .width(navWidth)
-                    .verticalScroll(rememberScrollState()),
+                    .smoothWheel(navScroll).verticalScroll(navScroll),
             ) {
                 categories.forEach { name ->
                     SidebarItem(
@@ -154,7 +156,7 @@ fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
                 .width(detailWidth)
                 .height(max(0.dp, maxHeight - detailTop))
                 .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset))
-                .verticalScroll(scroll),
+                .smoothWheel(scroll).verticalScroll(scroll),
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(topPad))

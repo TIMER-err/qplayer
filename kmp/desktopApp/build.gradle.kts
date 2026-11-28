@@ -108,9 +108,26 @@ sourceSets.main {
     resources.srcDir(files(nativeWebview).builtBy(buildNativeWebview))
 }
 
+// The app version as a resource: a native image does not keep build-time `-D` system
+// properties, so the running app reads its version from here (as the old host did).
+val generatedVersion = layout.buildDirectory.dir("generated/version")
+val generateVersionProperties by tasks.registering {
+    val version = appVersion
+    val output = generatedVersion
+    inputs.property("version", version)
+    outputs.dir(output)
+    doLast {
+        val file = output.get().file("version.properties").asFile
+        file.parentFile.mkdirs()
+        file.writeText("version=$version\n")
+    }
+}
+sourceSets.main {
+    resources.srcDir(files(generatedVersion).builtBy(generateVersionProperties))
+}
+
 nucleus.application {
     mainClass = "dev.t1m3.qplayer.desktop.kmp.MainKt"
-    jvmArgs += listOf("-Dqplayer.app.version=$appVersion")
     // `-Pqplayer.dataDir=<dir>` runs against an isolated profile instead of ~/.qplayer.
     providers.gradleProperty("qplayer.dataDir").orNull?.let { jvmArgs += "-Dqplayer.data.dir=$it" }
 
@@ -131,7 +148,6 @@ nucleus.application {
         allCharsets = true
         maxHeapSize = "768m"
         buildArgs.addAll(
-            "-Dqplayer.app.version=$appVersion",
             // Classes that touch natives or start threads must not run at build time.
             "--initialize-at-run-time=com.sun.jna,org.mozilla.javascript,dev.t1m3.qplayer",
         )

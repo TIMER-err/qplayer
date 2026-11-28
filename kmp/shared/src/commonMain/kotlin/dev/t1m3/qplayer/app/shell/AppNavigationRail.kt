@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.shell
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -118,8 +119,7 @@ fun AppNavigationRail(
 
         Box(
             Modifier.offset(y = brandHeight).width(railWidth).height(scrollHeight)
-                .verticalScrollBar(scroll)
-                .verticalScroll(scroll),
+                .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll),
         ) {
             Box(Modifier.fillMaxWidth().height(contentHeight)) {
                 // One highlight for every destination, root pages and tools alike, so

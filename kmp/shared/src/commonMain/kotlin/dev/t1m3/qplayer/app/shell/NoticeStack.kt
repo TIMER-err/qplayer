@@ -43,6 +43,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /** How long a notice stays before it fades out (`NoticeStack.timeout`). */
 private const val NOTICE_TIMEOUT_MS = 3200L
@@ -61,6 +63,7 @@ class NoticeStackState {
         val slot = slots.firstOrNull { !it.occupied } ?: slots[0]
         slot.occupied = true
         slot.text = message
+        slot.postedAt = TimeSource.Monotonic.markNow()
         slot.showSerial++
     }
 }
@@ -71,6 +74,13 @@ internal class NoticeSlot {
     var occupied by mutableStateOf(false)
     var visible by mutableStateOf(false)
     var showSerial by mutableIntStateOf(0)
+
+    // A stack is composed only while its page is on screen (the main stack while the
+    // lyric page is closed, the lyric stack while it is open), so a card re-enters
+    // composition with an old serial. Each notice plays once, and its timeout runs from
+    // when it was posted, as the QML timers did whether or not the stack was visible.
+    var playedSerial = 0
+    var postedAt: TimeMark = TimeSource.Monotonic.markNow()
     val dismissRequests = MutableStateFlow(0)
     val opacity = Animatable(0f)
     val offsetY = Animatable(12f)
@@ -101,26 +111,37 @@ fun NoticeStack(state: NoticeStackState, modifier: Modifier = Modifier, bottomIn
 @Composable
 private fun NoticeCard(slot: NoticeSlot) {
     LaunchedEffect(slot.showSerial) {
-        if (slot.showSerial == 0) return@LaunchedEffect
-        if (!slot.visible) {
-            slot.opacity.snapTo(0f)
-            slot.offsetY.snapTo(12f)
-            slot.scale.snapTo(0.94f)
-            slot.visible = true
+        val serial = slot.showSerial
+        if (serial == 0 || serial == slot.playedSerial) return@LaunchedEffect
+        slot.playedSerial = serial
+        val remainingMs = NOTICE_TIMEOUT_MS - slot.postedAt.elapsedNow().inWholeMilliseconds
+        try {
+            if (remainingMs <= 0L) return@LaunchedEffect
+            if (!slot.visible) {
+                slot.opacity.snapTo(0f)
+                slot.offsetY.snapTo(12f)
+                slot.scale.snapTo(0.94f)
+                slot.visible = true
+            }
+            val dismissBase = slot.dismissRequests.value
+            coroutineScope {
+                launch { slot.opacity.animateTo(1f, tween(Ui.motionFast, easing = Ui.easeEnter)) }
+                launch { slot.offsetY.animateTo(0f, tween(Ui.motionSlow, easing = Ui.easeEnter)) }
+                launch { slot.scale.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easePop)) }
+                withTimeoutOrNull(remainingMs) { slot.dismissRequests.first { it != dismissBase } }
+            }
+            coroutineScope {
+                launch { slot.opacity.animateTo(0f, tween(Ui.motionFast, easing = Ui.easeLeave)) }
+                launch { slot.offsetY.animateTo(6f, tween(Ui.motionFast, easing = Ui.easeLeave)) }
+            }
+        } finally {
+            // Done, expired, or the stack left the screen mid-notice: free the slot,
+            // unless a newer notice has already taken it over.
+            if (slot.showSerial == serial) {
+                slot.occupied = false
+                slot.visible = false
+            }
         }
-        val dismissBase = slot.dismissRequests.value
-        coroutineScope {
-            launch { slot.opacity.animateTo(1f, tween(Ui.motionFast, easing = Ui.easeEnter)) }
-            launch { slot.offsetY.animateTo(0f, tween(Ui.motionSlow, easing = Ui.easeEnter)) }
-            launch { slot.scale.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easePop)) }
-            withTimeoutOrNull(NOTICE_TIMEOUT_MS) { slot.dismissRequests.first { it != dismissBase } }
-        }
-        coroutineScope {
-            launch { slot.opacity.animateTo(0f, tween(Ui.motionFast, easing = Ui.easeLeave)) }
-            launch { slot.offsetY.animateTo(6f, tween(Ui.motionFast, easing = Ui.easeLeave)) }
-        }
-        slot.occupied = false
-        slot.visible = false
     }
 
     val colors = Ui.colors

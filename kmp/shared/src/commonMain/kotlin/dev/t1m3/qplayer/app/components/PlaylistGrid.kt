@@ -143,6 +143,7 @@ fun PlaylistGrid(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .smoothWheel(state.lazyListState)
                 .reorderTracking(
                     reorder,
                     onMove = { pos ->

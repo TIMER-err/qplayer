@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.dialogs
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -243,8 +244,7 @@ fun MiuixDialog(
                             .verticalScrollBar(scroll)
                             .drawWithContent {
                                 clipRect(bottom = viewportPx.floatValue) { this@drawWithContent.drawContent() }
-                            }
-                            .verticalScroll(scroll),
+                            }.smoothWheel(scroll).verticalScroll(scroll),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (icon.isNotEmpty()) {

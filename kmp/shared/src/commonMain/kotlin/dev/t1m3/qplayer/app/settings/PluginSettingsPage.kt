@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -110,8 +111,7 @@ fun PluginSettingsPage(host: PageHost, modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .fillMaxSize()
-                .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset))
-                .verticalScroll(scroll),
+                .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset)).smoothWheel(scroll).verticalScroll(scroll),
         ) {
             // Accent wash behind the hero, running under the transparent route header.
             Box(

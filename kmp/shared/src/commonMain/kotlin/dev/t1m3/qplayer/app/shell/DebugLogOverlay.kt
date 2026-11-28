@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.shell
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -53,8 +54,7 @@ fun DebugLogOverlay(
             }
             Column(
                 Modifier.weight(1f).fillMaxWidth().padding(horizontal = gutter)
-                    .verticalScrollBar(scroll)
-                    .verticalScroll(scroll),
+                    .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll),
             ) {
                 BasicText(
                     text = system.logText,

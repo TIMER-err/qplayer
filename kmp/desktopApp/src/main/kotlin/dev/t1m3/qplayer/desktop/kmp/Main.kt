@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.desktop.kmp
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -8,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,13 +20,19 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.rememberWindowState
+import com.sun.jna.WString
+import com.sun.jna.platform.win32.Shell32
 import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.nucleusApplication
+import dev.nucleusframework.core.runtime.ExecutableRuntime
+import dev.nucleusframework.core.runtime.NucleusApp
 import dev.nucleusframework.window.TitleBar
 import dev.nucleusframework.window.styling.TitleBarColors
 import dev.nucleusframework.window.styling.TitleBarMetrics
@@ -43,6 +51,9 @@ import dev.t1m3.qplayer.app.shell.TitleBarContent
 import dev.t1m3.qplayer.app.shell.TitleBarHeight
 import dev.t1m3.qplayer.app.shell.titleBarVisible
 import dev.t1m3.qplayer.bridge.PlayerController
+import dev.t1m3.qplayer.desktop.app.DesktopLogSink
+import dev.t1m3.qplayer.desktop.app.SingleInstance
+import dev.t1m3.qplayer.desktop.app.WinConsole
 import dev.t1m3.qplayer.desktop.kmp.lyric.DesktopLyricHost
 import dev.t1m3.qplayer.desktop.kmp.lyric.DesktopLyricWindow
 import dev.t1m3.qplayer.desktop.library.DesktopMetadataReader
@@ -56,35 +67,58 @@ import dev.t1m3.qplayer.plugin.PluginCompatibility
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import dev.t1m3.qplayer.settings.SettingsCore
 import dev.t1m3.qplayer.store.AppDirs
+import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.nio.file.Paths
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /** Holding Esc this long leaves fullscreen (`FULLSCREEN_EXIT_HOLD_NANOS`). */
 private const val FULLSCREEN_EXIT_HOLD_MS = 1200L
 
 fun main(args: Array<String>) {
+    val startupStartedNanos = System.nanoTime()
     // Compose 1.12 desktop still posts work to AWT's event queue (skiko's
     // MainUIDispatcher), even under Tao. Headless AWT runs that queue without an
     // X server, so the app needs neither X11 nor XWayland. Set before any AWT use.
     System.setProperty("java.awt.headless", "true")
+    val windows = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")
+    // The native executable is a GUI-subsystem binary: stream to the launching terminal's
+    // console, if any, before anything writes to stdout.
+    if (windows && ExecutableRuntime.isGraalVmNativeImage) WinConsole.attachParentConsole()
+    // A second launch raises the running window and exits, before it opens the shared log
+    // file or touches the data directory. The window is wired in once it exists.
+    val activate = AtomicReference(Runnable {})
+    if (!SingleInstance.acquire { activate.get().run() }) return
+    // We own the instance lock, so no running process still writes the old flat layout.
     AppDirs.migrateLegacyLayout()
+    // The rolling log lives under the writable data dir (~/.qplayer/logs) unless overridden.
+    Logger.setSink(DesktopLogSink(Paths.get(System.getProperty("qplayer.logs") ?: AppDirs.logsDir().toString())))
+    if (windows) configureWindowsAppIdentity()
     // Library scans downscale covers with Compose's Skia binding.
     CoverScaler.install(SkikoCoverScaler)
     DesktopCredentialProtection.install()
-    val version = System.getProperty("qplayer.app.version", "dev")
+    val version = appVersion()
     // Plugins are version-checked while the controller starts them.
     PluginCompatibility.setHostVersion(version)
     // Lyric fonts must be in place before settings load applies the font selection.
     BundledLyricFonts.install()
     LyricFontHost.install(SkiaLyricFontHost())
 
-    val controller = PlayerController(MiniaudioAudioBackend(), DesktopMetadataReader())
+    val reader = DesktopMetadataReader()
+    val controller = PlayerController(MiniaudioAudioBackend(), reader)
     controller.setHostPlatform("desktop")
     controller.setCurrentVersion(version)
+    controller.setColorExtractor(DesktopColorExtractor)
     val settings = SettingsCore()
     settings.setDefault("musicFolder", File(System.getProperty("user.home", "."), "Music").absolutePath)
     settings.setDefault("cacheFolder", AppDirs.cacheBase())
@@ -97,7 +131,11 @@ fun main(args: Array<String>) {
     hostServices.installControllerHooks(controller)
     // One store instance: the floating lyric window persists its position next to the settings.
     val store = JsonSettingsStore()
-    val desktopLyricHost = DesktopLyricHost(restorePlayer = {
+    // Before the bridge loads the settings: the persisted cache folder applies at once.
+    val library = DesktopLocalLibrary(controller, reader, settings)
+    library.install(store)
+    /** Shows the main window from the tray; on the UI thread. */
+    val restorePlayer: () -> Unit = {
         windowVisible = true
         hostWindow.window?.let {
             if (it.isMinimized) it.setMinimized(false)
@@ -105,7 +143,8 @@ fun main(args: Array<String>) {
             it.toFront()
             it.requestFocus()
         }
-    })
+    }
+    val desktopLyricHost = DesktopLyricHost(restorePlayer = restorePlayer)
     val bridge = ControllerBridge(
         controller,
         settings,
@@ -117,15 +156,50 @@ fun main(args: Array<String>) {
     )
     val lyricScene = SkiaLyricScene(controller, settings)
 
-    nucleusApplication(args) {
+    // Quitting: the tray menu, MPRIS Quit and an update installer that replaces the app.
+    var exitApplication: (() -> Unit)? = null
+    lateinit var systemMedia: DesktopSystemMedia
+    val quitting = AtomicBoolean()
+    /** Releases playback, the OS integrations and the windows, then ends the process; on the UI thread. */
+    fun quit() {
+        if (!quitting.compareAndSet(false, true)) return
+        armExitWatchdog()
+        library.stop()
+        systemMedia.shutdown()
+        bridge.close()
+        lyricScene.dispose()
+        exitApplication?.invoke()
+    }
+    val requestQuit = { uiScope.launch { quit() }; Unit }
+    val requestRestore = { uiScope.launch { restorePlayer() }; Unit }
+    systemMedia = DesktopSystemMedia(controller, restore = requestRestore, quit = requestQuit)
+    DesktopUpdates.install(controller, requestQuit)
+    activate.set(Runnable { requestRestore() })
+
+    // The window is the only startup-critical work: disk scans, network requests and the
+    // OS media integration start once its first frame is on screen.
+    val deferredStarted = AtomicBoolean()
+    fun startDeferredServices(windowHandle: Long) {
+        if (!deferredStarted.compareAndSet(false, true)) return
+        val elapsedMs = (System.nanoTime() - startupStartedNanos) / 1_000_000L
+        Logger.info("startup first frame ready in {} ms; starting deferred services", elapsedMs)
+        DesktopUpdates.cleanupStale()
+        thread(name = "qplayer-deferred-startup", isDaemon = true) {
+            library.start()
+            if (DesktopUpdates.packaged) controller.checkForUpdate()
+            bridge.plugins.refreshPluginCatalog()
+            systemMedia.start(windowHandle)
+        }
+    }
+
+    // Single instance is SingleInstance's above: it runs before the controller exists.
+    nucleusApplication(args, enableSingleInstance = false) {
+        val application = this
+        SideEffect { exitApplication = application::exitApplication }
         QPlayerTray(
             bridge = bridge,
             onShow = { windowVisible = true },
-            onQuit = {
-                bridge.close()
-                lyricScene.dispose()
-                exitApplication()
-            },
+            onQuit = ::quit,
         )
 
         val keyScope = rememberCoroutineScope()
@@ -152,55 +226,73 @@ fun main(args: Array<String>) {
                     bridge.system.setInsets(Insets(top = if (full) 0f else TitleBarHeight.value))
                 }
             }
+            LaunchedEffect(Unit) {
+                // The first frame is on screen once the frame after it begins.
+                withFrameNanos {}
+                withFrameNanos {}
+                startDeferredServices(if (windows) window.unsafe.taoWindow?.nativeHandle ?: 0L else 0L)
+            }
             @Suppress("DEPRECATION") // The text clipboard of the window's own text fields.
             val clipboard = LocalClipboardManager.current
             SideEffect { hostServices.clipboardSink = { text -> clipboard.setText(AnnotatedString(text)) } }
 
+            // The UI scale setting (80–150 %) scales the whole window content.
+            val uiScalePercent by remember {
+                bridge.settings.state
+                    .map { it.int(SettingsCatalog.UI_SCALE_KEY, SettingsCatalog.UI_SCALE_DEFAULT) }
+                    .distinctUntilChanged()
+            }.collectAsState(SettingsCatalog.UI_SCALE_DEFAULT)
+            val baseDensity = LocalDensity.current
+            val uiScale = uiScalePercent.coerceIn(SettingsCatalog.UI_SCALE_MIN, SettingsCatalog.UI_SCALE_MAX) / 100f
             val fontFamily = rememberUiFontFamily { file, weight -> Font(file, weight) }
-            QPlayerTheme(bridge, fontFamily) {
-                val system by bridge.system.state.collectAsState()
-                val lyrics by bridge.lyrics.state.collectAsState()
-                val lyricMotion = remember { LyricMotion() }
-                val showTitleBar by remember {
-                    derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion.slide) }
-                }
-                if (showTitleBar) {
-                    val colors = Ui.colors
-                    TitleBar(
-                        style = TitleBarStyle(
-                            colors = TitleBarColors(
-                                background = colors.background,
-                                inactiveBackground = colors.background,
-                                content = colors.textPrimary,
-                                border = Color.Transparent,
-                                fullscreenControlButtonsBackground = colors.background,
-                                iconButtonHoveredBackground = colors.surfaceHover,
-                                iconButtonPressedBackground = colors.surfacePressed,
-                                controlButtonIconColor = if (system.hostWindow.focused) {
-                                    colors.textPrimary
-                                } else {
-                                    colors.textTertiary
-                                },
-                                controlButtonIconHoverColor = colors.textPrimary,
-                            ),
-                            metrics = TitleBarMetrics(height = TitleBarHeight),
-                        ),
-                    ) {
-                        TitleBarContent(
-                            focused = system.hostWindow.focused,
-                            modifier = Modifier.align(Alignment.Start),
-                        )
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
+            ) {
+                QPlayerTheme(bridge, fontFamily) {
+                    val system by bridge.system.state.collectAsState()
+                    val lyrics by bridge.lyrics.state.collectAsState()
+                    val lyricMotion = remember { LyricMotion() }
+                    val showTitleBar by remember {
+                        derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion.slide) }
                     }
+                    if (showTitleBar) {
+                        val colors = Ui.colors
+                        TitleBar(
+                            style = TitleBarStyle(
+                                colors = TitleBarColors(
+                                    background = colors.background,
+                                    inactiveBackground = colors.background,
+                                    content = colors.textPrimary,
+                                    border = Color.Transparent,
+                                    fullscreenControlButtonsBackground = colors.background,
+                                    iconButtonHoveredBackground = colors.surfaceHover,
+                                    iconButtonPressedBackground = colors.surfacePressed,
+                                    controlButtonIconColor = if (system.hostWindow.focused) {
+                                        colors.textPrimary
+                                    } else {
+                                        colors.textTertiary
+                                    },
+                                    controlButtonIconHoverColor = colors.textPrimary,
+                                ),
+                                metrics = TitleBarMetrics(height = TitleBarHeight),
+                            ),
+                        ) {
+                            TitleBarContent(
+                                focused = system.hostWindow.focused,
+                                modifier = Modifier.align(Alignment.Start),
+                            )
+                        }
+                    }
+                    // While the bar is hidden over the content (lyric page, Tempera), the shell
+                    // keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
+                    val topInset = if (showTitleBar || system.hostWindow.fullscreen) 0.dp else TitleBarHeight
+                    QPlayerApp(
+                        bridge = bridge,
+                        insets = ShellInsets(top = topInset),
+                        lyricScene = lyricScene.scene,
+                        lyricMotion = lyricMotion,
+                    )
                 }
-                // While the bar is hidden over the content (lyric page, Tempera), the shell
-                // keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
-                val topInset = if (showTitleBar || system.hostWindow.fullscreen) 0.dp else TitleBarHeight
-                QPlayerApp(
-                    bridge = bridge,
-                    insets = ShellInsets(top = topInset),
-                    lyricScene = lyricScene.scene,
-                    lyricMotion = lyricMotion,
-                )
             }
         }
 
@@ -277,5 +369,50 @@ private class WindowKeys(
         escapeHold = null
         escapePressedInFullscreen = false
         hostWindow.update { it.copy(fullscreenExitHold = false, fullscreenExitProgress = 0.0) }
+    }
+}
+
+/** The version stamped into `version.properties` at build time; "dev" when absent. */
+private fun appVersion(): String {
+    val properties = java.util.Properties()
+    object {}.javaClass.getResourceAsStream("/version.properties")?.use(properties::load)
+    return properties.getProperty("version")?.takeIf { it.isNotBlank() } ?: "dev"
+}
+
+/** Longest a normal shutdown (queue/state persistence, window teardown) may take. */
+private const val EXIT_GRACE_MS = 15_000L
+
+/**
+ * Ends the process if quitting does not finish within [EXIT_GRACE_MS]: a hung cleanup step
+ * or a leftover non-daemon thread would otherwise keep a windowless process alive that
+ * still holds the single-instance lock, so every later launch would only ping it and exit.
+ */
+private fun armExitWatchdog() {
+    thread(name = "qplayer-exit-watchdog", isDaemon = true) {
+        try {
+            Thread.sleep(EXIT_GRACE_MS)
+        } catch (_: InterruptedException) {
+            return@thread
+        }
+        val stuck = Thread.getAllStackTraces().keys
+            .filter { it.isAlive && !it.isDaemon }
+            .joinToString { it.name }
+        Logger.error("shutdown did not finish within {} ms; forcing exit (non-daemon threads: {})", EXIT_GRACE_MS, stuck)
+        Runtime.getRuntime().halt(2)
+    }
+}
+
+/**
+ * Gives the process a stable Shell identity before the window exists, so the Windows Shell
+ * surfaces its media session (SMTC) as QPlayer. The installer's AUMID when Nucleus has one,
+ * else the old host's id.
+ */
+private fun configureWindowsAppIdentity() {
+    try {
+        val aumid = runCatching { NucleusApp.aumid }.getOrNull()?.takeIf { it.isNotBlank() } ?: "dev.t1m3.qplayer"
+        val hr = Shell32.INSTANCE.SetCurrentProcessExplicitAppUserModelID(WString(aumid)).toInt()
+        if (hr < 0) Logger.warn("Windows AppUserModelID unavailable: 0x{}", Integer.toHexString(hr))
+    } catch (t: Throwable) {
+        Logger.warn("Windows AppUserModelID unavailable: {}", t)
     }
 }

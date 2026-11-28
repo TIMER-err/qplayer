@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,6 +40,7 @@ import dev.t1m3.qplayer.app.bridge.PlaylistItem
 import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.app.components.EmptyState
 import dev.t1m3.qplayer.app.components.HomeDailyHero
+import dev.t1m3.qplayer.app.components.PullToRefresh
 import dev.t1m3.qplayer.app.components.PlaylistCard
 import dev.t1m3.qplayer.app.components.SectionHeader
 import dev.t1m3.qplayer.app.components.SongRow
@@ -53,8 +55,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -212,7 +212,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
 
         val list: @Composable () -> Unit = {
             LazyColumn(
-                Modifier.fillMaxSize().graphicsLayer { alpha = contentAlpha },
+                Modifier.fillMaxSize().smoothWheel(listState).graphicsLayer { alpha = contentAlpha },
                 state = listState,
                 contentPadding = PaddingValues(bottom = host.bottomContentInset),
             ) {
@@ -274,22 +274,19 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
             }
         }
 
-        if (setupRequired) {
-            list()
-        } else {
-            PullToRefresh(
-                isRefreshing = loadingFeedback && hasContent,
-                onRefresh = refresh,
-                modifier = Modifier.fillMaxSize(),
-                pullToRefreshState = rememberPullToRefreshState(),
-                refreshTexts = listOf(
-                    bridge.text("refresh.pull"),
-                    bridge.text("refresh.release"),
-                    bridge.text("refresh.loading"),
-                    bridge.text("refresh.complete"),
-                ),
-            ) { list() }
-        }
+        PullToRefresh(
+            refreshing = loadingFeedback && hasContent,
+            onRefresh = refresh,
+            listState = listState,
+            enabled = !setupRequired,
+            modifier = Modifier.fillMaxSize(),
+            refreshTexts = listOf(
+                bridge.text("refresh.pull"),
+                bridge.text("refresh.release"),
+                bridge.text("refresh.loading"),
+                bridge.text("refresh.complete"),
+            ),
+        ) { list() }
 
         if (refreshBusy && !hasContent) {
             val alpha = skeletonAlpha()

@@ -9,7 +9,7 @@ modules of this one Gradle build.
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
 | `lyrics` | Lyric page renderers on Skiko's `org.jetbrains.skia`: row renderer, fluid backdrop, liquid glass, Tempera. Desktop JVM only, not yet wired into a screen. |
 | `shared` | `commonMain`: miuix UI (queue page, MiniPlayer) and the `PlayerBridge` contract. `jvmShared`: `ControllerBridge`, which exposes `PlayerController` as a `StateFlow`. Android and desktop depend on `jvmShared`; the iOS targets do not. |
-| `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler. Ships as a GraalVM native image. |
+| `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler and cover colour extractor, local library scan and folder watch, OS media controls (MPRIS, SMTC, MediaPlayer), single-instance guard, rolling log file, in-app updates. Ships as a GraalVM native image. |
 | `desktopAudio` | Desktop playback: the Java MP3/AAC/FLAC/WAV decoders, Vorbis through stb_vorbis, and a miniaudio output (`src/main/native`, vendored miniaudio 0.11.26) behind a small JNI library. CMake builds it for the host OS during the Gradle build. |
 | `androidApp` | Media3 ExoPlayer backend, `MediaMetadataRetriever` tags, Android Keystore credential protection, Bitmap cover scaler. Installs as `dev.t1m3.qplayer.kmp`. |
 

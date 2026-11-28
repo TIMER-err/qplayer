@@ -30,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
@@ -149,6 +150,13 @@ class ControllerBridge(
             pumpAndPublish()
         }
     }
+
+    /**
+     * Runs host work (media session, library scans, overlays) on the owner thread under
+     * the controller lock and publishes afterwards: controller and settings state may
+     * only change there. Callable from any thread.
+     */
+    val hostExecutor: Executor = Executor { task -> act { task.run() } }
 
     /** Runs [action] on the owner thread without the lock: host callbacks that may block or open modal UI. */
     internal fun onOwner(action: () -> Unit) {

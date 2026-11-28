@@ -37,4 +37,14 @@ dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.media3.exoplayer)
+    // Android-only host services, pinned here rather than in the shared catalog.
+    // FileProvider (update APK), NotificationCompat, WindowInsetsControllerCompat.
+    implementation("androidx.core:core:1.19.0")
+    // MediaSessionCompat, the MediaStyle notification and MediaButtonReceiver behind
+    // PlaybackService's lock-screen / notification / Bluetooth controls.
+    implementation("androidx.media:media:1.7.0")
+    // Native Lyricon (词幕) provider: syllable lyrics and play state for the status bar.
+    implementation("io.github.proify.lyricon:provider:0.1.70")
+    // The overlay lyric window's Monet roles; the version miuix resolves for the app theme.
+    implementation("com.materialkolor:material-color-utilities:6.0.0")
 }

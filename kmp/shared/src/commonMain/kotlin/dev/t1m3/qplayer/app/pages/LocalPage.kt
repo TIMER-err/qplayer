@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -390,7 +391,7 @@ private fun ValuePickerDialog(
                 if (listState.firstVisibleItemIndex >= filtered.size) listState.scrollToItem(0)
             }
             LazyColumn(
-                Modifier.fillMaxWidth().height(listHeight)
+                Modifier.fillMaxWidth().height(listHeight).smoothWheel(listState)
                     .verticalScrollBar(listState, trackPadding = PaddingValues()),
                 state = listState,
             ) {

@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -114,6 +115,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
             LazyColumn(
                 Modifier
                     .fillMaxSize()
+                    .smoothWheel(listState)
                     .graphicsLayer { this.alpha = alpha }
                     .verticalScrollBar(
                         listState,

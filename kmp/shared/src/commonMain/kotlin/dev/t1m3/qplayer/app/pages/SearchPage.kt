@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -363,7 +364,7 @@ private fun ResultGrid(
 ) {
     val rows = grid.rows(count)
     LazyColumn(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().smoothWheel(state)
             .graphicsLayer { this.alpha = alpha }
             .verticalScrollBar(state, trackPadding = PaddingValues(bottom = bottomInset)),
         state = state,

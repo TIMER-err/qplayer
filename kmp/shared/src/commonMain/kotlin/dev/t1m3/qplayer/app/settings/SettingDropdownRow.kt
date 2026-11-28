@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -150,7 +151,7 @@ private fun SuperDropdownPopup(
                 .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = scheme.onBackground.copy(alpha = 0.12f), spotColor = scheme.onBackground.copy(alpha = 0.12f))
                 .background(scheme.surfaceContainer, RoundedCornerShape(16.dp)),
         ) {
-            Column(Modifier.verticalScrollBar(scroll).verticalScroll(scroll)) {
+            Column(Modifier.verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll)) {
                 items.forEachIndexed { index, text ->
                     val selected = index == currentIndex
                     val source = remember { MutableInteractionSource() }

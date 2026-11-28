@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /** The window's UI thread (Compose desktop posts to AWT's event queue, even under Tao). */
-private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+internal val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
 /**
  * Desktop platform services for the bridge: the OS browser, hide-to-tray exit, the

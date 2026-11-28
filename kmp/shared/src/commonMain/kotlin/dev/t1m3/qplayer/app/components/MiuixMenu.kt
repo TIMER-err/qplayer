@@ -286,8 +286,7 @@ private fun MenuColumn(
     Column(
         Modifier
             .fillMaxWidth()
-            .verticalScrollBar(scroll)
-            .verticalScroll(scroll)
+            .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll)
             .padding(vertical = 6.dp),
     ) {
         entries.forEachIndexed { index, entry ->

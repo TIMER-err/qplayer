@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.dialogs
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -200,6 +201,7 @@ private fun FontFamilyList(
         LazyColumn(
             Modifier
                 .fillMaxSize()
+                .smoothWheel(listState)
                 .padding(4.dp)
                 .verticalScrollBar(listState),
             state = listState,

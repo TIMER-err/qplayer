@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -116,7 +117,7 @@ fun AccountPage(host: PageHost, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxSize()
                 .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset))
-                .verticalScroll(scroll),
+                .smoothWheel(scroll).verticalScroll(scroll),
         ) {
             // Accent wash behind the hero, running under the transparent route header.
             Box(

@@ -10251,12 +10251,18 @@ public final class PlayerController {
             row.level = account.level;
             row.signature = orEmpty(account.signature);
         }
-        sourceAccountsBySource.put(provider, row);
+        SourceAccountRow previous = sourceAccountsBySource.put(provider, row);
         publishSourceAccounts();
         if (!row.primary) {
             refreshPluginLiked();
             loadMyPlaylists();
             return;
+        }
+        // The home feed is per account (daily picks, radar playlists): a sign-in or
+        // sign-out of the primary source reloads it. The first report after start-up
+        // only describes the state the start-up home request already loaded with.
+        if (previous != null && previous.loggedIn != account.loggedIn && homeRequested) {
+            loadHome();
         }
         if (account.loggedIn) {
             publishPendingCredentialEncryptedNotice();
@@ -10295,6 +10301,8 @@ public final class PlayerController {
                                                     netease.logout();
                                                     clearPublishedAccount();
                                                     dropSourceUserData(provider);
+                                                    // The signed-out home feed differs (no daily picks).
+                                                    if (homeRequested) loadHome();
                                                     showToast(I18n.tr("toast.logout.done"));
                                                 }));
                 return;

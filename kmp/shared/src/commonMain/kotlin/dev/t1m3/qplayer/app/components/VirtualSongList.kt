@@ -202,6 +202,7 @@ fun VirtualSongList(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .smoothWheel(state.lazyListState)
                 .reorderTracking(
                     reorder,
                     onMove = { pos ->

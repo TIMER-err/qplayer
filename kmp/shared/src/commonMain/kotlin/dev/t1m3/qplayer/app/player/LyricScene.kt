@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.player
 
+import dev.t1m3.qplayer.app.components.smoothWheel
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -124,7 +125,7 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
             state = listState,
             contentPadding = PaddingValues(vertical = columnHeight / 2),
             verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier
+            modifier = Modifier.smoothWheel(listState)
                 .offset(x = left, y = top)
                 .width(width)
                 .height(columnHeight)

@@ -139,8 +139,7 @@ fun SearchIdleView(
         Box(
             Modifier
                 .fillMaxSize()
-                .verticalScrollBar(scrollState, trackPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomContentInset))
-                .verticalScroll(scrollState),
+                .verticalScrollBar(scrollState, trackPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomContentInset)).smoothWheel(scrollState).verticalScroll(scrollState),
         ) {
             Box(Modifier.fillMaxWidth().height(totalH + bottomContentInset)) {
                 if (hasHistory) {

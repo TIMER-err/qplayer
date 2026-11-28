@@ -1,12 +1,26 @@
 package dev.t1m3.qplayer.android.kmp
 
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import android.view.MotionEvent
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
@@ -14,28 +28,71 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
+import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
+import dev.t1m3.qplayer.android.kmp.library.AndroidLibraryScanner
+import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
 import dev.t1m3.qplayer.app.rememberUiFontFamily
 import dev.t1m3.qplayer.app.shell.ShellInsets
+import dev.t1m3.qplayer.settings.SettingsCatalog
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
+    private val app get() = application as QPlayerKmpApplication
+
+    /** Audio-read (library scan) and notification (media controls) permissions, asked together. */
+    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants[audioPermission] == true) scanMusic()
+    }
+
+    private var debugReceiver: BroadcastReceiver? = null
+
+    /** Whether the status bar is hidden (landscape, or the lyric page); re-applied on resume. */
+    private var immersive = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val app = application as QPlayerKmpApplication
         val bridge = app.bridge
         app.hostServices.attach(this)
         // Activity-result launchers must be registered before the activity starts.
         AndroidFilePickers.register(this)
+        // Removing the task clears the playback listener; a new activity reinstalls it.
+        app.attachPlaybackService(bridge.controller)
+        pushPixelRatio()
+        registerDebugReceiver()
+        if (!startupDone) {
+            startupDone = true
+            requestStartupPermissions()
+            // Only release builds check for app updates on their own.
+            if (!isDebuggable()) app.ownerTasks.execute { bridge.controller.checkForUpdate() }
+            app.ownerTasks.execute { bridge.controller.refreshPluginCatalog() }
+        }
         setContent {
-            val fontFamily = rememberUiFontFamily { file, weight -> Font(file, weight) }
-            QPlayerTheme(bridge, fontFamily) {
+            val bundledFont = rememberUiFontFamily { file, weight -> Font(file, weight) }
+            // The font setting drives the UI face, as it drove the QML text.
+            val fontSelection by AndroidLyricFontHost.selection.collectAsState()
+            val fontRevision by AndroidLyricFontHost.revision.collectAsState()
+            val selectedFont by produceState<FontFamily?>(null, fontSelection, fontRevision) {
+                value = withContext(Dispatchers.IO) { AndroidLyricFontHost.uiFontFamily(fontSelection) }
+            }
+            QPlayerTheme(bridge, selectedFont ?: bundledFont) {
                 // System bar icons follow the app's resolved theme, not the OS one.
                 val settings by bridge.settings.state.collectAsState()
                 val dark = settings.resolvedDark
@@ -43,6 +100,12 @@ class MainActivity : ComponentActivity() {
                     val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
+                // Fullscreen in landscape, and on the portrait lyric page (a dedicated
+                // immersive surface); the insets below collapse with the bar.
+                val lyrics by bridge.lyrics.state.collectAsState()
+                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val wantImmersive = landscape || lyrics.lyricsOpen
+                LaunchedEffect(wantImmersive) { applyImmersive(wantImmersive) }
                 // Every system back press goes through the shell's back order; with
                 // nothing left to close it asks the host to move the task back.
                 BackHandler { bridge.navigation.pressBack() }
@@ -69,11 +132,150 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        (application as QPlayerKmpApplication).hostServices.attach(this)
+        app.hostServices.attach(this)
+        // System overlays (permission dialogs, PiP, the install grant) can reset the bars.
+        applyImmersive(immersive)
+        // Back from the unknown-sources grant: resume the parked install without re-downloading.
+        app.hostServices.updateInstaller?.resumePendingInstall()
+        val controller = app.bridge.controller
+        app.ownerTasks.execute {
+            // Restart a decoder that an OEM focus loss paused without a matching gain,
+            // then force-sync the notification; finish a QR login confirmed meanwhile.
+            controller.ensurePlaying()
+            if (controller.isPlaying) app.requestPlaybackRefresh()
+            controller.pollQrLogin()
+            if (app.settingsCore.bool(SettingsCatalog.OVERLAY_LYRIC_KEY)) {
+                // Back from the overlay grant page: show the window now that it may draw.
+                runOnUiThread { OverlayLyricWindow.setWanted(applicationContext, true) }
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        pushPixelRatio()
+        OverlayLyricWindow.onConfigurationChanged()
     }
 
     override fun onDestroy() {
-        (application as QPlayerKmpApplication).hostServices.detach(this)
+        debugReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        debugReceiver = null
+        app.hostServices.detach(this)
         super.onDestroy()
+    }
+
+    /**
+     * Hides the status bar for [on]. HarmonyOS keeps the window below a hidden status bar
+     * unless the window itself carries the fullscreen flag, so the flag backs the insets
+     * controller.
+     */
+    @Suppress("DEPRECATION")
+    private fun applyImmersive(on: Boolean) {
+        immersive = on
+        if (window.peekDecorView() == null) return
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) bars.hide(WindowInsetsCompat.Type.statusBars()) else bars.show(WindowInsetsCompat.Type.statusBars())
+    }
+
+    /** Covers decode at display resolution: the controller sizes them by the density. */
+    private fun pushPixelRatio() {
+        val density = resources.displayMetrics.density.toDouble()
+        val controller = app.bridge.controller
+        app.ownerTasks.execute { controller.setPixelRatio(density) }
+    }
+
+    private val audioPermission: String
+        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    /**
+     * The library scan needs the audio-read permission; Android 13+ also needs
+     * POST_NOTIFICATIONS for the media notification (best-effort: playback works without).
+     */
+    private fun requestStartupPermissions() {
+        val missing = buildList {
+            if (granted(audioPermission)) scanMusic() else add(audioPermission)
+            if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        if (missing.isNotEmpty()) permissionRequest.launch(missing.toTypedArray())
+    }
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Scoped storage: walking external storage does not work on Android 11+, so the
+     * library comes from MediaStore, off the main thread for large libraries.
+     */
+    private fun scanMusic() {
+        val app = app
+        val controller = app.bridge.controller
+        val scanner = AndroidLibraryScanner(applicationContext.contentResolver, AndroidMetadataReader(applicationContext))
+        Thread({
+            val tracks = scanner.scan()
+            app.ownerTasks.execute { controller.scanTracks(tracks) }
+        }, "qplayer-scan").start()
+    }
+
+    private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    /** Debug builds: `adb shell am broadcast -a dev.t1m3.qplayer.DEBUG --es cmd status`. */
+    private fun registerDebugReceiver() {
+        if (debugReceiver != null || !isDebuggable()) return
+        val controller = app.bridge.controller
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val cmd = intent.getStringExtra("cmd").orEmpty()
+                val arg = intent.getStringExtra("arg").orEmpty()
+                Log.i("qplayer.debug", "cmd=$cmd arg=$arg")
+                when (cmd.lowercase(Locale.ROOT)) {
+                    "recreate" -> recreate()
+                    "swipe", "fling" -> debugSwipe(arg)
+                    else -> app.ownerTasks.execute {
+                        controller.debugCommand(cmd, arg)
+                        if (cmd.equals("status", ignoreCase = true)) Log.i("qplayer.debug", controller.debugStatus())
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(this, receiver, IntentFilter(DEBUG_ACTION), ContextCompat.RECEIVER_EXPORTED)
+        debugReceiver = receiver
+    }
+
+    /** A vertical fling across the content, `down` or (default) up. */
+    private fun debugSwipe(direction: String) {
+        val view = window.decorView
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        val x = w * 0.62f
+        val down = direction.trim().lowercase(Locale.ROOT) == "down"
+        val y0 = if (down) h * 0.28f else h * 0.72f
+        val y1 = if (down) h * 0.78f else h * 0.22f
+        val start = SystemClock.uptimeMillis()
+        fun send(time: Long, action: Int, y: Float) {
+            val event = MotionEvent.obtain(start, time, action, x, y, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        send(start, MotionEvent.ACTION_DOWN, y0)
+        for (i in 1..10) send(start + i * 16L, MotionEvent.ACTION_MOVE, y0 + (y1 - y0) * i / 10f)
+        send(start + 180L, MotionEvent.ACTION_UP, y1)
+    }
+
+    private companion object {
+        const val DEBUG_ACTION = "dev.t1m3.qplayer.DEBUG"
+
+        /** Startup permission requests, update and plugin-catalog checks run once per process. */
+        var startupDone = false
     }
 }
