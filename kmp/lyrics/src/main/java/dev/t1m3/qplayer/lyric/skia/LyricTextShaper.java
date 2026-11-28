@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.lyric.skia;
 
+import com.ibm.icu.text.BreakIterator;
+import com.ibm.icu.util.ULocale;
 import dev.t1m3.qplayer.lyric.Syllable;
 import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontEdging;
@@ -7,7 +9,6 @@ import org.jetbrains.skia.FontHinting;
 import org.jetbrains.skia.Image;
 import org.jetbrains.skia.Shader;
 import org.jetbrains.skia.TextBlob;
-import org.jetbrains.skia.TextLine;
 import org.jetbrains.skia.shaper.Shaper;
 
 import java.util.ArrayList;
@@ -24,6 +25,9 @@ import java.util.List;
 final class LyricTextShaper implements AutoCloseable {
 
     private Shaper harfBuzzShaper;
+    // Grapheme boundaries for ShapedLine's caret stops; one per shaper, which is
+    // used from a single render thread.
+    private BreakIterator graphemes;
 
     static void configureForAnimation(Font font) {
         font.setBaselineSnapped(false);
@@ -74,8 +78,8 @@ final class LyricTextShaper implements AutoCloseable {
                 break;
             }
         }
-        try (TextLine line = shapeLine(text, font)) {
-            if (!hardBreakInside && line.getWidth() <= maxWidth + 0.5f) return null;
+        try (ShapedLine line = shapeLine(text, font)) {
+            if (!hardBreakInside && line.width <= maxWidth + 0.5f) return null;
             // Use the complete source's boundaries: a source syllable may end in
             // the middle of a grapheme or next to a non-breaking joiner.
             int first = Arrays.binarySearch(breaks.graphemes, sourceOffset);
@@ -97,25 +101,25 @@ final class LyricTextShaper implements AutoCloseable {
     }
 
     /** Reuses one HarfBuzz result; collapsed carets are measured once per unit. */
-    private float[] measureAdvances(String text, Font font, TextLine line,
+    private float[] measureAdvances(String text, Font font, ShapedLine line,
                                     int[] offsets, int origin) {
         float[] widths = new float[offsets.length - 1];
         float measuredTotal = 0f;
         int nonZeroAdvances = 0;
         for (int i = 0; i < widths.length; i++) {
-            widths[i] = Math.abs(line.getCoordAtOffset(offsets[i + 1] - origin)
-                    - line.getCoordAtOffset(offsets[i] - origin));
+            widths[i] = Math.abs(line.coordAtOffset(offsets[i + 1] - origin)
+                    - line.coordAtOffset(offsets[i] - origin));
             measuredTotal += widths[i];
             if (widths[i] > 0.01f) nonZeroAdvances++;
         }
-        float tolerance = Math.max(1f, line.getWidth() * 0.02f);
-        boolean collapsedCarets = widths.length > 1 && nonZeroAdvances <= 1 && line.getWidth() > 0.01f;
-        if (collapsedCarets || Math.abs(measuredTotal - line.getWidth()) > tolerance) {
+        float tolerance = Math.max(1f, line.width * 0.02f);
+        boolean collapsedCarets = widths.length > 1 && nonZeroAdvances <= 1 && line.width > 0.01f;
+        if (collapsedCarets || Math.abs(measuredTotal - line.width) > tolerance) {
             for (int i = 0; i < widths.length; i++) {
                 int start = offsets[i] - origin;
                 int end = LyricTextLayout.visibleRowEnd(text, start, offsets[i + 1] - origin);
-                try (TextLine unit = shapeLine(text.substring(start, end), font)) {
-                    widths[i] = unit.getWidth();
+                try (ShapedLine unit = shapeLine(text.substring(start, end), font)) {
+                    widths[i] = unit.width;
                 }
             }
         }
@@ -134,7 +138,7 @@ final class LyricTextShaper implements AutoCloseable {
         }
         offsets[count] = text.length();
         String sourceText = text.toString();
-        try (TextLine line = shapeLine(sourceText, font)) {
+        try (ShapedLine line = shapeLine(sourceText, font)) {
             return measureAdvances(sourceText, font, line, offsets, 0);
         }
     }
@@ -153,10 +157,10 @@ final class LyricTextShaper implements AutoCloseable {
         String sourceText = text.toString();
         int visibleEnd = LyricTextLayout.visibleRowEnd(sourceText, 0, sourceText.length());
         String rowText = sourceText.substring(0, visibleEnd);
-        try (TextLine line = shapeLine(rowText, font)) {
+        try (ShapedLine line = shapeLine(rowText, font)) {
             float[] x = new float[count + 1];
             for (int i = 0; i <= count; i++) {
-                x[i] = line.getCoordAtOffset(Math.min(offsets[i], visibleEnd));
+                x[i] = line.coordAtOffset(Math.min(offsets[i], visibleEnd));
             }
             int visibleOffset = 0;
             while (visibleOffset < rowText.length()) {
@@ -165,8 +169,8 @@ final class LyricTextShaper implements AutoCloseable {
                 visibleOffset += Character.charCount(codePoint);
             }
             WordSpan[] words = buildWordSpans(rowText, offsets, line);
-            return new ShapedRow(from, to, line.getTextBlob(), line.getWidth(),
-                    line.getCoordAtOffset(visibleOffset), font.getSize(), x, words);
+            return new ShapedRow(from, to, line.takeBlob(), line.width,
+                    line.coordAtOffset(visibleOffset), font.getSize(), x, words);
         }
     }
 
@@ -175,7 +179,7 @@ final class LyricTextShaper implements AutoCloseable {
         UnicodeBreaks.Analysis breaks = UnicodeBreaks.analyze(text);
         int[] offsets = breaks.graphemes;
         ArrayList<ShapedText> rows = new ArrayList<>();
-        try (TextLine full = shapeLine(text, font)) {
+        try (ShapedLine full = shapeLine(text, font)) {
             float[] widths = measureAdvances(text, font, full, offsets, 0);
             int[] starts = LyricTextLayout.wrapTextStarts(breaks, widths, maxWidth);
             for (int i = 0; i + 1 < starts.length; i++) {
@@ -188,8 +192,8 @@ final class LyricTextShaper implements AutoCloseable {
     }
 
     private ShapedText shapeText(String text, Font font) {
-        try (TextLine line = shapeLine(text, font)) {
-            return new ShapedText(line.getTextBlob(), line.getWidth());
+        try (ShapedLine line = shapeLine(text, font)) {
+            return new ShapedText(line.takeBlob(), line.width);
         }
     }
 
@@ -198,8 +202,9 @@ final class LyricTextShaper implements AutoCloseable {
         return shapeText(text == null ? "" : text, font);
     }
 
-    private TextLine shapeLine(String text, Font baseFont) {
-        return shaper().shapeLine(text, fontForText(text, baseFont));
+    private ShapedLine shapeLine(String text, Font baseFont) {
+        if (graphemes == null) graphemes = BreakIterator.getCharacterInstance(ULocale.ROOT);
+        return ShapedLine.shape(shaper(), text, fontForText(text, baseFont), graphemes);
     }
 
     private Shaper shaper() {
@@ -207,14 +212,14 @@ final class LyricTextShaper implements AutoCloseable {
         return harfBuzzShaper;
     }
 
-    private static WordSpan[] buildWordSpans(String text, int[] syllableOffsets, TextLine line) {
+    private static WordSpan[] buildWordSpans(String text, int[] syllableOffsets, ShapedLine line) {
         int[][] ranges = LyricTextLayout.displayWordSyllableRanges(text, syllableOffsets);
         WordSpan[] words = new WordSpan[ranges.length];
         for (int index = 0; index < ranges.length; index++) {
             int start = ranges[index][0];
             int end = ranges[index][1];
             words[index] = new WordSpan(ranges[index][2], ranges[index][3], start, end,
-                    line.getCoordAtOffset(start), line.getCoordAtOffset(end));
+                    line.coordAtOffset(start), line.coordAtOffset(end));
         }
         return words;
     }

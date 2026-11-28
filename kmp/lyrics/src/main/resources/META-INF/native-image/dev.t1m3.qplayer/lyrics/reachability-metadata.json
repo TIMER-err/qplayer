@@ -1,0 +1,17 @@
+{
+  "reflection": [
+    { "type": "com.ibm.icu.text.BreakIteratorFactory", "methods": [{ "name": "<init>", "parameterTypes": [] }] },
+    { "type": "java.lang.Enum", "methods": [{ "name": "name", "parameterTypes": [] }] },
+    { "type": "java.util.Locale", "methods": [{ "name": "getDefault", "parameterTypes": ["java.util.Locale$Category"] }] },
+    { "type": "java.util.Locale$Category" }
+  ],
+  "resources": [
+    { "glob": "fonts/PingFangSC-*.otf.xz" },
+    { "glob": "shaders/**" },
+    { "glob": "tempera/**" },
+    { "glob": "META-INF/licenses/amll-core/*" },
+    { "glob": "com/ibm/icu/ICUConfig.properties" },
+    { "glob": "com/ibm/icu/impl/data/icudata/*" },
+    { "glob": "com/ibm/icu/impl/data/icudata/brkitr/**" }
+  ]
+}

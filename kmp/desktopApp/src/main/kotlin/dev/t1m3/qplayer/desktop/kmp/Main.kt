@@ -14,14 +14,21 @@ import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.TitleBar
 import dev.t1m3.qplayer.app.ControllerBridge
+import dev.t1m3.qplayer.app.JsonSettingsStore
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.desktop.library.DesktopMetadataReader
 import dev.t1m3.qplayer.desktop.security.DesktopCredentialProtection
 import dev.t1m3.qplayer.kmp.audio.MiniaudioAudioBackend
 import dev.t1m3.qplayer.library.CoverScaler
+import dev.t1m3.qplayer.lyric.LyricFontHost
+import dev.t1m3.qplayer.lyric.skia.BundledLyricFonts
+import dev.t1m3.qplayer.lyric.skia.SkiaLyricFontHost
 import dev.t1m3.qplayer.plugin.PluginCompatibility
+import dev.t1m3.qplayer.settings.SettingsCatalog
+import dev.t1m3.qplayer.settings.SettingsCore
 import dev.t1m3.qplayer.store.AppDirs
+import java.io.File
 import top.yukonga.miuix.kmp.basic.Text
 
 fun main(args: Array<String>) {
@@ -36,11 +43,18 @@ fun main(args: Array<String>) {
     val version = System.getProperty("qplayer.app.version", "dev")
     // Plugins are version-checked while the controller starts them.
     PluginCompatibility.setHostVersion(version)
+    // Lyric fonts must be in place before settings load applies the font selection.
+    BundledLyricFonts.install()
+    LyricFontHost.install(SkiaLyricFontHost())
 
     val controller = PlayerController(MiniaudioAudioBackend(), DesktopMetadataReader())
     controller.setHostPlatform("desktop")
     controller.setCurrentVersion(version)
-    val bridge = ControllerBridge(controller)
+    val settings = SettingsCore()
+    settings.setDefault("musicFolder", File(System.getProperty("user.home", "."), "Music").absolutePath)
+    settings.setDefault("cacheFolder", AppDirs.cacheBase())
+    val bridge = ControllerBridge(controller, settings, JsonSettingsStore(), SettingsCatalog.DESKTOP)
+    val lyricScene = SkiaLyricScene(controller, settings)
 
     nucleusApplication(args) {
         var windowVisible by remember { mutableStateOf(true) }
@@ -50,6 +64,7 @@ fun main(args: Array<String>) {
             onShow = { windowVisible = true },
             onQuit = {
                 bridge.close()
+                lyricScene.dispose()
                 exitApplication()
             },
         )
@@ -68,7 +83,7 @@ fun main(args: Array<String>) {
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 12.dp),
                 )
             }
-            QPlayerApp(bridge)
+            QPlayerApp(bridge, lyricScene.scene)
         }
     }
 }

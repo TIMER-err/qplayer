@@ -31,13 +31,18 @@ kotlin {
             api(libs.miuix.ui)
             api(libs.miuix.icons)
             api(libs.kotlinx.coroutines.core)
+            // ByteArray.decodeToImageBitmap for covers the core hands over as bytes.
+            implementation(libs.compose.components.resources)
         }
 
         // Android and desktop share the JVM player core until it is ported to
         // commonMain. Only this source set may touch PlayerController.
         val jvmShared = create("jvmShared") {
             dependsOn(commonMain.get())
-            dependencies { api(project(":core")) }
+            dependencies {
+                api(project(":core"))
+                implementation(libs.gson)
+            }
         }
         androidMain {
             dependsOn(jvmShared)

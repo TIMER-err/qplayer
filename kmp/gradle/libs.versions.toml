@@ -19,6 +19,7 @@ jna = "5.17.0"
 skiko = "0.150.1"
 # Unicode line and grapheme breaks for lyric wrapping.
 icu4j = "77.1"
+xz = "1.12"
 jlayer = "1.0.1.4"
 jaad = "0.9.4"
 jflac = "1.5.2"
@@ -46,6 +47,8 @@ gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 skiko-awt = { module = "org.jetbrains.skiko:skiko-awt", version.ref = "skiko" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }
 icu4j = { module = "com.ibm.icu:icu4j", version.ref = "icu4j" }
 jlayer = { module = "com.googlecode.soundlibs:jlayer", version.ref = "jlayer" }
 jaad = { module = "com.tianscar.javasound:jaad", version.ref = "jaad" }

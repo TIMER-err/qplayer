@@ -2,9 +2,12 @@ package dev.t1m3.qplayer.android.kmp
 
 import android.app.Application
 import dev.t1m3.qplayer.app.ControllerBridge
+import dev.t1m3.qplayer.app.JsonSettingsStore
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.library.CoverScaler
 import dev.t1m3.qplayer.plugin.PluginCompatibility
+import dev.t1m3.qplayer.settings.SettingsCatalog
+import dev.t1m3.qplayer.settings.SettingsCore
 import dev.t1m3.qplayer.store.AppDirs
 import dev.t1m3.qplayer.store.CredentialKeyProtection
 
@@ -15,7 +18,7 @@ class QPlayerKmpApplication : Application() {
         val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
         controller.setHostPlatform("android")
         controller.setCurrentVersion(BuildConfig.VERSION_NAME)
-        ControllerBridge(controller)
+        ControllerBridge(controller, SettingsCore(), JsonSettingsStore(), SettingsCatalog.ANDROID)
     }
 
     override fun onCreate() {

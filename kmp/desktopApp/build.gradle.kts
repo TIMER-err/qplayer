@@ -21,6 +21,8 @@ dependencies {
     implementation(libs.composenativetray)
 
     implementation(project(":desktopAudio"))
+    // The Skia lyric page: renderer, fluid backdrop, Tempera.
+    implementation(project(":lyrics"))
     // DesktopMetadataReader and the OS credential stores (Secret Service, Keychain, DPAPI).
     implementation(libs.jaudiotagger)
     implementation(libs.jna.platform)
