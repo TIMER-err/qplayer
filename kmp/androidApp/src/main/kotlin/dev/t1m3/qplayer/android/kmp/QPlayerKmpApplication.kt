@@ -14,11 +14,15 @@ import dev.t1m3.qplayer.store.CredentialKeyProtection
 /** Owns the player for the process, so Activity recreation keeps playback state. */
 class QPlayerKmpApplication : Application() {
 
+    /** Platform services; the shown activity attaches itself for window-bound work. */
+    val hostServices: AndroidHostServices by lazy { AndroidHostServices(this) }
+
     val bridge: ControllerBridge by lazy {
         val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
         controller.setHostPlatform("android")
         controller.setCurrentVersion(BuildConfig.VERSION_NAME)
-        ControllerBridge(controller, SettingsCore(), JsonSettingsStore(), SettingsCatalog.ANDROID)
+        hostServices.installControllerHooks(controller)
+        ControllerBridge(controller, SettingsCore(), JsonSettingsStore(), SettingsCatalog.ANDROID, host = hostServices)
     }
 
     override fun onCreate() {

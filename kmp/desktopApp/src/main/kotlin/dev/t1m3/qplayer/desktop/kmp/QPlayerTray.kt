@@ -5,7 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import dev.nucleusframework.composenativetray.tray.api.Tray
-import dev.t1m3.qplayer.app.PlayerBridge
+import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.nio.file.Files
@@ -18,10 +18,11 @@ import java.nio.file.StandardCopyOption
 @Composable
 fun QPlayerTray(bridge: PlayerBridge, onShow: () -> Unit, onQuit: () -> Unit) {
     // Only what the tray shows: position ticks must not rebuild the native menu.
-    val playing by remember(bridge) { bridge.state.map { it.playing }.distinctUntilChanged() }
-        .collectAsState(bridge.state.value.playing)
-    val title by remember(bridge) { bridge.state.map { it.title }.distinctUntilChanged() }
-        .collectAsState(bridge.state.value.title)
+    val playback = bridge.playback
+    val playing by remember(playback) { playback.state.map { it.playing }.distinctUntilChanged() }
+        .collectAsState(playback.state.value.playing)
+    val title by remember(playback) { playback.state.map { it.title }.distinctUntilChanged() }
+        .collectAsState(playback.state.value.title)
 
     @Suppress("DEPRECATION") // The path overload is the only one that skips icon rasterization.
     Tray(
@@ -30,9 +31,9 @@ fun QPlayerTray(bridge: PlayerBridge, onShow: () -> Unit, onQuit: () -> Unit) {
         tooltip = title.ifEmpty { "QPlayer" },
         primaryAction = onShow,
     ) {
-        Item(label = bridge.text(if (playing) "tray.pause" else "tray.play")) { bridge.toggle() }
-        Item(label = bridge.text("tray.previous")) { bridge.previous() }
-        Item(label = bridge.text("tray.next")) { bridge.next() }
+        Item(label = bridge.text(if (playing) "tray.pause" else "tray.play")) { playback.toggle() }
+        Item(label = bridge.text("tray.previous")) { playback.prev() }
+        Item(label = bridge.text("tray.next")) { playback.next() }
         Divider()
         Item(label = bridge.text("tray.show")) { onShow() }
         Item(label = bridge.text("tray.quit")) { onQuit() }

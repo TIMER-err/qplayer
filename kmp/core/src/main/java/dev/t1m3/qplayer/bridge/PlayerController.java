@@ -9281,6 +9281,17 @@ public final class PlayerController {
         }
     }
 
+    /**
+     * Copy of every liked canonical song id, for UIs that publish the liked set as state
+     * instead of asking {@link #isMediaLiked} per row. Take a new copy whenever
+     * {@link #likedRevision} changes.
+     */
+    public Set<String> likedMediaIdsSnapshot() {
+        synchronized (ControllerLock.MONITOR) {
+            return Collections.unmodifiableSet(new HashSet<>(pluginLikedSet));
+        }
+    }
+
     public void toggleLikeMedia(String canonicalId) {
         synchronized (ControllerLock.MONITOR) {
             if (canonicalId == null || canonicalId.isEmpty()) return;

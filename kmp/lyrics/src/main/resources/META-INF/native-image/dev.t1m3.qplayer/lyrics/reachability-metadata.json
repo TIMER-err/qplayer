@@ -6,7 +6,6 @@
     { "type": "java.util.Locale$Category" }
   ],
   "resources": [
-    { "glob": "fonts/PingFangSC-*.otf.xz" },
     { "glob": "shaders/**" },
     { "glob": "tempera/**" },
     { "glob": "META-INF/licenses/amll-core/*" },

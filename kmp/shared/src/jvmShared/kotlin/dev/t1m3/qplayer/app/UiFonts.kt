@@ -1,0 +1,38 @@
+package dev.t1m3.qplayer.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import dev.t1m3.qplayer.resources.BundledFonts
+import dev.t1m3.qplayer.util.Logger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * The UI text face, PingFang SC as the QML UI drew it: Regular for body text and
+ * Medium for `Ui.weightBold` (the QML's DemiBold). The platform default stands in
+ * while the faces are extracted on first launch.
+ *
+ * @param font the host's file-backed `Font` factory (desktop and Android each have one)
+ */
+@Composable
+fun rememberUiFontFamily(font: (File, FontWeight) -> Font): FontFamily {
+    val family by produceState<FontFamily>(FontFamily.Default) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                FontFamily(
+                    font(BundledFonts.file(BundledFonts.Weight.REGULAR).toFile(), FontWeight.Normal),
+                    font(BundledFonts.file(BundledFonts.Weight.MEDIUM).toFile(), FontWeight.SemiBold),
+                )
+            } catch (e: Exception) {
+                Logger.warn("ui font unavailable: {}", e)
+                FontFamily.Default
+            }
+        }
+    }
+    return family
+}

@@ -1,21 +1,16 @@
 package dev.t1m3.qplayer.lyric.skia;
 
-import org.tukaani.xz.XZInputStream;
+import dev.t1m3.qplayer.resources.BundledFonts;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.file.Files;
 
 /**
- * The bundled PingFang SC faces, stored XZ-compressed under {@code fonts/} in this
- * module's resources. {@link #install()} hands them to {@link Fonts} as its lazy
- * bundled source, so a weight is decompressed only when the renderer first needs it.
+ * Hands the bundled PingFang SC faces to {@link Fonts} as its lazy bundled source.
+ * A weight is read only when the renderer first needs it, from the decompressed
+ * copy {@link BundledFonts} keeps in the cache directory.
  */
 public final class BundledLyricFonts {
-
-    // The streams use an 8 MiB dictionary; a ceiling keeps a corrupt or replaced
-    // asset from making the decoder reserve unbounded memory.
-    private static final int XZ_MEMORY_LIMIT_KIB = 32 * 1024;
 
     private BundledLyricFonts() {
     }
@@ -26,19 +21,12 @@ public final class BundledLyricFonts {
     }
 
     private static byte[] load(Fonts.Weight weight) throws IOException {
-        String name = switch (weight) {
-            case THIN -> "Thin";
-            case LIGHT -> "Light";
-            case REGULAR -> "Regular";
-            case MEDIUM -> "Medium";
+        BundledFonts.Weight bundled = switch (weight) {
+            case THIN -> BundledFonts.Weight.THIN;
+            case LIGHT -> BundledFonts.Weight.LIGHT;
+            case REGULAR -> BundledFonts.Weight.REGULAR;
+            case MEDIUM -> BundledFonts.Weight.MEDIUM;
         };
-        String path = "/fonts/PingFangSC-" + name + ".otf.xz";
-        InputStream resource = BundledLyricFonts.class.getResourceAsStream(path);
-        if (resource == null) throw new IOException("missing bundled lyric font " + path);
-        try (XZInputStream in = new XZInputStream(resource, XZ_MEMORY_LIMIT_KIB);
-             ByteArrayOutputStream out = new ByteArrayOutputStream(16 * 1024 * 1024)) {
-            in.transferTo(out);
-            return out.toByteArray();
-        }
+        return Files.readAllBytes(BundledFonts.file(bundled));
     }
 }

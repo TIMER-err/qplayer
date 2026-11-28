@@ -35,8 +35,6 @@ dependencies {
     api(project(":core"))
     api(libs.skiko.awt)
     implementation(libs.icu4j)
-    // The bundled PingFang SC faces are stored XZ-compressed.
-    implementation(libs.xz)
     testImplementation(libs.junit)
     testRuntimeOnly("org.jetbrains.skiko:skiko-awt-runtime-$skikoRuntime:${libs.versions.skiko.get()}")
 }

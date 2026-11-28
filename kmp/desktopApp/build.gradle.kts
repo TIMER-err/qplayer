@@ -1,4 +1,6 @@
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -26,6 +28,8 @@ dependencies {
     // DesktopMetadataReader and the OS credential stores (Secret Service, Keychain, DPAPI).
     implementation(libs.jaudiotagger)
     implementation(libs.jna.platform)
+    // The standalone WebView bridge parses its JavaScript envelopes.
+    implementation(libs.gson)
 }
 
 // Build-only generator for the GraalVM metadata of our own dynamic interop (Gson
@@ -47,6 +51,61 @@ val generateNativeMetadata by tasks.registering(JavaExec::class) {
 }
 sourceSets.main {
     resources.srcDir(files(generatedNativeMetadata).builtBy(generateNativeMetadata))
+}
+
+/**
+ * Configures, builds and installs a CMake library (`cmake -S/-B`, `--build`, `--install`)
+ * into [installDirectory]; only JDK headers are taken from [javaHome].
+ */
+abstract class CmakeLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputDirectory
+    abstract val source: DirectoryProperty
+
+    @get:Internal
+    abstract val buildDirectory: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val installDirectory: DirectoryProperty
+
+    @get:Input
+    abstract val javaHome: Property<String>
+
+    /** Windows: the unpacked Microsoft.Web.WebView2 SDK (else `WEBVIEW2_SDK` from the environment). */
+    @get:Input
+    @get:Optional
+    abstract val webview2Sdk: Property<String>
+
+    @TaskAction
+    fun build() {
+        val build = buildDirectory.get().asFile.absolutePath
+        val install = installDirectory.get().asFile
+        install.deleteRecursively()
+        exec.exec {
+            environment("JAVA_HOME", javaHome.get())
+            webview2Sdk.orNull?.let { environment("WEBVIEW2_SDK", it) }
+            commandLine(
+                "cmake", "-S", source.get().asFile.absolutePath, "-B", build,
+                "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_INSTALL_PREFIX=${install.absolutePath}",
+            )
+        }
+        exec.exec { commandLine("cmake", "--build", build, "--config", "Release", "--parallel", "2") }
+        exec.exec { commandLine("cmake", "--install", build, "--config", "Release") }
+    }
+}
+
+// The Swing-free system WebView (WebKitGTK, WKWebView, WebView2) behind web login and
+// plugin web scripts; DesktopNativeBrowser loads it from `native-webview/` in resources.
+val nativeWebview = layout.buildDirectory.dir("generated/nativeWebview")
+val buildNativeWebview by tasks.registering(CmakeLibrary::class) {
+    source = layout.projectDirectory.dir("native/webview")
+    buildDirectory = layout.buildDirectory.dir("webview-native")
+    installDirectory = nativeWebview
+    javaHome = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+        .map { it.metadata.installationPath.asFile.absolutePath }
+    providers.gradleProperty("qplayer.webview2Sdk").orNull?.let { webview2Sdk = it }
+}
+sourceSets.main {
+    resources.srcDir(files(nativeWebview).builtBy(buildNativeWebview))
 }
 
 nucleus.application {

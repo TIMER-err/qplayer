@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+compose.resources {
+    packageOfResClass = "dev.t1m3.qplayer.app.resources"
+    publicResClass = false
+}
+
 kotlin {
     jvmToolchain(21)
 
@@ -34,6 +39,12 @@ kotlin {
             api(libs.kotlinx.coroutines.core)
             // ByteArray.decodeToImageBitmap for covers the core hands over as bytes.
             implementation(libs.compose.components.resources)
+            // CoverImage: Coil 3 loads local paths and URLs; the Ktor network fetcher
+            // registers itself, each platform below supplies its Ktor engine.
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.ktor3)
+            // Today's local date for the home daily hero.
+            implementation(libs.kotlinx.datetime)
         }
 
         // Android and desktop share the JVM player core until it is ported to
@@ -43,6 +54,7 @@ kotlin {
             dependencies {
                 api(project(":core"))
                 implementation(libs.gson)
+                implementation(libs.ktor.client.okhttp)
             }
         }
         androidMain {
@@ -51,7 +63,12 @@ kotlin {
         getByName("desktopMain") {
             dependsOn(jvmShared)
         }
-        val iosMain = create("iosMain") { dependsOn(commonMain.get()) }
+        val iosMain = create("iosMain") {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.ktor.client.darwin)
+            }
+        }
         iosArm64Main { dependsOn(iosMain) }
         iosSimulatorArm64Main { dependsOn(iosMain) }
     }

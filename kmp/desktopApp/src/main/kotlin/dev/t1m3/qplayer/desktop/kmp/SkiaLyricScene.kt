@@ -18,9 +18,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
-import dev.t1m3.qplayer.app.LyricMotion
-import dev.t1m3.qplayer.app.LyricScene
-import dev.t1m3.qplayer.app.PlayerBridge
+import dev.t1m3.qplayer.app.player.LyricMotion
+import dev.t1m3.qplayer.app.player.LyricScene
+import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.bridge.ControllerLock
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.lyric.LyricConfig
@@ -42,8 +42,8 @@ class SkiaLyricScene(private val controller: PlayerController, private val setti
 
     private val compositor = LyricCompositor()
 
-    val scene = LyricScene(drivesMotion = true) { state, bridge, motion ->
-        Layer(state.lyricsOpen, bridge, motion)
+    val scene = LyricScene(drivesMotion = true) { _, lyrics, bridge, motion ->
+        Layer(lyrics.lyricsOpen, bridge, motion)
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -106,7 +106,7 @@ class SkiaLyricScene(private val controller: PlayerController, private val setti
                         // A wheel tail left running would re-enter manual scroll after the seek.
                         clearWheelTail()
                         renderer.cancelUserScrollForSeek()
-                        bridge.seek(timeMs + LyricConfig.instance.offsetMs.value)
+                        bridge.playback.seek(timeMs + LyricConfig.instance.offsetMs.value)
                     }
                 }
             }

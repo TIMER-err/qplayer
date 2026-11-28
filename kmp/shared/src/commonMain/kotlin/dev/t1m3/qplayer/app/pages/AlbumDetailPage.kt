@@ -1,0 +1,110 @@
+package dev.t1m3.qplayer.app.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.components.ButtonType
+import dev.t1m3.qplayer.app.components.HeroHeader
+import dev.t1m3.qplayer.app.components.MiuixButton
+import dev.t1m3.qplayer.app.components.VirtualSongList
+import dev.t1m3.qplayer.app.components.collectDerived
+import dev.t1m3.qplayer.app.components.heroHeaderHeight
+import dev.t1m3.qplayer.app.components.rememberVirtualListState
+import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.pages.detail.HeaderTapBlocker
+import dev.t1m3.qplayer.app.pages.detail.LoadingIndicator
+import dev.t1m3.qplayer.app.pages.detail.heroTitleBottom
+import dev.t1m3.qplayer.app.pages.detail.listAlpha
+import dev.t1m3.qplayer.app.pages.detail.swallowTaps
+import dev.t1m3.qplayer.app.pages.detail.titleProgress
+import dev.t1m3.qplayer.app.shell.PageHost
+import dev.t1m3.qplayer.app.shell.RouteHeader
+
+/**
+ * Drill-in album (`AlbumDetailPage.qml`, route `album`): a floating RouteHeader over a
+ * VirtualSongList whose header is the hero (cover, name, artist link, year · count, play).
+ */
+@Composable
+fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
+    val bridge = host.bridge
+    val album by bridge.artistAlbum.state.collectDerived { it.album }
+    val state = rememberVirtualListState()
+    val density = LocalDensity.current
+    val loading = album.loading
+    LaunchedEffect(loading) { if (loading) state.lazyListState.scrollToItem(0) }
+
+    val trackCount = album.tracks.size
+    val artistLinked = album.artistMediaId.isNotEmpty() || album.artistId != 0L
+    val songs = if (trackCount > 0) bridge.text("common.songCount", trackCount) else ""
+    val heroMeta = if (album.publishYear.isEmpty()) songs
+    else album.publishYear + if (songs.isNotEmpty()) " · $songs" else ""
+    val openArtist = {
+        if (artistLinked) {
+            bridge.navigation.openMediaArtist(album.artistMediaId.ifEmpty { album.artistId.toString() })
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().background(Ui.colors.background).swallowTaps()) {
+        val width = maxWidth
+        val heroHeight = heroHeaderHeight(width, album.artistName, heroMeta)
+        val progress = if (loading) 1f
+        else titleProgress(with(density) { state.contentY.toDp() }, heroTitleBottom(width, album.artistName, heroMeta))
+        val alpha = listAlpha(loading)
+
+        if (alpha > 0.01f) {
+            VirtualSongList(
+                bridge = bridge,
+                songs = album.tracks,
+                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                state = state,
+                header = {
+                    HeroHeader(
+                        coverSource = album.coverPath,
+                        title = album.name,
+                        coverIcon = "album",
+                        kind = bridge.text("detail.kind.album"),
+                        subtitle = album.artistName,
+                        subtitleLink = artistLinked,
+                        meta = heroMeta,
+                        onSubtitleClick = openArtist,
+                    ) {
+                        MiuixButton(
+                            text = bridge.text("list.playAll"),
+                            onClick = { bridge.artistAlbum.playAlbumTrack(0) },
+                            icon = "play_arrow",
+                            type = ButtonType.Filled,
+                            enabled = trackCount > 0,
+                            cornerRadius = Ui.radiusFull,
+                        )
+                    }
+                },
+                headerHeight = heroHeight + 8.dp,
+                bottomContentInset = host.bottomContentInset + 8.dp,
+                rowInset = Ui.gutter(width),
+                scrollBarTopInset = Ui.headerHeight,
+                onActivated = { bridge.artistAlbum.playAlbumTrack(it) },
+            )
+        }
+
+        if (loading) LoadingIndicator(Modifier.align(Alignment.Center))
+
+        Box(Modifier.align(Alignment.TopStart)) {
+            HeaderTapBlocker()
+            RouteHeader(
+                title = album.name,
+                onBack = host::popPage,
+                titleOpacity = progress,
+                elevated = !loading && progress > 0.01f,
+            )
+        }
+    }
+}

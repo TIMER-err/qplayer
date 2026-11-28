@@ -23,5 +23,7 @@ dependencies {
     implementation(libs.gson)
     // Pure-Java QR encoding for the netease login dialog.
     implementation(libs.zxing.core)
+    // The bundled PingFang SC faces ship XZ-compressed.
+    implementation(libs.xz)
     testImplementation(libs.junit)
 }
