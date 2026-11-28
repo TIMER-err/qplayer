@@ -24,10 +24,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
+import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -310,7 +311,11 @@ private fun ProfileHero(
 @Composable
 private fun Stat(value: String, label: String, compact: Boolean) {
     val colors = Ui.colors
-    Column(Modifier.height(48.dp), horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start) {
+    // QML: a 48-unit item whose label sits at y = number.implicitHeight and overflows it.
+    Column(
+        Modifier.height(48.dp).wrapContentHeight(Alignment.Top, unbounded = true),
+        horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
         BasicText(value, style = uiText(Ui.textTitle1, bold = true, color = colors.textPrimary))
         BasicText(label, style = uiText(Ui.textCaption, color = colors.textSecondary))
     }
