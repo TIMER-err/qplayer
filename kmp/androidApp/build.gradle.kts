@@ -51,6 +51,8 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
     // Native Lyricon (词幕) provider: syllable lyrics and play state for the status bar.
     implementation("io.github.proify.lyricon:provider:0.1.70")
-    // The overlay lyric window's Monet roles; the version miuix resolves for the app theme.
-    implementation("com.materialkolor:material-color-utilities:6.0.0")
+    // The overlay and miuix 0.9.4 share this ABI. Version 6 removes DynamicScheme.Platform.
+    implementation("com.materialkolor:material-color-utilities") {
+        version { strictly("5.0.1") }
+    }
 }

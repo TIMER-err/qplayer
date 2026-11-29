@@ -72,6 +72,8 @@ The Android build uses the `QPLAYER_KEYSTORE_BASE64`, `QPLAYER_STORE_PASSWORD`,
 `QPLAYER_KEY_ALIAS`, and `QPLAYER_KEY_PASSWORD` Actions secrets for signing.
 The workflow rejects any signed APK that does not use the certificate from
 the published `v2.3.1` APK.
+The Android lyric overlay uses the same MaterialKolor version as miuix.
+Update the Android dependency pin when updating miuix.
 
 The desktop app runs AWT headless. Compose 1.12 still posts work to AWT's event
 queue even under Tao, but headless AWT needs no X server: the app runs on pure
