@@ -52,12 +52,18 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
                 loading = c.albumLoading.peek() == true,
                 tracks = if (sourceAlbum) sourceAlbumTracks.map(c.sourceAlbumTracks.peek())
                 else neteaseAlbumTracks.map(c.albumTracks.peek()),
+                canDownload = c.canDownloadOpenAlbum(),
+                downloading = c.albumDownloadBusy.peek() == true,
+                subscribed = c.albumSubscribed.peek() == true,
+                unsubscribing = c.albumUnsubscribeBusy.peek() == true,
             ),
         )
     }
 
     override fun playArtistSong(index: Int) = core.act { c.playArtistSong(index) }
     override fun playAlbumTrack(index: Int) = core.act { c.playAlbumTrack(index) }
+    override fun downloadAlbum() = core.act { c.downloadOpenAlbum() }
+    override fun unsubscribeAlbum() = core.act { c.unsubscribeOpenAlbum() }
 }
 
 /** [LocalLibraryBridge] over the scanned library, downloaded songs and playback history. */

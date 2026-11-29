@@ -146,6 +146,8 @@ native IDs, not canonical IDs.
 | `artistDetails`, `albumDetails` | `{id}` → Artist/Album |
 | `recent` | `{limit}` (1–500) → song array (at most 500) |
 | `userPlaylists` | `{limit}` (1–500) → playlist array (at most 500) |
+| `savedAlbums` | `{cursor, limit}` (1–100) → `{items, nextCursor}`. Returns saved album summaries for the signed-in account. Requires `account` and `albumDetails` for the library entry. |
+| `albumSubscription` | `{id, operation}` → boolean. `status` reports whether the current account saved the album. `unsubscribe` removes it and returns true on success. |
 | `resolveStream` | `{id,quality}` → StreamDescriptor |
 | `lyrics` | `{id}` → `{assets:[...]}` |
 | `account` | `{}` → AccountProfile |

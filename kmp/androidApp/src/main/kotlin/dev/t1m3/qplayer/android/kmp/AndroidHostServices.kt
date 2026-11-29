@@ -92,6 +92,7 @@ class AndroidHostServices(private val context: Context) : HostServices {
         controller.setFileSavePicker { suggestedFileName, mimeType, writer ->
             AndroidFilePickers.saveAudioFile(suggestedFileName, mimeType, writer)
         }
+        controller.setAlbumDownloadPicker(AndroidFilePickers::pickAlbumDownloadFolder)
         controller.setWebLoginLauncher { loginUrl, cookieUrl, credentialCookieName, providerName ->
             AndroidFilePickers.launchWebLogin(controller, loginUrl, cookieUrl, credentialCookieName, providerName)
         }

@@ -24,6 +24,7 @@ import dev.t1m3.qplayer.media.HomeSection;
 import dev.t1m3.qplayer.media.LoginChallenge;
 import dev.t1m3.qplayer.media.LoginMethod;
 import dev.t1m3.qplayer.media.MediaId;
+import dev.t1m3.qplayer.media.MediaKind;
 import dev.t1m3.qplayer.media.Page;
 import dev.t1m3.qplayer.media.Playlist;
 import dev.t1m3.qplayer.media.ProviderHome;
@@ -196,6 +197,7 @@ public final class PlayerController {
     private final PluginSetupState pluginSetupState = new PluginSetupState();
     private volatile PluginPicker pluginPicker;
     private volatile FileSavePicker fileSavePicker;
+    private AlbumDownloadPicker albumDownloadPicker;
     private volatile VerifiedPluginPackage pendingPluginPackage;
     private volatile boolean pendingPluginPackageTemporary;
 
@@ -625,6 +627,14 @@ public final class PlayerController {
      *  second account's playlists stay visible no matter which source is primary. */
     public final Property<List<Playlist>> sourceMyPlaylists =
             new Property<>(Collections.<Playlist>emptyList());
+    public final Property<String> savedAlbumsProviderId = new Property<>("");
+    public final Property<List<Album>> savedAlbums = new Property<>(Collections.emptyList());
+    public final Property<Boolean> savedAlbumsLoading = new Property<>(false);
+    public final Property<Boolean> savedAlbumsFailed = new Property<>(false);
+    public final Property<Boolean> savedAlbumsHasMore = new Property<>(false);
+    private String savedAlbumsCursor = "";
+    private long savedAlbumsGeneration;
+    private boolean savedAlbumsRequested;
     /** Whether the primary source can create playlists (drives 我的's new-playlist
      *  action, which necessarily targets one source). */
     public final Property<Boolean> sourcePlaylistMutationAvailable = new Property<>(false);
@@ -738,8 +748,11 @@ public final class PlayerController {
     public final Property<List<NeteaseSong>> albumTracks = new Property<>(Collections.<NeteaseSong>emptyList());
     public final Property<List<Song>> sourceAlbumTracks =
             new Property<>(Collections.<Song>emptyList());
-    /** Guards against a slower, superseded fetch overwriting a newer {@link #openAlbum} call. */
-    private volatile long currentAlbumId;
+    public final Property<Boolean> albumSubscribed = new Property<>(false);
+    public final Property<Boolean> albumUnsubscribeBusy = new Property<>(false);
+    public final Property<Boolean> albumDownloadBusy = new Property<>(false);
+    private long albumRequestGeneration;
+    private long albumSubscriptionGeneration;
     /** Snapshot of the live play queue for the queue page; current track is {@link #index}. */
     public final Property<List<Track>> queueTracks = new Property<>(Collections.<Track>emptyList());
     public final Property<Boolean> queueOpen = new Property<>(false);
@@ -1132,6 +1145,7 @@ public final class PlayerController {
         // liked sets have to be re-aggregated even when the primary source stayed
         // the same.
         loadMyPlaylists();
+        refreshSavedAlbumsProvider(primary);
         refreshPluginLiked();
         refreshSourceAccounts();
         if (!primary.isEmpty()) loadHome();
@@ -1268,6 +1282,11 @@ public final class PlayerController {
             rows.add(row);
         }
         sourceAccounts.set(rows);
+        SourceAccountRow savedAlbumsAccount = sourceAccountsBySource.get(savedAlbumsProviderId.peek());
+        if (savedAlbumsAccount != null && !savedAlbumsAccount.loggedIn
+                && !savedAlbumsAccount.accountError) {
+            clearSavedAlbums();
+        }
         // The header and the primary row are two views of the same snapshot,
         // never the results of two independently published account requests.
         publishAccountHeader(primaryAccount);
@@ -1817,38 +1836,30 @@ public final class PlayerController {
                 named.applyCanonicalId(mediaId);
                 named.source = Track.Source.PLUGIN;
             }
-            String level = sanitizeDownloadQuality(quality, playLevel);
             showToast(I18n.tr("toast.download.started"));
-            return pluginProviders
-                    .resolveStream(id, level)
-                    .handle(
-                            (stream, error) -> {
-                                if (error != null
-                                        || stream == null
-                                        || stream.url == null
-                                        || stream.url.isEmpty()) {
-                                    showToast(
-                                            I18n.tr(
-                                                    "toast.download.failed",
-                                                    error != null
-                                                            ? safeMessage(error)
-                                                            : I18n.tr("toast.download.noStream")));
-                                    return CompletableFuture.completedFuture(Boolean.FALSE);
-                                }
-                                if (stream.trial) {
-                                    showToast(I18n.tr("toast.download.trialOnly"));
-                                    return CompletableFuture.completedFuture(Boolean.FALSE);
-                                }
-                                return saveRemoteAudio(
-                                        picker,
-                                        id,
-                                        named,
-                                        stream.url,
-                                        stream.headers,
-                                        stream.mimeType);
-                            })
-                    .thenCompose(saved -> saved);
+            return downloadRemoteAudio(picker, id, named, sanitizeDownloadQuality(quality, playLevel), true);
         }
+    }
+
+    private CompletableFuture<Boolean> downloadRemoteAudio(
+            FileSavePicker picker, MediaId id, Track track, String level, boolean report) {
+        return pluginProviders.resolveStream(id, level).handle((stream, error) -> {
+            if (error != null || stream == null || stream.url == null || stream.url.isEmpty()) {
+                if (report) {
+                    showToast(I18n.tr("toast.download.failed", error != null
+                            ? safeMessage(error) : I18n.tr("toast.download.noStream")));
+                }
+                return CompletableFuture.completedFuture(Boolean.FALSE);
+            }
+            if (stream.trial) {
+                if (report) showToast(I18n.tr("toast.download.trialOnly"));
+                return CompletableFuture.completedFuture(Boolean.FALSE);
+            }
+            CompletableFuture<Boolean> saved =
+                    saveRemoteAudio(picker, id, track, stream.url, stream.headers, stream.mimeType);
+            if (report) observeFileSave(saved);
+            return saved;
+        }).thenCompose(saved -> saved);
     }
 
     /** Copy a local library file through the same save dialog as plugin downloads. */
@@ -1948,7 +1959,6 @@ public final class PlayerController {
                                             },
                                             ioWorker);
                         });
-        observeFileSave(saved);
         return saved;
     }
 
@@ -2559,6 +2569,18 @@ public final class PlayerController {
     public void setFileSavePicker(FileSavePicker picker) {
         synchronized (ControllerLock.MONITOR) {
             this.fileSavePicker = picker;
+        }
+    }
+
+    /** Prompts for a destination once and returns a saver for individual files there. */
+    @FunctionalInterface
+    public interface AlbumDownloadPicker {
+        CompletableFuture<FileSavePicker> pick();
+    }
+
+    public void setAlbumDownloadPicker(AlbumDownloadPicker picker) {
+        synchronized (ControllerLock.MONITOR) {
+            albumDownloadPicker = picker;
         }
     }
 
@@ -8404,6 +8426,8 @@ public final class PlayerController {
                 return;
             }
             openSourceAlbumId.set(id.toString());
+            long generation = ++albumRequestGeneration;
+            refreshAlbumSubscription(id);
             openAlbumId.set(0L);
             albumPageOpen.set(true);
             pageNavigationTarget.set("album");
@@ -8423,8 +8447,7 @@ public final class PlayerController {
                             (album, error) ->
                                     post(
                                             () -> {
-                                                if (!id.toString().equals(openSourceAlbumId.peek()))
-                                                    return;
+                                                if (generation != albumRequestGeneration) return;
                                                 albumLoading.set(false);
                                                 if (error != null || album == null) {
                                                     Logger.warn(
@@ -8470,6 +8493,93 @@ public final class PlayerController {
                 return;
             }
             playSongList(albumTracks.peek(), i);
+        }
+    }
+
+    private void refreshAlbumSubscription(MediaId id) {
+        long generation = ++albumSubscriptionGeneration;
+        albumSubscribed.set(false);
+        if (!pluginHasCapability(id.provider(), ProviderCapability.ALBUM_SUBSCRIPTION)
+                || !providerLoggedIn(id.provider())) return;
+        String albumId = id.toString();
+        albumSubscribed.set(savedAlbums.peek().stream().anyMatch(album -> albumId.equals(album.id)));
+        pluginProviders.isAlbumSubscribed(id).whenComplete((subscribed, error) -> post(() -> {
+            if (generation != albumSubscriptionGeneration || !providerLoggedIn(id.provider())) return;
+            if (error == null) albumSubscribed.set(Boolean.TRUE.equals(subscribed));
+            else Logger.warn("plugin {} album subscription status failed: {}", id.provider(), safeMessage(error));
+        }));
+    }
+
+    public void unsubscribeOpenAlbum() {
+        synchronized (ControllerLock.MONITOR) {
+            if (!albumSubscribed.peek() || albumUnsubscribeBusy.peek()) return;
+            MediaId id = MediaId.parse(openSourceAlbumId.peek()).requireKind(MediaKind.ALBUM);
+            if (!providerLoggedIn(id.provider())
+                    || !pluginHasCapability(id.provider(), ProviderCapability.ALBUM_SUBSCRIPTION)) return;
+            long generation = ++albumSubscriptionGeneration;
+            albumUnsubscribeBusy.set(true);
+            pluginProviders.unsubscribeAlbum(id).whenComplete((removed, error) -> post(() -> {
+                albumUnsubscribeBusy.set(false);
+                if (error != null || !Boolean.TRUE.equals(removed)) {
+                    if (error != null) Logger.warn("plugin {} album unsubscribe failed: {}", id.provider(), safeMessage(error));
+                    showToast(I18n.tr("toast.album.unsubscribeFailed"));
+                    return;
+                }
+                if (id.toString().equals(openSourceAlbumId.peek())) {
+                    if (generation == albumSubscriptionGeneration) albumSubscribed.set(false);
+                    else refreshAlbumSubscription(id);
+                }
+                if (id.provider().equals(savedAlbumsProviderId.peek()) && savedAlbumsRequested) {
+                    loadSavedAlbums(false);
+                }
+                showToast(I18n.tr("toast.album.unsubscribed"));
+            }));
+        }
+    }
+
+    public boolean canDownloadOpenAlbum() {
+        return albumDownloadPicker != null
+                && providerForMediaHas(openSourceAlbumId.peek(), ProviderCapability.RESOLVE_STREAM);
+    }
+
+    public void downloadOpenAlbum() {
+        synchronized (ControllerLock.MONITOR) {
+            if (!canDownloadOpenAlbum() || albumDownloadBusy.peek() || sourceAlbumTracks.peek().isEmpty()) return;
+            List<Song> songs = sourceAlbumTracks.peek();
+            String quality = sanitizeDownloadQuality(playLevel, "");
+            AlbumDownloadPicker picker = albumDownloadPicker;
+            albumDownloadBusy.set(true);
+            CompletableFuture<FileSavePicker> destination = new CompletableFuture<>();
+            onHost(() -> {
+                try {
+                    picker.pick().whenComplete((selected, error) -> {
+                        if (error == null) destination.complete(selected);
+                        else destination.completeExceptionally(error);
+                    });
+                } catch (RuntimeException error) {
+                    destination.completeExceptionally(error);
+                }
+            });
+            destination.thenCompose(selected -> {
+                if (selected == null) return CompletableFuture.<Integer>completedFuture(null);
+                showToast(I18n.tr("toast.download.started"));
+                CompletableFuture<Integer> saved = CompletableFuture.completedFuture(0);
+                for (int i = 0; i < songs.size(); i++) {
+                    Song song = songs.get(i);
+                    String prefix = String.format(java.util.Locale.ROOT, "%02d - ", i + 1);
+                    FileSavePicker numbered = (name, mime, writer) -> selected.save(prefix + name, mime, writer);
+                    saved = saved.thenCompose(count -> downloadRemoteAudio(numbered, MediaId.parse(song.id),
+                            toTrackPlugin(song), quality, false).handle((ok, error) -> {
+                        if (error != null) Logger.warn("album track download failed: {}", safeMessage(error));
+                        return count + (Boolean.TRUE.equals(ok) ? 1 : 0);
+                    }));
+                }
+                return saved;
+            }).whenComplete((count, error) -> post(() -> {
+                albumDownloadBusy.set(false);
+                if (error != null) showToast(I18n.tr("toast.download.failed", safeMessage(error)));
+                else if (count != null) showToast(I18n.tr("toast.album.downloadResult", count, songs.size()));
+            }));
         }
     }
 
@@ -8640,6 +8750,61 @@ public final class PlayerController {
                                                                     safeMessage(error)));
                                                 }
                                             }));
+        }
+    }
+
+    private void refreshSavedAlbumsProvider(String primary) {
+        String provider = "";
+        for (PluginManifest manifest : pluginManager.enabledProviders()) {
+            Set<ProviderCapability> capabilities = manifest.capabilitySet();
+            if (!capabilities.contains(ProviderCapability.SAVED_ALBUMS)
+                    || !capabilities.contains(ProviderCapability.ALBUM_DETAILS)
+                    || !capabilities.contains(ProviderCapability.ACCOUNT)) continue;
+            if (provider.isEmpty() || manifest.id.equals(primary)) provider = manifest.id;
+        }
+        if (!provider.equals(savedAlbumsProviderId.peek())) {
+            clearSavedAlbums();
+            savedAlbumsProviderId.set(provider);
+        }
+    }
+
+    private void clearSavedAlbums() {
+        savedAlbumsGeneration++;
+        savedAlbumsRequested = false;
+        savedAlbumsCursor = "";
+        savedAlbums.set(Collections.emptyList());
+        savedAlbumsLoading.set(false);
+        savedAlbumsFailed.set(false);
+        savedAlbumsHasMore.set(false);
+    }
+
+    public void loadSavedAlbums(boolean append) {
+        synchronized (ControllerLock.MONITOR) {
+            String provider = savedAlbumsProviderId.peek();
+            if (provider.isEmpty() || !providerLoggedIn(provider)) return;
+            if (append && (savedAlbumsLoading.peek() || savedAlbumsCursor.isEmpty())) return;
+            if (!append) clearSavedAlbums();
+
+            savedAlbumsRequested = true;
+            String cursor = append ? savedAlbumsCursor : "";
+            long generation = ++savedAlbumsGeneration;
+            savedAlbumsLoading.set(true);
+            savedAlbumsFailed.set(false);
+            pluginProviders.savedAlbums(provider, cursor, 50).whenComplete((page, error) -> post(() -> {
+                if (generation != savedAlbumsGeneration) return;
+                savedAlbumsLoading.set(false);
+                if (error != null) {
+                    savedAlbumsFailed.set(true);
+                    Logger.warn("plugin {} saved albums failed: {}", provider, safeMessage(error));
+                    return;
+                }
+                Map<String, Album> byId = new LinkedHashMap<>();
+                if (append) for (Album album : savedAlbums.peek()) byId.put(album.id, album);
+                for (Album album : page.items) byId.putIfAbsent(album.id, album);
+                savedAlbumsCursor = cursor.equals(page.nextCursor) ? "" : page.nextCursor;
+                savedAlbums.set(Collections.unmodifiableList(new ArrayList<>(byId.values())));
+                savedAlbumsHasMore.set(!savedAlbumsCursor.isEmpty());
+            }));
         }
     }
 
@@ -10198,7 +10363,11 @@ public final class PlayerController {
         if (provider == null || provider.isEmpty()) return;
         if (supplied != null) {
             accountGeneration.incrementAndGet();
+            boolean reloadSavedAlbums = provider.equals(savedAlbumsProviderId.peek())
+                    && savedAlbumsRequested;
+            if (reloadSavedAlbums) clearSavedAlbums();
             publishPluginAccount(provider, supplied);
+            if (reloadSavedAlbums && supplied.loggedIn) loadSavedAlbums(false);
             return;
         }
         if (!pluginHasCapability(provider, ProviderCapability.ACCOUNT)) return;
@@ -10312,6 +10481,11 @@ public final class PlayerController {
     private void dropSourceUserData(String providerId) {
         myPlaylistsBySource.remove(providerId);
         publishMyPlaylists();
+        if (providerId.equals(savedAlbumsProviderId.peek())) clearSavedAlbums();
+        if (openSourceAlbumId.peek().startsWith(providerId + ":")) {
+            albumSubscriptionGeneration++;
+            albumSubscribed.set(false);
+        }
         pluginLikedBySource.remove(providerId);
         publishPluginLiked();
     }

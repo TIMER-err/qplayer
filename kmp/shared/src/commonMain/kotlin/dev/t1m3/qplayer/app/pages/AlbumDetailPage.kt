@@ -55,6 +55,7 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
 
     BoxWithConstraints(modifier.fillMaxSize().background(Ui.colors.background).swallowTaps()) {
         val width = maxWidth
+        val showActionIcons = width >= 400.dp
         val heroHeight = heroHeaderHeight(width, album.artistName, heroMeta)
         val progress = if (loading) 1f
         else titleProgress(with(density) { state.contentY.toDp() }, heroTitleBottom(width, album.artistName, heroMeta))
@@ -80,11 +81,31 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                         MiuixButton(
                             text = bridge.text("list.playAll"),
                             onClick = { bridge.artistAlbum.playAlbumTrack(0) },
-                            icon = "play_arrow",
+                            icon = if (showActionIcons) "play_arrow" else "",
                             type = ButtonType.Filled,
                             enabled = trackCount > 0,
                             cornerRadius = Ui.radiusFull,
                         )
+                        if (album.canDownload) {
+                            MiuixButton(
+                                text = bridge.text("album.downloadAll"),
+                                onClick = bridge.artistAlbum::downloadAlbum,
+                                icon = if (showActionIcons) "download" else "",
+                                type = ButtonType.FilledTonal,
+                                enabled = trackCount > 0 && !album.downloading,
+                                cornerRadius = Ui.radiusFull,
+                            )
+                        }
+                        if (album.subscribed) {
+                            MiuixButton(
+                                text = bridge.text("album.unsubscribe"),
+                                onClick = bridge.artistAlbum::unsubscribeAlbum,
+                                icon = if (showActionIcons) "bookmark_remove" else "",
+                                type = ButtonType.FilledTonal,
+                                enabled = !album.unsubscribing,
+                                cornerRadius = Ui.radiusFull,
+                            )
+                        }
                     }
                 },
                 headerHeight = heroHeight + 8.dp,

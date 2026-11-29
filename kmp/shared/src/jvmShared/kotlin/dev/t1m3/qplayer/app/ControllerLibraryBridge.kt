@@ -8,6 +8,7 @@ import dev.t1m3.qplayer.app.bridge.LocalPlaylistSort
 import dev.t1m3.qplayer.app.bridge.LocalPlaylistState
 import dev.t1m3.qplayer.app.bridge.PlaylistDetailBridge
 import dev.t1m3.qplayer.app.bridge.PlaylistDetailState
+import dev.t1m3.qplayer.media.Album
 import dev.t1m3.qplayer.media.Playlist
 import dev.t1m3.qplayer.media.Song
 import dev.t1m3.qplayer.model.Track
@@ -28,6 +29,7 @@ internal class ControllerLibraryBridge(private val core: ControllerBridge) : Lib
     private val neteasePlaylists = ListMapper(NeteasePlaylist::toItem)
     private val sourcePlaylists = ListMapper(Playlist::toItem)
     private val localPlaylists = ListMapper(Playlist::toItem)
+    private val savedAlbums = ListMapper(Album::toItem)
 
     /** Owner thread, under the controller lock. */
     fun publish() {
@@ -40,10 +42,16 @@ internal class ControllerLibraryBridge(private val core: ControllerBridge) : Lib
             localPlaylists = localPlaylists.map(c.localPlaylists.peek()),
             localPlaylistCount = c.localPlaylistCount.peek() ?: 0,
             playlistTransferAvailable = c.playlistTransferAvailable.peek() == true,
+            savedAlbumsProviderId = c.savedAlbumsProviderId.peek().orEmpty(),
+            savedAlbums = savedAlbums.map(c.savedAlbums.peek()),
+            savedAlbumsLoading = c.savedAlbumsLoading.peek() == true,
+            savedAlbumsFailed = c.savedAlbumsFailed.peek() == true,
+            savedAlbumsHasMore = c.savedAlbumsHasMore.peek() == true,
         )
     }
 
     override fun loadMyPlaylists() = core.act { c.loadMyPlaylists() }
+    override fun loadSavedAlbums(append: Boolean) = core.act { c.loadSavedAlbums(append) }
     override fun playMediaPlaylist(mediaId: String) = core.act { c.playMediaPlaylist(mediaId) }
     override fun createPlaylist(name: String, providerId: String) = core.act { c.createPlaylist(name, providerId) }
     override fun deletePlaylist(playlistId: Long) = core.act { c.deletePlaylist(playlistId) }

@@ -76,6 +76,7 @@ class DesktopHostServices(private val hideToTray: () -> Unit) : HostServices {
         controller.setFileSavePicker { suggestedFileName, mimeType, writer ->
             DesktopFilePickers.saveAudioFile(suggestedFileName, mimeType, writer)
         }
+        controller.setAlbumDownloadPicker(DesktopFilePickers::pickAlbumDownloadFolder)
         controller.setPlaylistFileBridge(object : PlayerController.PlaylistFileBridge {
             override fun open(onPicked: java.util.function.Consumer<String>) {
                 DesktopFilePickers.pickPlaylistFile { path -> onPicked.accept(path) }

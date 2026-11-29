@@ -84,7 +84,7 @@ public final class PluginProviderService {
     public CompletableFuture<Page<Album>> searchAlbums(String provider, String query,
                                                         String cursor, int limit) {
         return searchEntities(provider, ProviderCapability.SEARCH_ALBUMS, query, cursor, limit)
-                .thenApply(raw -> parseAlbumPage(provider, raw));
+                .thenApply(raw -> parseAlbumPage(provider, raw, "album search"));
     }
 
     public CompletableFuture<Page<Artist>> searchArtists(String provider, String query,
@@ -163,6 +163,28 @@ public final class PluginProviderService {
         return manager.invoke(id.provider(), ProviderCapability.ALBUM_DETAILS.wireName(),
                 Collections.<String, Object>singletonMap("id", id.nativeId()))
                 .thenApply(raw -> parseAlbum(id.provider(), map(raw, "album")));
+    }
+
+    public CompletableFuture<Page<Album>> savedAlbums(String provider, String cursor, int limit) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("cursor", cursor);
+        arguments.put("limit", Math.max(1, Math.min(100, limit)));
+        return manager.invoke(provider, ProviderCapability.SAVED_ALBUMS.wireName(), arguments)
+                .thenApply(raw -> parseAlbumPage(provider, raw, "saved albums"));
+    }
+
+    public CompletableFuture<Boolean> isAlbumSubscribed(MediaId id) {
+        return albumSubscription(id, "status");
+    }
+
+    public CompletableFuture<Boolean> unsubscribeAlbum(MediaId id) {
+        return albumSubscription(id, "unsubscribe");
+    }
+
+    private CompletableFuture<Boolean> albumSubscription(MediaId id, String operation) {
+        id.requireKind(MediaKind.ALBUM);
+        return manager.invoke(id.provider(), ProviderCapability.ALBUM_SUBSCRIPTION.wireName(),
+                Map.of("id", id.nativeId(), "operation", operation)).thenApply(Boolean.TRUE::equals);
     }
 
     public CompletableFuture<List<Song>> recent(String provider, int limit) {
@@ -435,14 +457,14 @@ public final class PluginProviderService {
         return home;
     }
 
-    private Page<Album> parseAlbumPage(String provider, Object raw) {
-        Map<String, Object> value = map(raw, "album search response");
+    private Page<Album> parseAlbumPage(String provider, Object raw, String label) {
+        Map<String, Object> value = map(raw, label + " response");
         Page<Album> page = new Page<>();
-        for (Object item : boundedList(value.get("items"), "album search items", 200)) {
+        for (Object item : boundedList(value.get("items"), label + " items", 200)) {
             page.items.add(parseAlbum(provider, map(item, "album")));
         }
         page.nextCursor = boundedString(value.get("nextCursor"), MAX_CURSOR_CHARS,
-                "album search nextCursor", false);
+                label + " nextCursor", false);
         return page;
     }
 
