@@ -1,17 +1,16 @@
-# QPlayer KMP
+# Build and maintain QPlayer
 
-QPlayer's Kotlin Multiplatform build: Compose Multiplatform with miuix on Android and
-desktop, iOS targets declared. The player core, lyric renderers and both apps are
-modules of this one Gradle build.
+This Gradle build contains the Android and desktop apps. See the
+[UI guide](../docs/miuix-ui.md) for layout and interaction conventions.
 
 | Module | Content |
 | --- | --- |
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
 | `lyrics` | Desktop Skiko support for the floating lyrics window and Tempera. |
 | `shared` | `commonMain`: Compose UI and the `PlayerBridge` contract. `jvmShared`: the controller bridge and one lyric scene for the Android and desktop apps. |
-| `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler and cover colour extractor, local library scan and folder watch, OS media controls (MPRIS, SMTC, MediaPlayer), single-instance guard, rolling log file, in-app updates. Ships as a GraalVM native image. |
-| `desktopAudio` | Desktop playback: the Java MP3/AAC/FLAC/WAV decoders, Vorbis through stb_vorbis, and a miniaudio output (`src/main/native`, vendored miniaudio 0.11.26) behind a small JNI library. CMake builds it for the host OS during the Gradle build. |
-| `androidApp` | Media3 ExoPlayer backend, `MediaMetadataRetriever` tags, Android Keystore credential protection, Bitmap cover scaler. The release retains `dev.t1m3.qplayer`. Local debug builds use `dev.t1m3.qplayer.kmp`. |
+| `desktopApp` | Desktop host, native packaging, system media controls, credential stores and updates. |
+| `desktopAudio` | Desktop decoders and miniaudio output. |
+| `androidApp` | Android host, Media3 playback, and Android Keystore. Release builds use `dev.t1m3.qplayer`; debug builds use `dev.t1m3.qplayer.kmp`. |
 
 Versions are pinned in `gradle/libs.versions.toml`.
 
@@ -44,9 +43,15 @@ Run from `kmp/`:
 ./gradlew :androidApp:assembleDebug
 ```
 
-[Release](../.github/workflows/release.yml) builds only on a version tag push or
-when run manually. Manual runs build the selected platform and upload artifacts
-without publishing a release. Tag pushes publish only after all builds pass.
+## Release
+
+[Release](../.github/workflows/release.yml) runs on a version tag push or when
+started manually. For a manual run, choose `all` or one platform. Manual runs
+upload Actions artifacts without publishing. A tag push publishes after all
+builds pass. A prerelease tag, such as `v3.0.0-rc1`, does not become Latest.
+
+For release notes, use `### 新功能`, `### 优化`, and `### 修复`, followed by the
+`Full Changelog` compare link.
 
 | Platform | Release assets for `v3.0.0` |
 |---|---|
@@ -72,44 +77,23 @@ The Android build uses the `QPLAYER_KEYSTORE_BASE64`, `QPLAYER_STORE_PASSWORD`,
 `QPLAYER_KEY_ALIAS`, and `QPLAYER_KEY_PASSWORD` Actions secrets for signing.
 The workflow rejects any signed APK that does not use the certificate from
 the published `v2.3.1` APK.
-The Android lyric overlay uses the same MaterialKolor version as miuix.
-Update the Android dependency pin when updating miuix.
 
-The desktop app runs AWT headless. Compose 1.12 still posts work to AWT's event
-queue even under Tao, but headless AWT needs no X server: the app runs on pure
-Wayland, and Linux native images ship only `libawt`, `libawt_headless`, `libjava`
-and `libjvm` from the AWT set. The tray icon is a prebuilt PNG/ICO under
+## Runtime notes
+
+The desktop app runs AWT headless. Compose uses AWT's event queue, but the app
+runs on Wayland without XWayland. The tray icon is an existing PNG/ICO under
 `desktopApp/src/main/resources/tray`.
 
 Desktop web sign-in uses [webview/webview](https://github.com/webview/webview).
-Plugin web scripts run in hidden sessions and do not share sign-in cookies.
-On Linux, OAuth login popups open in separate windows and share the sign-in session.
-On Linux, the WebView uses Tao's GTK event loop on Wayland or X11. Wayland
-does not need XWayland. The app can run without WebKitGTK, but web sign-in
-and plugin web scripts need the WebKitGTK runtime and a GIO TLS backend.
+Plugin scripts run in a separate private session. The app can run without the
+WebView runtime, but web sign-in and scripts require it. On Linux, install the
+WebKitGTK ABI used at build time and a GIO TLS backend.
 
-The navigation and playback bars use miuix 0.9.4, matching SukiSU-Nova's
-manager. `miuix-blur` renders their lightly blurred, tinted, refractive backdrop.
-Pressing the bottom bar lifts its selection capsule. Drag it between tabs and
-release to select the nearest tab. The capsule settles before shrinking.
-Compact glass mode shows a thin progress ring. When loading ends, the rotating
-arc settles into the current playback position instead of jumping.
+The Android lyric overlay and Miuix must use the same MaterialKolor version.
+Update both together. Release builds verify that the APK includes the
+Material Symbols font.
 
-On Android, **Appearance → Interface scale** changes the in-app density and
-cover resolution on slider release. System font scaling and physical safe-area
-insets remain in effect.
-The Android release workflow also checks that the APK contains the shared
-Material Symbols font. Without it, icon ligatures appear as text.
-
-Android and desktop draw now-playing lyrics with one scene. The renderer shapes
-complete lines, leaves room for measured translation and romaji line heights,
-then applies the sweep across the entire shaped row. Playback
-samples correct animation speed without moving the sweep backward. The scene
-prepares cover textures before opening and caches upcoming lyric textures in
-the background as the song plays.
-
-On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
-out together, even when playback is paused.
+### NixOS
 
 On NixOS, run the desktop app, JVM or native, inside `nix-shell shell.nix`. Tao
 loads `libEGL`, `libwayland-egl` and GTK with `dlopen`, and NixOS has no global
@@ -120,6 +104,3 @@ context`. The native build there needs a linker path for zlib, `patchelf` and CM
 nix-shell -p gcc zlib pkg-config patchelf cmake --run \
   './gradlew :desktopApp:createGraalvmNativeDistributable -Pqplayer.nativeLibraryPath=$(pkg-config --variable=libdir zlib)'
 ```
-
-iOS targets compile only on macOS. They have no player backend yet: the Java
-core must first move to `commonMain`.

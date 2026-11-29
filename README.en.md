@@ -59,67 +59,37 @@ ships as a GraalVM native image and needs no Java installation.
 
 ## Features
 
-- Local library, playback queue, repeat, shuffle and sleep timer.
-- Syllable-synced lyrics, translations, romanization and fluid backgrounds; [Lyricon](https://github.com/tomakino/lyricon) support on Android.
-- Immersive, artwork-first interface for phones, tablets and desktops, with interface scaling, light/dark themes, dynamic color and optional liquid glass.
-- Desktop tray and system media controls; Android lockscreen, notification and Bluetooth controls.
-- Plugins for online sources, search, playlists and accounts.
+- Local music library, playback queue, repeat, shuffle, and sleep timer.
+- Immersive lyrics with syllable highlighting, translations, romanization, and fluid backgrounds. Android supports [Lyricon](https://github.com/tomakino/lyricon).
+- Light and dark themes, dynamic colors, interface scaling, and an optional liquid glass effect.
+- Desktop tray and system media controls. Android supports lock screen, notification, and Bluetooth controls.
+- Plugins for online music sources, search, playlists, and accounts.
 
-QPlayer includes no online music source. Without a source plugin, it is a local player. Plugin permissions require user approval at installation.
+QPlayer does not include online music sources. The app asks you to approve plugin permissions during installation.
 
 ## Download
 
-Get the Android APK or a desktop package from [Releases](https://github.com/TIMER-err/qplayer/releases). Desktop packages require no Java installation.
+Get the package for your platform from [GitHub Releases](https://github.com/TIMER-err/qplayer/releases).
+
+| Platform | Package |
+|---|---|
+| Android 8.0 or later | Universal APK |
+| Windows x64 | `.exe` installer or portable `.zip` |
+| Mac with Apple silicon | `.dmg` |
+| Linux x64 | `.AppImage` or `.deb` |
 
 ## Development
 
-All modules are one Gradle build under `kmp/`:
-
-| Module | Purpose |
-|---|---|
-| `core/` | Platform-neutral playback logic, plugins, library and storage |
-| `lyrics/` | Lyric page renderers (per-syllable lyrics, fluid backdrop, liquid glass, Tempera) |
-| `shared/` | Shared Compose UI |
-| `desktopApp/` | Desktop app and native packaging |
-| `desktopAudio/` | Desktop decoders and miniaudio output |
-| `androidApp/` | Android app |
-
-### Build and run
-
-Requires JDK 21, CMake and a C compiler, plus the Android SDK for Android builds. From `kmp/`:
-
-```sh
-./gradlew :androidApp:assembleDebug                    # Android APK
-./gradlew :desktopApp:run                              # desktop on the JVM
-./gradlew :desktopApp:createGraalvmNativeDistributable # desktop native image
-```
-
-See [kmp/README.md](kmp/README.md) for NixOS and native-image linker details.
-
-### Documentation
-
-- [Plugin development](docs/plugins.md) · [Plugin template](https://github.com/TIMER-err/qplayer-plugin-template)
-- [Plugin permissions and security](docs/plugin-security.md)
-- [Interface design](docs/miuix-ui.md)
-
-Login credentials are encrypted, preferably using the system credential store, with an explicit local-key fallback when unavailable. This protects files at rest, not against same-user malware, root/administrator access or live-memory reads. See the security model for details.
-
-### Releasing
-
-The KMP release pipeline is not done yet: `.github/workflows/release.yml` still targets the retired QML build and must be rewritten before the first KMP release.
+[Build and run](kmp/README.md) · [Plugin development](docs/plugins.md) · [Plugin template](https://github.com/TIMER-err/qplayer-plugin-template) · [Plugin permissions and security](docs/plugin-security.md)
 
 ## Credits
 
-- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) and [Skiko](https://github.com/JetBrains/skiko) — the UI framework and Skia binding; the lyric renderers draw through Skiko directly.
-- [Miuix](https://github.com/compose-miuix-ui/miuix) — the Compose Miuix component library.
-- [Nucleus](https://github.com/NucleusFramework/Nucleus) — desktop windowing, tray and GraalVM native packaging.
-- [miniaudio](https://github.com/mackron/miniaudio) — desktop audio output.
-- [SPlayer](https://github.com/imsyy/SPlayer) — visual and implementation reference for the fluid lyrics backdrop.
-- [AMLL](https://github.com/amll-dev/amll-player) — design reference for Apple Music-style lyrics and fluid backdrops.
-- Icons are Material Symbols Rounded.
-
-> QPlayer provides no online source and no copyrighted media. Plugin authors and
-> users are responsible for service terms and local law.
+- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform), [Skiko](https://github.com/JetBrains/skiko), and [Miuix](https://github.com/compose-miuix-ui/miuix): interface and graphics.
+- [Nucleus](https://github.com/NucleusFramework/Nucleus): desktop windows, tray, and packaging.
+- [webview/webview](https://github.com/webview/webview): desktop web sign-in and plugin web sessions.
+- [miniaudio](https://github.com/mackron/miniaudio): desktop audio output.
+- [SPlayer](https://github.com/imsyy/SPlayer) and [AMLL](https://github.com/amll-dev/amll-player): references for lyrics and fluid backgrounds.
+- [Material Symbols Rounded](https://fonts.google.com/icons): interface icons.
 
 ## License
 

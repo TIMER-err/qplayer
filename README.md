@@ -58,72 +58,37 @@
 
 ## 功能
 
-- 本地音乐库、播放队列、循环与随机播放、睡眠定时。
-- 逐字歌词、翻译与罗马音、流体背景；Android 支持[词幕](https://github.com/tomakino/lyricon)。
-- 以封面为主的沉浸式界面，自适应手机、平板与桌面；支持界面缩放、深浅主题、动态配色和可选的液态玻璃。
-- 桌面托盘、系统媒体控制；Android 锁屏、通知栏与蓝牙控制。
-- 通过插件扩展在线音源、搜索、歌单与账号功能。
+- 本地音乐库、播放队列、循环播放、随机播放和睡眠定时。
+- 沉浸式歌词、逐字高亮、译文、罗马音和流体背景。Android 支持[词幕](https://github.com/tomakino/lyricon)。
+- 深浅主题、动态配色、界面缩放和可选的液态玻璃效果。
+- 桌面托盘与系统媒体控制。Android 支持锁屏、通知栏和蓝牙控制。
+- 通过插件添加在线音源、搜索、歌单和账号功能。
 
-QPlayer 不内置在线音源。未安装音源插件时，它是本地播放器；插件权限在安装时由用户确认。
+QPlayer 不内置在线音源。安装插件时会提示确认权限。
 
 ## 下载
 
-从 [Releases](https://github.com/TIMER-err/qplayer/releases) 下载 Android APK 或对应平台的桌面包。桌面版无需安装 Java。
+从 [GitHub Releases](https://github.com/TIMER-err/qplayer/releases) 下载适合你的安装包。
+
+| 平台 | 安装包 |
+|---|---|
+| Android 8.0 及以上 | Universal APK |
+| Windows x64 | 安装版 `.exe` 或便携版 `.zip` |
+| 搭载 Apple 芯片的 Mac | `.dmg` |
+| Linux x64 | `.AppImage` 或 `.deb` |
 
 ## 开发
 
-全部模块位于 `kmp/` 下的同一个 Gradle 构建：
-
-| 模块 | 用途 |
-|---|---|
-| `core/` | 平台无关的播放逻辑、插件系统、曲库与存储 |
-| `lyrics/` | 歌词页渲染器（逐字歌词、流体背景、液态玻璃、Tempera） |
-| `shared/` | Compose 共享界面 |
-| `desktopApp/` | 桌面应用与原生打包 |
-| `desktopAudio/` | 桌面解码与 miniaudio 音频输出 |
-| `androidApp/` | Android 应用 |
-
-### 构建与运行
-
-需要 JDK 21、CMake 与 C 编译器；Android 构建还需 Android SDK。在 `kmp/` 下执行：
-
-```sh
-./gradlew :androidApp:assembleDebug                    # Android APK
-./gradlew :desktopApp:run                              # 桌面（JVM）
-./gradlew :desktopApp:createGraalvmNativeDistributable # 桌面原生镜像
-```
-
-更多说明（NixOS、原生镜像链接参数）见 [kmp/README.md](kmp/README.md)。
-
-### 文档
-
-- [插件开发](docs/plugins.md) · [插件模板](https://github.com/TIMER-err/qplayer-plugin-template)
-- [插件权限与安全模型](docs/plugin-security.md)
-- [界面设计](docs/miuix-ui.md)
-
-登录凭据加密存储，优先使用系统密码库；不可用时可明确选择本地密钥回退。这只提供静态文件保护，不防同用户恶意程序、root/管理员权限或运行时内存读取，详见安全模型。
-
-### 发版
-
-普通分支推送不构建。推送 `v3.0.0` 或 `v3.0.0-rc.1` 这类标签后，[Release](.github/workflows/release.yml) 会构建 Android、Linux x64、Windows x64 和 macOS arm64。所有产物齐备后才发布；带预发布后缀的标签不会设为 Latest。
-
-在 Actions → Release → Run workflow 中选择 `all` 或单个平台。手动运行只上传 Actions 产物，不创建标签或发布。请在默认分支包含新版工作流后使用此入口。
-
-正式发版可用附注标签填写中文更新说明，按 `### 新功能`、`### 优化`、`### 修复` 分节。工作流会自动加上 `Full Changelog` 链接。
-
+[构建与运行](kmp/README.md) · [插件开发](docs/plugins.md) · [插件模板](https://github.com/TIMER-err/qplayer-plugin-template) · [插件权限与安全](docs/plugin-security.md)
 
 ## 致谢
 
-- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) 与 [Skiko](https://github.com/JetBrains/skiko) —— 界面框架与 Skia 绑定；歌词页渲染器直接使用 Skiko 绘制。
-- [Miuix](https://github.com/compose-miuix-ui/miuix) —— Compose 版 Miuix 组件库。
-- [Nucleus](https://github.com/NucleusFramework/Nucleus) —— 桌面窗口、托盘与 GraalVM 原生打包。
-- [miniaudio](https://github.com/mackron/miniaudio) —— 桌面音频输出。
-- [SPlayer](https://github.com/imsyy/SPlayer) —— 流体歌词背景的视觉与实现参考。
-- [AMLL](https://github.com/amll-dev/amll-player) —— Apple Music 风格歌词与流体背景的设计参考。
-- 图标使用 Material Symbols Rounded。
-
-> QPlayer 不提供在线音源，也不分发受版权保护的媒体。插件作者与用户需自行遵守服务条款
-> 及当地法律。
+- [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform)、[Skiko](https://github.com/JetBrains/skiko) 和 [Miuix](https://github.com/compose-miuix-ui/miuix)：界面与图形渲染。
+- [Nucleus](https://github.com/NucleusFramework/Nucleus)：桌面窗口、托盘和打包。
+- [webview/webview](https://github.com/webview/webview)：桌面网页登录和插件网页会话。
+- [miniaudio](https://github.com/mackron/miniaudio)：桌面音频输出。
+- [SPlayer](https://github.com/imsyy/SPlayer) 和 [AMLL](https://github.com/amll-dev/amll-player)：歌词页和流体背景参考。
+- [Material Symbols Rounded](https://fonts.google.com/icons)：界面图标。
 
 ## 许可证
 

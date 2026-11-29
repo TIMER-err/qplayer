@@ -4,8 +4,8 @@ Plugins are third-party code, not declarative data. QPlayer reduces their ambien
 authority but cannot make a malicious plugin safe. Install only publishers you
 trust and review every requested permission.
 
-This describes QPlayer 1.9.6 with plugin ABI `1.0`. The
-[plugin API reference](plugins.md) defines handler arguments, result fields and
+This describes the plugin security model for QPlayer 3.0 and plugin ABI `1.0`.
+The [plugin API reference](plugins.md) defines handler arguments, result fields and
 host calls. `minHostVersion` selects the host versions a package can run on; it
 does not grant permissions or prove that a provider's responses are correct.
 
@@ -61,11 +61,11 @@ does not grant permissions or prove that a provider's responses are correct.
 - Persistent storage and encrypted credentials are namespaced by validated plugin
   ID and hashed logical key. A credential envelope embeds plugin ID and key, so a
   copied ciphertext fails namespace authentication.
-- Plugin dialogs contain no executable plugin QML. The host normalizes their
-  description and renders it with its own components. Unknown fields are
-  discarded; invalid known fields, unsupported node types and exceeded limits
-  reject the description. Only normalized fields reach the UI, so extra colors,
-  images, markup or geometry cannot extend the dialog schema.
+- Plugin dialogs accept only declarative descriptions, not executable UI code.
+  The host normalizes the description and renders it with its own components.
+  The host discards unknown fields. It rejects descriptions with invalid known
+  fields, unsupported node types, or values outside the limits. Extra colors,
+  images, markup, and geometry cannot extend the dialog schema.
 - Enablement is stored per validated plugin ID. The settings page reloads that
   entry when it is reused for another plugin; toggling one entry cannot carry its
   switch state into another plugin.
@@ -101,7 +101,7 @@ explicitly accept owner-only fallback encryption.
 This does not defend against root/administrator access, process injection, a
 debugger, reading QPlayer memory, or same-user malware that can access an already
 unlocked platform store. Linux Secret Service and Windows DPAPI are primarily
-user/session boundaries. See the README's static-file protection warning.
+user/session boundaries.
 
 ## Out of scope
 
