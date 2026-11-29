@@ -20,9 +20,10 @@ Use JDK 21 and set `ANDROID_HOME` for the Android build. The desktop build needs
 CMake and C/C++ compilers for the audio and WebView libraries. See the
 [WebView build requirements](desktopApp/native/webview/NOTICE).
 FFmpeg needs Bash, GNU make and NASM on x86-64. On Windows, start from a Visual
-Studio x64 developer shell with MSYS2 installed. Set `QPLAYER_MSYS2_ROOT` if
-MSYS2 is not at `C:\msys64`. CMake downloads the pinned FFmpeg source archive
-and verifies its SHA-256 checksum before building the audio libraries.
+Studio x64 developer shell with MSYS2 installed. FFmpeg uses MSVC to build the
+DLLs; MSYS2 supplies Bash and GNU make, not the MinGW toolchain. Set
+`QPLAYER_MSYS2_ROOT` if MSYS2 is not at `C:\msys64`. CMake downloads the pinned
+FFmpeg source archive and checks its SHA-256 checksum before building.
 
 Initialize the desktop WebView and miniaudio submodules from the repository root:
 

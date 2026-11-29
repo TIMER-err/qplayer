@@ -21,7 +21,8 @@ if(WIN32)
         "export PATH=\"$(cygpath -u \"$1\"):/usr/bin:$PATH\" && shift && exec \"$@\""
         ffmpeg "${ffmpeg_msvc_bin}")
     set(ffmpeg_make /usr/bin/make)
-    set(ffmpeg_platform_flags --toolchain=msvc --target-os=mingw32 --arch=x86_64
+    # Let --toolchain=msvc select its Windows target and DLL export tools.
+    set(ffmpeg_platform_flags --toolchain=msvc --arch=x86_64
         --extra-cflags=-MT --disable-stripping)
     set(ffmpeg_origin "")
 elseif(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
