@@ -57,6 +57,7 @@ and `libjvm` from the AWT set. The tray icon is a prebuilt PNG/ICO under
 
 Desktop web sign-in uses [webview/webview](https://github.com/webview/webview).
 Plugin web scripts run in hidden sessions and do not share sign-in cookies.
+On Linux, OAuth login popups open in separate windows and share the sign-in session.
 On Linux, the WebView uses Tao's GTK event loop on Wayland or X11. Wayland
 does not need XWayland. The app can run without WebKitGTK, but web sign-in
 and plugin web scripts need the WebKitGTK runtime and a GIO TLS backend.

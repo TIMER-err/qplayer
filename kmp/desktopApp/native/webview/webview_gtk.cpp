@@ -47,6 +47,7 @@ GtkWidget *createPopup(WebKitWebView *opener, WebKitNavigationAction *, GtkWidge
     gtk_container_add(GTK_CONTAINER(window), child);
     g_signal_connect(child, "ready-to-show", G_CALLBACK(+[](WebKitWebView *, GtkWidget *popup) {
         gtk_widget_show_all(popup);
+        gtk_window_present(GTK_WINDOW(popup));
     }), window);
     g_signal_connect(child, "close", G_CALLBACK(+[](WebKitWebView *, GtkWidget *popup) {
         gtk_widget_destroy(popup);
@@ -102,10 +103,12 @@ PlatformBrowser::PlatformBrowser(bool visible, const std::string &title, const s
         }
         webview_set_title(impl->browser, title.c_str());
         auto *widget = GTK_WIDGET(webview_get_native_handle(impl->browser, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
+        auto *settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(widget));
         // The script view is unmapped, and Wayland may not expose importable DMA buffers.
-        webkit_settings_set_hardware_acceleration_policy(
-            webkit_web_view_get_settings(WEBKIT_WEB_VIEW(widget)), WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+        webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
         if (visible) {
+            // OAuth providers may open the login window after an asynchronous check.
+            webkit_settings_set_javascript_can_open_windows_automatically(settings, TRUE);
             gtk_widget_set_size_request(widget, 640, 560);
             gtk_window_set_position(GTK_WINDOW(impl->window), GTK_WIN_POS_CENTER);
             g_signal_connect(widget, "create", G_CALLBACK(createPopup), impl->window);
