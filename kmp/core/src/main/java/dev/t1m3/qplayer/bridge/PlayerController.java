@@ -5489,6 +5489,25 @@ public final class PlayerController {
         }
     }
 
+    /** Queue the displayed local rows in UI order, preserving the clicked file across rescans. */
+    public void playLocalSelection(List<String> paths, int index) {
+        synchronized (ControllerLock.MONITOR) {
+            if (index < 0 || index >= paths.size()) return;
+            Map<String, Track> byPath = new HashMap<>();
+            for (Track track : library) byPath.put(track.filePath, track);
+            if (!byPath.containsKey(paths.get(index))) return;
+            List<Track> queue = new ArrayList<>(paths.size());
+            int start = 0;
+            for (int i = 0; i < paths.size(); i++) {
+                Track track = byPath.get(paths.get(i));
+                if (track == null) continue;
+                if (i == index) start = queue.size();
+                queue.add(track);
+            }
+            playQueue(queue, start);
+        }
+    }
+
     /**
      * Queue a netease song-list and start at {@code i}. Search history is fed by the query text the
      * user actually typed/submitted (SearchPage.qml), not by which result they clicked — a song

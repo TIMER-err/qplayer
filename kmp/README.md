@@ -55,6 +55,9 @@ Song rows can supply only the primary artist. The artist action uses the
 provider's `songDetails` capability to fill missing credits before opening the
 same picker used by the lyric page.
 
+The local library queues the displayed rows in their current order. An active
+folder or artist filter also limits Play All and Shuffle.
+
 Desktop local files use FFmpeg. HTTP sources and their in-progress caches keep
 the existing progressive decoders. The release includes the matching FFmpeg
 source and build recipe; see [FFmpeg-NOTICE](desktopAudio/src/main/native/FFmpeg-NOTICE.txt).

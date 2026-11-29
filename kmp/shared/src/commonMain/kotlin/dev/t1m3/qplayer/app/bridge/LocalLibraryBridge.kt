@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * Device library, downloaded (cached) songs and playback history.
  *
- * @property tracks the scanned library in scan order (`tracks`, Track). [LocalLibraryBridge.play] indexes it.
+ * @property tracks the scanned library in scan order (`tracks`, Track).
  * @property libraryCount `libraryCount`.
  * @property cachedSongs `cachedSongs` (Track); [LocalLibraryBridge.playCachedSong] indexes it.
  * @property historyTracks `playbackHistoryTracks` (Track).
@@ -20,8 +20,8 @@ data class LocalLibraryState(
 interface LocalLibraryBridge {
     val state: StateFlow<LocalLibraryState>
 
-    /** Plays [LocalLibraryState.tracks] from [index] (an index into the scan order, not a sorted view). */
-    fun play(index: Int)
+    /** Starts at [index] in the displayed selection and queues that selection in its shown order. */
+    fun playSelection(tracks: List<SongItem>, index: Int)
     fun refreshCachedSongs()
     fun playCachedSong(index: Int)
     fun loadPlaybackHistory()

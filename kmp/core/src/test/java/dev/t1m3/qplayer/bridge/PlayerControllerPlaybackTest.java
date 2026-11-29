@@ -31,6 +31,36 @@ public class PlayerControllerPlaybackTest {
     @Rule public final ControllerTestLifecycle lifecycle = new ControllerTestLifecycle();
 
     @Test
+    public void localFolderSelectionKeepsVisibleOrderAndStartAfterRescan() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCache = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("local-selection").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            controller = new PlayerController(new FakeAudioBackend(), track -> { });
+            Track first = localTrack(base.resolve("one/a.wav").toString(), "a");
+            Track second = localTrack(base.resolve("one/b.wav").toString(), "b");
+            Track otherFolder = localTrack(base.resolve("two/a.wav").toString(), "a");
+            controller.scanTracks(List.of(first, otherFolder, second));
+            List<String> displayed = List.of(second.filePath,
+                    base.resolve("one/removed.wav").toString(), first.filePath);
+            controller.playLocalSelection(displayed, 2);
+            assertEquals(List.of(second, first), controller.queueTracks.peek());
+            assertEquals(first.filePath, controller.currentFilePath.peek());
+            assertEquals(Integer.valueOf(1), controller.index.peek());
+
+            controller.playLocalSelection(displayed, 1);
+            assertEquals(first.filePath, controller.currentFilePath.peek());
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCache);
+        }
+    }
+
+    @Test
     public void switchingArtworkDoesNotRetainFullCoversInQueueRecords() throws Exception {
         String oldBase = AppDirs.base();
         String oldCacheBase = AppDirs.cacheBase();

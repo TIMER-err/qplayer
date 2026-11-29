@@ -136,18 +136,15 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
         bridge.text("local.summary", displayTracks.size, duration)
     }
 
-    fun libraryIndexOf(t: SongItem): Int = allTracks.indexOfFirst { it.filePath == t.filePath }
     fun playAll() {
         if (displayTracks.isEmpty()) return
         if (bridge.playback.state.value.playMode == PlayMode.SHUFFLE) bridge.playback.setPlayMode(PlayMode.LIST_LOOP)
-        val i = libraryIndexOf(displayTracks[0])
-        if (i >= 0) bridge.localLibrary.play(i)
+        bridge.localLibrary.playSelection(displayTracks, 0)
     }
     fun shufflePlay() {
         if (displayTracks.isEmpty()) return
         bridge.playback.setPlayMode(PlayMode.SHUFFLE)
-        val i = libraryIndexOf(displayTracks.random())
-        if (i >= 0) bridge.localLibrary.play(i)
+        bridge.localLibrary.playSelection(displayTracks, displayTracks.indices.random())
     }
     fun selectSort(index: Int) {
         if (index == sortMode && index != 0) {
@@ -272,12 +269,7 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
                 highlightCurrent = true,
                 highlightByFilePath = true,
                 songMenu = true,
-                onActivated = { i ->
-                    displayTracks.getOrNull(i)?.let { t ->
-                        val index = libraryIndexOf(t)
-                        if (index >= 0) bridge.localLibrary.play(index)
-                    }
-                },
+                onActivated = { bridge.localLibrary.playSelection(displayTracks, it) },
             )
         }
 

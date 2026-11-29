@@ -6,6 +6,7 @@ import dev.t1m3.qplayer.app.bridge.ArtistAlbumState
 import dev.t1m3.qplayer.app.bridge.ArtistDetailState
 import dev.t1m3.qplayer.app.bridge.LocalLibraryBridge
 import dev.t1m3.qplayer.app.bridge.LocalLibraryState
+import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.media.Album
 import dev.t1m3.qplayer.media.Song
 import dev.t1m3.qplayer.model.Track
@@ -79,7 +80,9 @@ internal class ControllerLocalLibraryBridge(private val core: ControllerBridge) 
         )
     }
 
-    override fun play(index: Int) = core.act { c.play(index) }
+    override fun playSelection(tracks: List<SongItem>, index: Int) = core.act {
+        c.playLocalSelection(tracks.map(SongItem::filePath), index)
+    }
     override fun refreshCachedSongs() = core.act { c.refreshCachedSongs() }
     override fun playCachedSong(index: Int) = core.act { c.playCachedSong(index) }
     override fun loadPlaybackHistory() = core.act { c.loadPlaybackHistory() }
