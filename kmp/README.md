@@ -55,6 +55,10 @@ Song rows can supply only the primary artist. The artist action uses the
 provider's `songDetails` capability to fill missing credits before opening the
 same picker used by the lyric page.
 
+Android starts automatic update and catalog checks after the first app frame
+and waits for window focus before requesting startup permissions. While offline,
+the home page can still show cached recommendations if optional lists are absent.
+
 The local library queues the displayed rows in their current order. An active
 folder or artist filter also limits Play All and Shuffle.
 

@@ -59,6 +59,35 @@ public class PluginUpdateHomeRefreshTest {
     }
 
     @Test
+    public void cachedHomeStillShowsPlaylistsIfOtherListsAreNullAndProviderFails() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("partial-home-cache").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            Path cache = AppDirs.indexFile("home-cache.json");
+            Files.createDirectories(cache.getParent());
+            Files.writeString(cache, """
+                    {"version":"v1","provider":"fixture","home":{"sections":null,"songs":null,
+                      "playlists":[{"id":"fixture:playlist:p1","name":"Offline playlist"}]}}
+                    """);
+            controller = new PlayerController(
+                    new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            install(controller, packageFile("offline.qplug", "1.0.0", null), "1.0.0");
+
+            assertEquals("Offline playlist", awaitPlaylistName(controller, "Offline playlist"));
+            assertEquals(List.of(), controller.sourceRecommendations.peek());
+            assertEquals(List.of(), controller.sourceHomeSections.peek());
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    @Test
     public void retirementCancelsQueuedEnableAndWaitsForRunningWorkerCleanup() throws Exception {
         String oldBase = AppDirs.base();
         String oldCacheBase = AppDirs.cacheBase();
@@ -163,10 +192,10 @@ public class PluginUpdateHomeRefreshTest {
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("home");
         byte[] manifestBytes = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
-        byte[] scriptBytes = ("module.exports = { handlers: {\n"
-                + " home: function() { return { songs: [], sections: [],"
-                + " playlists: [ { id: 'p1', name: '" + playlistName + "' } ] }; }\n"
-                + "} };\n").getBytes(StandardCharsets.UTF_8);
+        String home = playlistName == null ? "throw new Error('offline');"
+                : "return { songs: [], sections: [], playlists: [ { id: 'p1', name: '" + playlistName + "' } ] };";
+        byte[] scriptBytes = ("module.exports = { handlers: { home: function() { " + home + " } } };\n")
+                .getBytes(StandardCharsets.UTF_8);
         Map<String, String> hashes = new LinkedHashMap<>();
         hashes.put("plugin.json", hex(MessageDigest.getInstance("SHA-256").digest(manifestBytes)));
         hashes.put("main.js", hex(MessageDigest.getInstance("SHA-256").digest(scriptBytes)));
