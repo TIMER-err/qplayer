@@ -324,12 +324,7 @@ fun SongRow(
                     .hoverable(artistSource)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(artistSource, indication = null) {
-                        when {
-                            song.artistIdsCsv.isNotEmpty() ->
-                                bridge.navigation.openSongArtistPicker(song.artistIdsCsv, song.artistNamesCsv)
-                            song.artistLinkId.contains(':') -> bridge.navigation.openMediaArtist(song.artistLinkId)
-                            else -> song.artistLinkId.toLongOrNull()?.let { bridge.navigation.openArtist(it) }
-                        }
+                        bridge.navigation.openSongArtists(song)
                     },
             )
         }

@@ -42,6 +42,7 @@ fun SettingsPanel(
     val pluginsTab = category == "plugins"
     val plugins by bridge.plugins.state.collectDerived { it }
     val credentials by bridge.system.state.collectDerived { it.credentials }
+    val desktop by bridge.system.state.collectDerived { it.hostWindow.available }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space6)) {
         if (showTitle) {
             BasicText(
@@ -76,6 +77,14 @@ fun SettingsPanel(
                     )
                 }
             }
+        }
+
+        if (category == "about" && desktop) {
+            BasicText(
+                bridge.text("settings.about.ffmpeg"),
+                Modifier.fillMaxWidth().padding(horizontal = Ui.space1),
+                style = uiText(Ui.textCaption, color = colors.textSecondary),
+            )
         }
 
         if (pluginsTab) {

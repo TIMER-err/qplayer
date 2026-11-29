@@ -292,15 +292,21 @@ public final class MiniaudioAudioBackend implements AudioBackend {
         }
         boolean remote = openSrc.startsWith("http://") || openSrc.startsWith("https://");
         long tOpen0 = System.currentTimeMillis();
-        SeekableByteSource liveBytes = SeekableByteSource.open(openSrc, openHeaders);
+        final SeekableByteSource liveBytes;
         PcmSource pcm;
-        try {
-            activateBytes(liveBytes, openRevision);
-            liveBytesInUse = liveBytes;
-            pcm = PcmSource.decode(remote ? new UnclosedByteSource(liveBytes) : liveBytes);
-        } catch (IOException | RuntimeException e) {
-            liveBytes.close();
-            throw e;
+        if (remote) {
+            liveBytes = SeekableByteSource.open(openSrc, openHeaders);
+            try {
+                activateBytes(liveBytes, openRevision);
+                liveBytesInUse = liveBytes;
+                pcm = PcmSource.decode(new UnclosedByteSource(liveBytes));
+            } catch (IOException | RuntimeException e) {
+                liveBytes.close();
+                throw e;
+            }
+        } else {
+            liveBytes = null;
+            pcm = new FfmpegPcmSource(openSrc);
         }
         Logger.info("audio: timing PcmSource.open() {}ms", System.currentTimeMillis() - tOpen0);
         feedLive = liveBytes;
@@ -310,6 +316,7 @@ public final class MiniaudioAudioBackend implements AudioBackend {
         feedLastSwitchMs = 0L;
         feedRevision = openRevision;
         try {
+            if (!remote && openRevision != sourceRevision.get()) return false;
             sampleRate = pcm.sampleRate();
             channels = Math.max(1, Math.min(2, pcm.channels()));
             durationMs = pcm.durationMs();
@@ -394,7 +401,7 @@ public final class MiniaudioAudioBackend implements AudioBackend {
                 try { feedCache.close(); } catch (Throwable ignored) { }
                 feedCache = null;
             }
-            try { liveBytes.close(); } catch (Throwable ignored) { }
+            if (liveBytes != null) liveBytes.close();
             feedLive = null;
             activeBytes = null;
             liveBytesInUse = null;

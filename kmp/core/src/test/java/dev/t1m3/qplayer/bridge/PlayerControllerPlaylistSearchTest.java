@@ -134,6 +134,34 @@ public class PlayerControllerPlaylistSearchTest {
                 controller.searchHasMore.peek());
     }
 
+    @Test public void songRowWithOneCreditShowsAllCreditsFromSongDetails() throws Exception {
+        install("alpha");
+        start();
+
+        controller.openSongArtists("alpha:song:42", "alpha:artist:1", "Lead");
+        settle();
+
+        assertTrue(controller.songArtistPickerOpen.peek());
+        var artists = controller.songArtistPickerList.peek();
+        assertEquals(2, artists.size());
+        assertEquals("alpha:artist:1", artists.get(0).mediaId);
+        assertEquals("alpha:artist:2", artists.get(1).mediaId);
+        assertEquals("Guest, Jr.", artists.get(1).name);
+        assertTrue(controller.openSourceArtistId.peek().isEmpty());
+    }
+
+    @Test public void newerArtistSelectionWinsOverPendingSongDetails() throws Exception {
+        install("alpha");
+        start();
+
+        controller.openSongArtists("alpha:song:42", "alpha:artist:1", "Lead");
+        controller.openSongArtists("alpha:song:43", "alpha:artist:3,alpha:artist:4", "Other\1Guest");
+        settle();
+
+        assertTrue(controller.songArtistPickerOpen.peek());
+        assertEquals("alpha:artist:3", controller.songArtistPickerList.peek().get(0).mediaId);
+    }
+
     private void start() throws Exception {
         AudioBackend backend = (AudioBackend) Proxy.newProxyInstance(
                 AudioBackend.class.getClassLoader(), new Class<?>[]{AudioBackend.class},
@@ -174,12 +202,15 @@ public class PlayerControllerPlaylistSearchTest {
         manifest.version = "1.0.0";
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("searchPlaylists");
+        manifest.capabilities.add("songDetails");
         byte[] json = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
         byte[] script = ("module.exports={handlers:{barrier:function(){return true;},"
                 + "searchPlaylists:function(a){if(a.query==='failure'&&a.cursor)throw new Error('offline');"
                 + "var ids=a.cursor?[2,3]:[1,2];return {"
                 + "items:ids.map(function(id){return {id:String(id),name:a.query+' '+id};}),"
-                + "nextCursor:!a.cursor||a.query==='stuck'?'next':''};}}};")
+                + "nextCursor:!a.cursor||a.query==='stuck'?'next':''};},"
+                + "songDetails:function(a){return [{id:a.ids[0],title:'Duet',artists:["
+                + "{id:'1',name:'Lead'},{id:'2',name:'Guest, Jr.'}]}];}}};")
                 .getBytes(StandardCharsets.UTF_8);
         Map<String, String> hashes = new LinkedHashMap<>();
         hashes.put("plugin.json", hex(json));

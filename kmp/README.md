@@ -9,7 +9,7 @@ This Gradle build contains the Android and desktop apps. See the
 | `lyrics` | Desktop Skiko support for the floating lyrics window and Tempera. |
 | `shared` | `commonMain`: Compose UI and the `PlayerBridge` contract. `jvmShared`: the controller bridge and one lyric scene for the Android and desktop apps. |
 | `desktopApp` | Desktop host, native packaging, system media controls, credential stores and updates. |
-| `desktopAudio` | Desktop decoders and miniaudio output. |
+| `desktopAudio` | FFmpeg for local files, progressive decoders for HTTP, and miniaudio for output. |
 | `androidApp` | Android host, Media3 playback, and Android Keystore. Release builds use `dev.t1m3.qplayer`; debug builds use `dev.t1m3.qplayer.kmp`. |
 
 Versions are pinned in `gradle/libs.versions.toml`.
@@ -19,8 +19,12 @@ Versions are pinned in `gradle/libs.versions.toml`.
 Use JDK 21 and set `ANDROID_HOME` for the Android build. The desktop build needs
 CMake and C/C++ compilers for the audio and WebView libraries. See the
 [WebView build requirements](desktopApp/native/webview/NOTICE).
+FFmpeg needs Bash, GNU make and NASM on x86-64. On Windows, start from a Visual
+Studio x64 developer shell with MSYS2 installed. Set `QPLAYER_MSYS2_ROOT` if
+MSYS2 is not at `C:\msys64`. CMake downloads the pinned FFmpeg source archive
+and verifies its SHA-256 checksum before building the audio libraries.
 
-Initialize the desktop WebView dependency from the repository root:
+Initialize the desktop WebView and miniaudio submodules from the repository root:
 
 ```sh
 git submodule update --init
@@ -46,6 +50,14 @@ Run from `kmp/`:
 To package Windows, build the native app folder first. Compile
 [`qplayer.iss`](desktopApp/windows/qplayer.iss) with Inno Setup 6 and
 `/DAppVersion=<version>`. Linux and macOS use the Gradle packaging tasks.
+
+Song rows can supply only the primary artist. The artist action uses the
+provider's `songDetails` capability to fill missing credits before opening the
+same picker used by the lyric page.
+
+Desktop local files use FFmpeg. HTTP sources and their in-progress caches keep
+the existing progressive decoders. The release includes the matching FFmpeg
+source and build recipe; see [FFmpeg-NOTICE](desktopAudio/src/main/native/FFmpeg-NOTICE.txt).
 
 ## Release
 
@@ -104,6 +116,8 @@ WebKitGTK ABI used at build time and a GIO TLS backend.
 The Android lyric overlay and Miuix must use the same MaterialKolor version.
 Update both together. Release builds verify that the APK includes the
 Material Symbols font.
+The overlay samples playback off the UI thread and draws at display vsync.
+It falls back to a timer if the OS stops delivering vsync in the background.
 
 ### NixOS
 

@@ -88,6 +88,7 @@ Get the package for your platform from [GitHub Releases](https://github.com/TIME
 - [Nucleus](https://github.com/NucleusFramework/Nucleus): desktop windows, tray, and packaging.
 - [webview/webview](https://github.com/webview/webview): desktop web sign-in and plugin web sessions.
 - [miniaudio](https://github.com/mackron/miniaudio): desktop audio output.
+- [FFmpeg](https://ffmpeg.org/): desktop local audio decoding, under the [LGPL 2.1 or later](https://ffmpeg.org/legal.html). The release provides the corresponding source.
 - [SPlayer](https://github.com/imsyy/SPlayer) and [AMLL](https://github.com/amll-dev/amll-player): references for lyrics and fluid backgrounds.
 - [Material Symbols Rounded](https://fonts.google.com/icons): interface icons.
 

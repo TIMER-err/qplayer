@@ -8179,13 +8179,48 @@ public final class PlayerController {
         }
     }
 
-    /**
-     * Opens SongContextMenu's "查看歌手" picker. QML hands over the song's full artist list as two
-     * parallel CSVs (ids comma-joined, names joined on U+0001 so a name containing a comma can't
-     * desync the pairing) rather than a structured object -- passing a List built in QML script
-     * back across the bridge as a Java method parameter isn't a pattern used anywhere else in this
-     * codebase, while plain-string method args are.
-     */
+    /** Song rows may contain only the primary credit; resolve full credits before choosing a route. */
+    public void openSongArtists(String songMediaId, String idsCsv, String namesCsv) {
+        synchronized (ControllerLock.MONITOR) {
+            if (idsCsv.indexOf(',') >= 0 || songMediaId.indexOf(':') < 0) {
+                openSongArtistPicker(idsCsv, namesCsv);
+                return;
+            }
+            Track playing = playbackSession.current();
+            if (playing != null && songMediaId.equals(playing.canonicalId())
+                    && orEmpty(playing.artistIdsCsv).indexOf(',') >= 0) {
+                openSongArtistPicker(playing.artistIdsCsv, playing.artistNamesCsv);
+                return;
+            }
+            final MediaId id;
+            try {
+                id = MediaId.parse(songMediaId).requireKind(dev.t1m3.qplayer.media.MediaKind.SONG);
+            } catch (IllegalArgumentException error) {
+                openSongArtistPicker(idsCsv, namesCsv);
+                return;
+            }
+            if (!pluginHasCapability(id.provider(), ProviderCapability.SONG_DETAILS)) {
+                openSongArtistPicker(idsCsv, namesCsv);
+                return;
+            }
+            final long revision = ++songArtistPickerRevision;
+            pluginProviders.songsByIds(id.provider(), Collections.singletonList(songMediaId))
+                    .whenComplete((songs, error) -> post(() -> {
+                        if (songArtistPickerRevision != revision) return;
+                        if (error == null && songs != null) {
+                            for (Song song : songs) {
+                                if (songMediaId.equals(song.id) && !song.artistIdsCsv.isEmpty()) {
+                                    openSongArtistPicker(song.artistIdsCsv, song.artistNamesCsv);
+                                    return;
+                                }
+                            }
+                        }
+                        openSongArtistPicker(idsCsv, namesCsv);
+                    }));
+        }
+    }
+
+    /** Routes a single credit directly or opens the picker for several parallel ids and names. */
     public void openSongArtistPicker(String idsCsv, String namesCsv) {
         synchronized (ControllerLock.MONITOR) {
             if (idsCsv == null || idsCsv.isEmpty()) return;

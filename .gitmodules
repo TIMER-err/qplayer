@@ -1,3 +1,6 @@
 [submodule "webview"]
 	path = kmp/desktopApp/native/webview/webview
 	url = https://github.com/webview/webview.git
+[submodule "miniaudio"]
+	path = kmp/desktopAudio/src/main/native/miniaudio
+	url = https://github.com/mackron/miniaudio.git

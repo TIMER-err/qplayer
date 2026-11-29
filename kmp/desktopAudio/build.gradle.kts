@@ -1,6 +1,5 @@
-// Desktop audio: Java decoders feeding a miniaudio device through a small JNI
-// library built from src/main/native for the host OS. Release builds run per OS,
-// so each platform's artifact carries its own native library.
+// Build desktop-only JNI libraries for miniaudio output and local FFmpeg decoding.
+// Each desktop artifact carries the native libraries for its host OS.
 plugins {
     `java-library`
 }
@@ -24,7 +23,12 @@ val nativeResources = layout.buildDirectory.dir("native-audio/resources")
 val jdkHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
 
 val configureNativeAudio by tasks.registering(Exec::class) {
-    inputs.file(nativeSource.file("CMakeLists.txt"))
+    inputs.files(
+        nativeSource.file("CMakeLists.txt"),
+        nativeSource.file("FFmpeg.cmake"),
+        nativeSource.file("FFmpeg-NOTICE.txt"),
+    )
+    inputs.property("msys2Root", providers.environmentVariable("QPLAYER_MSYS2_ROOT").orElse(""))
     outputs.file(nativeBuild.map { it.file("CMakeCache.txt") })
     environment("JAVA_HOME", jdkHome.get())
     commandLine(
@@ -42,6 +46,17 @@ val buildNativeAudio by tasks.registering(Exec::class) {
 
 val installNativeAudio by tasks.registering(Exec::class) {
     dependsOn(buildNativeAudio)
+    inputs.files(nativeBuild.map { directory ->
+        directory.asFileTree.matching {
+            include(
+                "**/libqplayeraudio.so", "**/libqplayeraudio.dylib", "**/qplayeraudio.dll",
+                "**/libqplayerffmpeg.so", "**/libqplayerffmpeg.dylib", "**/qplayerffmpeg.dll",
+                "ffmpeg/install/lib/*.so.*", "ffmpeg/install/lib/*.*.dylib", "ffmpeg/install/bin/*.dll",
+                "ffmpeg/ffmpeg-libraries.txt", "ffmpeg/FFmpeg-build-args.txt", "ffmpeg/source/COPYING.LGPLv2.1",
+            )
+        }
+    })
+    inputs.file(nativeSource.file("FFmpeg-NOTICE.txt"))
     outputs.dir(nativeResources)
     commandLine("cmake", "--install", nativeBuild.get().asFile.absolutePath, "--config", "Release")
 }

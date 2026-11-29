@@ -26,13 +26,21 @@ import java.util.stream.Stream;
  */
 public final class LibraryScanner {
 
-    private static final String[] SUPPORTED_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".mp4"};
+    private static final String[] DEFAULT_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".mp4"};
 
     private final MetadataReader reader;
+    private final String[] extensions;
     private final LibraryCache cache = new LibraryCache();
 
     public LibraryScanner(MetadataReader reader) {
         this.reader = reader;
+        this.extensions = DEFAULT_EXTS;
+    }
+
+    /** Use the host's audio extensions, each including the leading dot and in lowercase. */
+    public LibraryScanner(MetadataReader reader, String[] extensions) {
+        this.reader = reader;
+        this.extensions = extensions.clone();
     }
 
     /** Synchronous recursive scan. Callers thread it; order is filesystem walk order. */
@@ -47,7 +55,7 @@ public final class LibraryScanner {
         int[] reused = {0};
         try (Stream<Path> walk = Files.walk(root)) {
             walk.filter(Files::isRegularFile)
-                    .filter(LibraryScanner::isAudio)
+                    .filter(this::isAudio)
                     .forEach(p -> {
                         Track t = resolve(p, cached, reused);
                         if (t != null) out.add(t);
@@ -202,10 +210,13 @@ public final class LibraryScanner {
         }
     }
 
-    private static boolean isAudio(Path p) {
+    private boolean isAudio(Path p) {
         String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
-        for (String ext : SUPPORTED_EXTS) {
-            if (name.endsWith(ext)) return true;
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return false;
+        int extensionLength = name.length() - dot;
+        for (String ext : extensions) {
+            if (ext.length() == extensionLength && name.endsWith(ext)) return true;
         }
         return false;
     }
@@ -232,9 +243,5 @@ public final class LibraryScanner {
             if (Files.isRegularFile(candidate) && Files.isReadable(candidate)) return candidate.toString();
         }
         return null;
-    }
-
-    public static String[] supportedExtensions() {
-        return SUPPORTED_EXTS.clone();
     }
 }

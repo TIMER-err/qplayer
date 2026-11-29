@@ -1,0 +1,16 @@
+This software uses libraries from the FFmpeg project under the GNU Lesser
+General Public License, version 2.1 or later. FFmpeg is developed by the
+FFmpeg contributors: https://ffmpeg.org/
+
+The LGPL 2.1 license text is included as COPYING.LGPLv2.1. The corresponding
+FFmpeg source archive is available with the QPlayer release downloads:
+https://github.com/t1m3/QPlayer/releases
+
+QPlayer builds FFmpeg 9.1 without source changes. FFmpeg-build-args.txt lists
+the configure and build commands used for these libraries.
+
+To use modified FFmpeg libraries, build an ABI-compatible set with the same
+library filenames listed in ffmpeg-libraries.txt. Place all four files in a
+directory and set QPLAYER_FFMPEG_LIBRARY_DIR to its absolute path before you
+start QPlayer. You can reverse engineer QPlayer to debug modifications to
+these libraries as permitted by the LGPL.

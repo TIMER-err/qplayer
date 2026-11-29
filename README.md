@@ -87,6 +87,7 @@ QPlayer 不内置在线音源。安装插件时会提示确认权限。
 - [Nucleus](https://github.com/NucleusFramework/Nucleus)：桌面窗口、托盘和打包。
 - [webview/webview](https://github.com/webview/webview)：桌面网页登录和插件网页会话。
 - [miniaudio](https://github.com/mackron/miniaudio)：桌面音频输出。
+- [FFmpeg](https://ffmpeg.org/)：桌面本地音频解码，[LGPL 2.1 或更高版本](https://ffmpeg.org/legal.html)。发布页提供对应源码。
 - [SPlayer](https://github.com/imsyy/SPlayer) 和 [AMLL](https://github.com/amll-dev/amll-player)：歌词页和流体背景参考。
 - [Material Symbols Rounded](https://fonts.google.com/icons)：界面图标。
 

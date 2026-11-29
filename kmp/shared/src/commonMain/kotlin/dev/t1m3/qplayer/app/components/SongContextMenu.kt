@@ -103,11 +103,9 @@ private suspend fun buildSongMenu(
         }
         SongKind.Media -> {
             val songId = s.mediaId
-            val artistIds = s.artistIdsCsv.ifEmpty { s.artistMediaId }
-            val artistNames = s.artistNamesCsv.ifEmpty { s.artist }
-            if (artistIds.isNotEmpty()) {
+            if (s.artistIdsCsv.isNotEmpty() || s.artistLinkId.isNotEmpty()) {
                 items += MenuEntry.Item(bridge.text("menu.viewArtist"), "person") {
-                    bridge.navigation.openSongArtistPicker(artistIds, artistNames)
+                    bridge.navigation.openSongArtists(s)
                 }
             }
             val prefix = songId.substringBefore(':') + ":"
@@ -145,11 +143,9 @@ private suspend fun buildSongMenu(
         }
         SongKind.NeteaseSong -> {
             val songId = s.songId
-            val artistIds = s.artistIdsCsv.ifEmpty { if (s.artistId != 0L) s.artistId.toString() else "" }
-            val artistNames = s.artistNamesCsv.ifEmpty { s.artist }
-            if (artistIds.isNotEmpty()) {
+            if (s.artistIdsCsv.isNotEmpty() || s.artistLinkId.isNotEmpty()) {
                 items += MenuEntry.Item(bridge.text("menu.viewArtist"), "person") {
-                    bridge.navigation.openSongArtistPicker(artistIds, artistNames)
+                    bridge.navigation.openSongArtists(s)
                 }
             }
             // The QML passed the bare numeric id here (`"" + songId`).

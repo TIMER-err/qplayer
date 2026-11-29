@@ -18,7 +18,7 @@ import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.resources.Res
-import dev.t1m3.qplayer.app.resources.app_icon
+import dev.t1m3.qplayer.app.resources.app_title_icon
 import org.jetbrains.compose.resources.painterResource
 
 /** The desktop title bar strip (`DesktopWindow.TITLE_BAR_HEIGHT`). */
@@ -44,7 +44,7 @@ fun TitleBarContent(focused: Boolean, modifier: Modifier = Modifier) {
     val colors = Ui.colors
     Row(modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(
-            painter = painterResource(Res.drawable.app_icon),
+            painter = painterResource(Res.drawable.app_title_icon),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
         )

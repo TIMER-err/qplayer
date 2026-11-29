@@ -63,7 +63,7 @@ interface NavigationBridge {
     fun openArtist(artistId: Long)
 
     /** Shows the artist picker for a multi-artist song; a single artist opens directly. */
-    fun openSongArtistPicker(idsCsv: String, namesCsv: String)
+    fun openSongArtists(song: SongItem)
     fun closeSongArtistPicker()
 
     /** Host back press: bumps [NavigationState.backTick]. */

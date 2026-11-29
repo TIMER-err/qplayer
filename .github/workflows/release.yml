@@ -170,13 +170,21 @@ jobs:
         run: |
           sudo apt-get update --error-on=any
           sudo apt-get install -y --no-install-recommends \
-            cmake pkg-config build-essential zlib1g-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2
+            cmake pkg-config build-essential nasm zlib1g-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2
 
       - name: Set up Windows C++ toolchain
         if: matrix.platform == 'windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      - name: Set up MSYS2 for FFmpeg
+        if: matrix.platform == 'windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          install: make nasm diffutils
 
       - name: Install WebView2 SDK
         if: matrix.platform == 'windows'
@@ -229,6 +237,17 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             stage deb
             stage AppImage
+            ffmpeg=desktopAudio/build/native-audio/cmake/ffmpeg
+            tmp=$(mktemp -d)
+            trap 'rm -rf -- "$tmp"' EXIT
+            archives=("$ffmpeg"/download/ffmpeg-*.tar.xz)
+            [[ ${#archives[@]} == 1 && -s "${archives[0]}" ]]
+            tar -xJf "${archives[0]}" -C "$tmp"
+            source_dir="$tmp/$(basename "${archives[0]}" .tar.xz)"
+            cp desktopAudio/src/main/native/FFmpeg.cmake "$source_dir/QPlayer-FFmpeg.cmake"
+            cp desktopAudio/src/main/native/FFmpeg-NOTICE.txt "$source_dir/"
+            cp "$ffmpeg/FFmpeg-build-args.txt" "$source_dir/FFmpeg-build-args-linux.txt"
+            tar -cJf "dist/$ASSET_PREFIX-ffmpeg-source.tar.xz" -C "$tmp" "$(basename "$source_dir")"
           else
             stage dmg
           fi
@@ -238,6 +257,7 @@ jobs:
         shell: pwsh
         env:
           QPLAYER_JAVA21_HOME: ${{ steps.jdk.outputs.path }}
+          QPLAYER_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           .\gradlew.bat --no-daemon --console=plain '-Dorg.gradle.java.installations.fromEnv=QPLAYER_JAVA21_HOME' `
             "-Pqplayer.version=$env:QPLAYER_VERSION" :desktopApp:createGraalvmNativeDistributable
@@ -298,6 +318,7 @@ jobs:
             "dist/$ASSET_PREFIX-macos-arm64.dmg"
             "dist/$ASSET_PREFIX-windows-x64-portable.zip"
             "dist/$ASSET_PREFIX-windows-x64-setup.exe"
+            "dist/$ASSET_PREFIX-ffmpeg-source.tar.xz"
           )
           for asset in "${assets[@]}"; do
             if [[ ! -s "$asset" ]]; then
@@ -325,6 +346,8 @@ jobs:
               }
             ' > "$notes"
           fi
+          printf '\n桌面版使用 [FFmpeg](https://ffmpeg.org/) 提供的库，许可为 [LGPL 2.1 或更高版本](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)。[下载对应源码与构建参数](%s/%s/releases/download/%s/%s-ffmpeg-source.tar.xz)。\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$ASSET_PREFIX" >> "$notes"
           printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG" >> "$notes"
 

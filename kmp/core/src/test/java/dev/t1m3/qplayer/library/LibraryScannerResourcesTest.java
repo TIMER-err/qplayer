@@ -15,6 +15,36 @@ import static org.junit.Assert.*;
 public class LibraryScannerResourcesTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void hostExtensionsSelectOnlyMatchingFilesWithoutChangingDefaults() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCache = AppDirs.cacheBase();
+        try {
+            AppDirs.setBase(temporary.newFolder("formats-data").toString());
+            AppDirs.setCacheBase(temporary.newFolder("formats-cache").toString());
+            Path music = temporary.newFolder("formats-music").toPath();
+            Path album = Files.createDirectory(music.resolve("album"));
+            Path opus = Files.createFile(album.resolve("song.OPUS"));
+            Path mp3 = Files.createFile(music.resolve("song.mp3"));
+            Files.createFile(music.resolve("opus"));
+            Files.createFile(music.resolve("song.opus.bak"));
+            Files.createDirectory(music.resolve("directory.opus"));
+
+            LibraryScanner defaults = new LibraryScanner(track -> {});
+            assertEquals(mp3.toString(), onlyScannedPath(defaults, music));
+            LibraryScanner configured = new LibraryScanner(track -> {}, new String[]{".opus"});
+            assertEquals(opus.toString(), onlyScannedPath(configured, music));
+        } finally {
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCache);
+        }
+    }
+
+    private static String onlyScannedPath(LibraryScanner scanner, Path music) {
+        java.util.List<Track> tracks = scanner.scan(music.toString());
+        assertEquals(1, tracks.size());
+        return tracks.get(0).filePath;
+    }
+
     @Test public void freshAudioDiscoversSidecarPriorityDeletionAndCoverChangesWithoutTagReads() throws Exception {
         String oldBase = AppDirs.base();
         String oldCache = AppDirs.cacheBase();

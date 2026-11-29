@@ -21,7 +21,7 @@
 #include "miniaudio/miniaudio.h"
 
 #define STB_VORBIS_HEADER_ONLY
-#include "miniaudio/stb_vorbis.c"
+#include "miniaudio/extras/stb_vorbis.c"
 
 typedef struct {
     ma_context context;

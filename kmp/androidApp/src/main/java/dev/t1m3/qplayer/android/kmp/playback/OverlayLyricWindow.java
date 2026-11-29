@@ -17,15 +17,18 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import dev.t1m3.qplayer.android.kmp.MainActivity;
+import dev.t1m3.qplayer.bridge.ControllerLock;
 import dev.t1m3.qplayer.bridge.PlayerController;
 import dev.t1m3.qplayer.i18n.I18n;
 import dev.t1m3.qplayer.lyric.LyricLine;
+import dev.t1m3.qplayer.lyric.LyricPlaybackClock;
 import dev.t1m3.qplayer.lyric.LyricTimeline;
 import dev.t1m3.qplayer.lyric.Syllable;
 import dev.t1m3.qplayer.lyric.LyricConfig;
@@ -36,6 +39,7 @@ import dev.t1m3.qplayer.android.kmp.R;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Always-on-top lyric panel using {@code SYSTEM_ALERT_WINDOW}. No root, no
@@ -72,14 +76,19 @@ public final class OverlayLyricWindow {
     private PlayerController controller;
     /** Cover seed and dark state the current palette was resolved for. */
     private String paletteKey;
-    // Overlay drawing used to ride PlaybackService's 100 ms checkpoint worker
-    // plus View.postInvalidateOnAnimation(). Both stall when the Activity is
-    // backgrounded: OEMs pause Choreographer vsync for the overlay, and the
-    // checkpoint executor can be deferred. Drive frames from the main Handler
-    // instead so a foreground PlaybackService keeps lyrics moving.
-    private static final long FRAME_MS = 16L;
+    // Prefer display vsync. Some OEMs stop delivering it to an overlay when
+    // the Activity backgrounds, so keep a main-Handler watchdog.
+    private static final long VSYNC_TIMEOUT_MS = 48L;
+    private static final long FALLBACK_FRAME_MS = 16L;
+    private Choreographer choreographer;
     private boolean ticking;
-    private final Runnable frameTick = this::onFrame;
+    private boolean vsyncPending;
+    private boolean timerFallback;
+    private final Runnable frameTick = this::onTimerFrame;
+    private final Choreographer.FrameCallback vsyncTick = this::onVsyncFrame;
+    private final AtomicBoolean samplePending = new AtomicBoolean();
+    // Only the controller owner thread replaces the sampled baseline.
+    private Sample lastSample = Sample.EMPTY;
 
     /** Background style/lock effects outlive the Activity that exposes their UI.
      * These callbacks capture only application context and a main Handler.
@@ -251,7 +260,8 @@ public final class OverlayLyricWindow {
         params.width = Math.round(dm.widthPixels * widthPct / 100f);
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         if (locked) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         params.flags = flags;
         if (attached) {
@@ -381,7 +391,6 @@ public final class OverlayLyricWindow {
             view = null;
             return;
         }
-        live.stop();
         try {
             wm.removeView(live);
         } catch (Throwable ignored) {
@@ -587,22 +596,62 @@ public final class OverlayLyricWindow {
     }
 
     private void update(PlayerController controller) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post(() -> update(controller));
-            return;
+        Executor executor = owner;
+        if (!wanted || controller == null || executor == null || !samplePending.compareAndSet(false, true)) return;
+        executor.execute(() -> {
+            try {
+                if (!wanted) return;
+                Sample sample = sample(controller);
+                main.post(() -> applySample(controller, sample));
+            } finally {
+                samplePending.set(false);
+            }
+        });
+    }
+
+    private Sample sample(PlayerController c) {
+        long position, revision, seekRevision;
+        boolean running, linear;
+        int offset;
+        String mediaId, title, artist;
+        List<LyricLine> lines;
+        synchronized (ControllerLock.MONITOR) {
+            position = c.lyricClockPosition();
+            revision = c.playbackRevision();
+            seekRevision = c.seekRevision();
+            running = c.isLyricClockRunning();
+            mediaId = c.currentMediaId.peek();
+            title = c.title.peek();
+            artist = c.artist.peek();
+            lines = c.lyrics.peek();
+            linear = Boolean.TRUE.equals(LyricConfig.instance.linearAnimForPlainLrc.getValue());
+            offset = LyricConfig.instance.offsetMs.getValue();
         }
-        // No lyric listener: the frame ticker redraws and picks up a new lyric list.
+        long now = System.nanoTime();
+        Sample previous = lastSample;
+        boolean reset = revision != previous.revision || seekRevision != previous.seekRevision;
+        LyricPlaybackClock clock = previous.clock.sample(position, now, running, reset);
+        LyricTimeline.Prepared prepared = lines == previous.lines && linear == previous.linear
+                ? previous.prepared : lines == null || lines.isEmpty() ? null : LyricTimeline.prepare(lines, linear);
+        Sample sample = new Sample(clock, revision, seekRevision, running, mediaId == null ? "" : mediaId,
+                fallbackText(running, title == null ? "" : title.trim(), artist == null ? "" : artist.trim()),
+                offset, lines, linear, prepared);
+        lastSample = sample;
+        return sample;
+    }
+
+    private void applySample(PlayerController controller, Sample sample) {
+        if (!wanted || instance != this) return;
         this.controller = controller;
-        if (!wanted) {
-            hide();
-            return;
-        }
         if (!attached) {
             if (canDraw(app)) show();
-            else return;
+            if (!attached) return;
         }
-        if (view != null) view.bind(this.controller);
+        boolean changed = view.sample.playing != sample.playing;
+        view.sample = sample;
         restyleIfPaletteChanged();
+        if (changed) stopFrame();
+        if (!sample.playing) view.invalidate();
         scheduleFrame();
     }
 
@@ -619,6 +668,18 @@ public final class OverlayLyricWindow {
         return (seed == null ? "" : seed) + (dark ? "/dark" : "/light");
     }
 
+    private void onVsyncFrame(long frameTimeNanos) {
+        vsyncPending = false;
+        timerFallback = false;
+        main.removeCallbacks(frameTick);
+        onFrame();
+    }
+
+    private void onTimerFrame() {
+        timerFallback = vsyncPending;
+        onFrame();
+    }
+
     private void onFrame() {
         ticking = false;
         if (!wanted || !attached || view == null) return;
@@ -627,15 +688,23 @@ public final class OverlayLyricWindow {
     }
 
     private void scheduleFrame() {
-        if (ticking || !attached) return;
+        if (ticking || !attached || view == null) return;
         ticking = true;
-        boolean playing = controller != null && controller.isPlaying();
-        main.postDelayed(frameTick, playing ? FRAME_MS : 200L);
+        boolean playing = view.sample.playing;
+        if (playing && !vsyncPending) {
+            if (choreographer == null) choreographer = Choreographer.getInstance();
+            vsyncPending = true;
+            choreographer.postFrameCallback(vsyncTick);
+        }
+        main.postDelayed(frameTick, playing ? (timerFallback ? FALLBACK_FRAME_MS : VSYNC_TIMEOUT_MS) : 200L);
     }
 
     private void stopFrame() {
         ticking = false;
+        timerFallback = false;
         main.removeCallbacks(frameTick);
+        if (vsyncPending) choreographer.removeFrameCallback(vsyncTick);
+        vsyncPending = false;
     }
 
     /** Desktop-lyric look painted with the platform canvas; self-animating at the display rate. */
@@ -654,10 +723,9 @@ public final class OverlayLyricWindow {
         private final RectF rect = new RectF();
         private final float density;
 
-        private volatile PlayerController controller;
-        private List<LyricLine> lastLines;
-        private boolean lastLinear;
-        private LyricTimeline.Prepared prepared;
+        private Sample sample = Sample.EMPTY;
+        private final Frame frame = new Frame();
+        private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
 
         private int fontPx = 16;
         /** Row pitch as a multiple of the main text line (settings 行间距). */
@@ -680,7 +748,6 @@ public final class OverlayLyricWindow {
         private Visual outgoing;
         private long transitionStart;
         private int transitionDir = 1;
-        private boolean running = true;
 
         LyricView(Context context) {
             super(context);
@@ -711,15 +778,6 @@ public final class OverlayLyricWindow {
             outgoing = null;
             requestLayout();
             invalidate();
-        }
-
-        void bind(PlayerController c) {
-            controller = c;
-            if (running) postInvalidateOnAnimation();
-        }
-
-        void stop() {
-            running = false;
         }
 
         private void resolvePalette(int[] roles) {
@@ -763,12 +821,6 @@ public final class OverlayLyricWindow {
         }
 
         @Override
-        protected void onDetachedFromWindow() {
-            super.onDetachedFromWindow();
-            running = false;
-        }
-
-        @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
@@ -786,7 +838,7 @@ public final class OverlayLyricWindow {
                 canvas.drawRoundRect(rect, radius, radius, outlinePaint);
             }
 
-            Frame snapshot = readFrame();
+            Frame snapshot = readFrame(now);
             if (current == null || !current.matches(snapshot)) {
                 Visual replacement = new Visual(snapshot, mainSize(), textPaint);
                 if (current != null) {
@@ -824,42 +876,14 @@ public final class OverlayLyricWindow {
             canvas.restoreToCount(save);
         }
 
-        private Frame readFrame() {
-            PlayerController c = controller;
-            Frame out = new Frame();
-            if (c == null) return out;
-            out.playing = c.isPlaying();
-            String title = c.title.peek();
-            String artist = c.artist.peek();
-            title = title == null ? "" : title.trim();
-            artist = artist == null ? "" : artist.trim();
-            // Same idle rule as DesktopLyricState.fallback: keep the current
-            // track's lyrics (and title) while paused. "未播放" is only for
-            // no-track. lyricClockPosition() already freezes at the pause point.
-            out.fallback = fallbackText(out.playing, title, artist);
-            if (title.isEmpty() && !out.playing) return out;
-            // Lyrics are applied asynchronously after a track switch, and the
-            // render thread that publishes them pauses while the app is
-            // backgrounded — the controller clears the list on the calling thread
-            // first, but a lyric arriving late for a since-skipped track would
-            // still land here. Guard by identity: only lines belonging to the
-            // track the controller says is playing may reach the window; anything
-            // else falls back to the title row until the right lyric arrives.
-            out.mediaId = c.currentMediaId.peek();
-            List<LyricLine> lines = c.lyrics.peek();
-            boolean usable = lines != null && !lines.isEmpty();
-            boolean linear = Boolean.TRUE.equals(LyricConfig.instance.linearAnimForPlainLrc.getValue());
-            if (!usable) {
-                prepared = null;
-            } else if (lines != lastLines || linear != lastLinear) {
-                prepared = LyricTimeline.prepare(lines, linear);
-            }
-            lastLines = usable ? lines : null;
-            lastLinear = linear;
-            long pos = Math.max(0L, c.lyricClockPosition() - LyricConfig.instance.offsetMs.getValue());
-            out.positionMs = pos;
-            out.timeline = prepared == null ? null : LyricTimeline.frameAt(prepared, pos);
-            return out;
+        private Frame readFrame(long now) {
+            Sample snapshot = sample;
+            long position = Math.max(0L, snapshot.clock.positionAt(now) - snapshot.offsetMs);
+            frame.fallback = snapshot.fallback;
+            frame.mediaId = snapshot.mediaId;
+            frame.positionMs = position;
+            frame.timeline = snapshot.prepared == null ? null : LyricTimeline.frameAt(snapshot.prepared, position);
+            return frame;
         }
 
         private void drawVisual(Canvas canvas, Visual v, float left, float width, float height,
@@ -900,8 +924,8 @@ public final class OverlayLyricWindow {
 
         private float spacing(float size) {
             textPaint.setTextSize(size);
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            return fm.descent - fm.ascent + fm.leading;
+            textPaint.getFontMetrics(fontMetrics);
+            return fontMetrics.descent - fontMetrics.ascent + fontMetrics.leading;
         }
 
         private void drawCurrent(Canvas canvas, Visual v, float left, float centerY,
@@ -960,8 +984,8 @@ public final class OverlayLyricWindow {
         }
 
         private float baseline(float centerY) {
-            Paint.FontMetrics fm = textPaint.getFontMetrics();
-            return centerY - (fm.ascent + fm.descent) * 0.5f;
+            textPaint.getFontMetrics(fontMetrics);
+            return centerY - (fontMetrics.ascent + fontMetrics.descent) * 0.5f;
         }
 
         private static float textX(float left, float viewport, float textWidth, float progress) {
@@ -979,9 +1003,15 @@ public final class OverlayLyricWindow {
         }
     }
 
-    /** One tick's worth of player state, read on the UI thread. */
+    private record Sample(LyricPlaybackClock clock, long revision, long seekRevision, boolean playing,
+                          String mediaId, String fallback, int offsetMs, List<LyricLine> lines,
+                          boolean linear, LyricTimeline.Prepared prepared) {
+        private static final Sample EMPTY = new Sample(new LyricPlaybackClock(), -1L, -1L, false,
+                "", "", 0, null, false, null);
+    }
+
+    /** The current lyric group at this display frame's extrapolated playback time. */
     private static final class Frame {
-        boolean playing;
         String fallback = "";
         /** Canonical id of the track this frame's lyrics belong to. */
         String mediaId = "";

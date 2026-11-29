@@ -36,7 +36,7 @@ let
   ];
 in
 pkgs.mkShell {
-  packages = [ pkgs.pkg-config pkgs.cmake ];
+  packages = [ pkgs.pkg-config pkgs.cmake pkgs.gnumake pkgs.nasm ];
   # Headers for desktopApp's native/webview (the WebKitGTK system-WebView backend).
   buildInputs = with pkgs; [ gtk3 webkitgtk_4_1 ];
   shellHook = ''

@@ -2,6 +2,7 @@ package dev.t1m3.qplayer.app
 
 import dev.t1m3.qplayer.app.bridge.NavigationBridge
 import dev.t1m3.qplayer.app.bridge.NavigationState
+import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.netease.dto.NeteaseSong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,8 +56,13 @@ internal class ControllerNavigationBridge(private val core: ControllerBridge) : 
     override fun openMediaPlaylist(mediaId: String) = core.act { c.openMediaPlaylist(mediaId) }
     override fun openLocalPlaylist(playlistId: String) = core.act { c.openLocalPlaylist(playlistId) }
     override fun openArtist(artistId: Long) = core.act { c.openArtist(artistId) }
-    override fun openSongArtistPicker(idsCsv: String, namesCsv: String) =
-        core.act { c.openSongArtistPicker(idsCsv, namesCsv) }
+    override fun openSongArtists(song: SongItem) = core.act {
+        c.openSongArtists(
+            song.mediaId.ifEmpty { if (song.songId != 0L) "netease:song:${song.songId}" else "" },
+            song.artistIdsCsv.ifEmpty { song.artistLinkId },
+            song.artistNamesCsv.ifEmpty { song.artist },
+        )
+    }
     override fun closeSongArtistPicker() = core.act { c.closeSongArtistPicker() }
     override fun pressBack() = core.act { c.pressBack() }
 }

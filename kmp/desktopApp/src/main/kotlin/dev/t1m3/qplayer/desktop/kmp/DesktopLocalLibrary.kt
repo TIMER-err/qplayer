@@ -13,6 +13,14 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
+// Audio suffixes for the bundled local FFmpeg demuxers. Container contents still
+// need a supported audio codec; video-oriented aliases are not scanned.
+private val desktopAudioExtensions = arrayOf(
+    ".aac", ".ac3", ".adts", ".aif", ".aifc", ".aiff", ".ape", ".caf", ".dts",
+    ".eac3", ".ec3", ".flac", ".m4a", ".m4b", ".mka", ".mp3", ".mp4", ".oga",
+    ".ogg", ".opus", ".tak", ".tta", ".wav", ".weba", ".wma", ".wv",
+)
+
 /**
  * The local library behind the `musicFolder` and `cacheFolder` settings, as the old host's
  * `startLibraryScan`/`startLibraryWatcher` ran it: [LibraryScanner] scans the folder on a
@@ -94,7 +102,7 @@ class DesktopLocalLibrary(
         }
         thread(name = "qplayer-scan", isDaemon = true) {
             try {
-                val tracks = LibraryScanner(reader).scan(music.absolutePath)
+                val tracks = LibraryScanner(reader, desktopAudioExtensions).scan(music.absolutePath)
                 synchronized(ControllerLock.MONITOR) {
                     if (scanGeneration.get() == generation) controller.scanTracks(tracks)
                 }
