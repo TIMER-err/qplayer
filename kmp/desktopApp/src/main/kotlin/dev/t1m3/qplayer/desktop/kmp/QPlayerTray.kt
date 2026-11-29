@@ -1,10 +1,14 @@
 package dev.t1m3.qplayer.desktop.kmp
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import dev.nucleusframework.composenativetray.tray.api.Tray
+import dev.nucleusframework.composenativetray.menu.api.TrayMenuBuilder
+import dev.nucleusframework.composenativetray.tray.api.NativeTray
+import dev.nucleusframework.core.runtime.Platform
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -24,33 +28,41 @@ fun QPlayerTray(bridge: PlayerBridge, onShow: () -> Unit, onQuit: () -> Unit) {
     val title by remember(playback) { playback.state.map { it.title }.distinctUntilChanged() }
         .collectAsState(playback.state.value.title)
 
-    @Suppress("DEPRECATION") // The path overload is the only one that skips icon rasterization.
-    Tray(
-        iconPath = TrayIcons.png,
-        windowsIconPath = TrayIcons.ico,
-        tooltip = title.ifEmpty { "QPlayer" },
-        primaryAction = onShow,
-    ) {
-        Item(label = bridge.text(if (playing) "tray.pause" else "tray.play")) { playback.toggle() }
-        Item(label = bridge.text("tray.previous")) { playback.prev() }
-        Item(label = bridge.text("tray.next")) { playback.next() }
+    val tray = remember { NativeTray() }
+    val tooltip = title.ifEmpty { "QPlayer" }
+    val play = bridge.text(if (playing) "tray.pause" else "tray.play")
+    val previous = bridge.text("tray.previous")
+    val next = bridge.text("tray.next")
+    val show = bridge.text("tray.show")
+    val quit = bridge.text("tray.quit")
+    val menu: TrayMenuBuilder.() -> Unit = {
+        Item(label = play) { playback.toggle() }
+        Item(label = previous) { playback.prev() }
+        Item(label = next) { playback.next() }
         Divider()
-        Item(label = bridge.text("tray.show")) { onShow() }
-        Item(label = bridge.text("tray.quit")) { onQuit() }
+        Item(label = show) { onShow() }
+        Item(label = quit) { onQuit() }
     }
+    // The Tray composable parses its path as a resource URI. NativeTray accepts
+    // the extracted file directly, including Windows drive letters and backslashes.
+    LaunchedEffect(tray, tooltip, onShow, menu) {
+        tray.update(iconPath = TrayIcon.path, tooltip = tooltip, primaryAction = onShow, menuContent = menu)
+    }
+    DisposableEffect(tray) { onDispose(tray::dispose) }
 }
 
 /** Tray hosts read icons from disk, while native-image resources live inside the binary. */
-private object TrayIcons {
-    val png: String by lazy { extract("qplayer.png") }
-    val ico: String by lazy { extract("qplayer.ico") }
-
-    private fun extract(name: String): String {
-        val target = Files.createTempFile("qplayer-tray-", "-$name")
-        target.toFile().deleteOnExit()
-        val input = TrayIcons::class.java.getResourceAsStream("/tray/$name")
+private object TrayIcon {
+    val path: String by lazy {
+        val name = if (Platform.Current == Platform.Windows) "qplayer.ico" else "qplayer.png"
+        val input = TrayIcon::class.java.getResourceAsStream("/tray/$name")
             ?: error("missing tray icon resource $name")
-        input.use { Files.copy(it, target, StandardCopyOption.REPLACE_EXISTING) }
-        return target.toAbsolutePath().toString()
+        val target = input.use {
+            Files.createTempFile("qplayer-tray-", "-$name").also { file ->
+                file.toFile().deleteOnExit()
+                Files.copy(it, file, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        target.toAbsolutePath().toString()
     }
 }

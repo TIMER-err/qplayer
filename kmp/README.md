@@ -70,8 +70,8 @@ The updater checks the versioned filename for the release version, platform,
 architecture, and package format. It also recognizes the published legacy
 names. When no compatible asset exists, it opens the release page instead.
 
-Verify Windows installer migration from Inno Setup to NSIS before publishing
-the first stable KMP release.
+The RC1 NSIS installer installs per user and does not reuse the legacy Inno
+Setup install location. Verify in-place migration before a stable release.
 
 The Android build uses the `QPLAYER_KEYSTORE_BASE64`, `QPLAYER_STORE_PASSWORD`,
 `QPLAYER_KEY_ALIAS`, and `QPLAYER_KEY_PASSWORD` Actions secrets for signing.
@@ -83,6 +83,13 @@ the published `v2.3.1` APK.
 The desktop app runs AWT headless. Compose uses AWT's event queue, but the app
 runs on Wayland without XWayland. The tray icon is an existing PNG/ICO under
 `desktopApp/src/main/resources/tray`.
+
+Linux packages use the [QPlayer logo](../docs/icon.png). The Windows app and
+NSIS installer use the multi-size ICO from the tray resources.
+
+Keep the Linux native-image `libjava.so` and `libjvm.so` link shims unchanged
+when packaging. Rewriting their ELF segments can prevent AWT from loading in
+both AppImage and Debian packages.
 
 Desktop web sign-in uses [webview/webview](https://github.com/webview/webview).
 Plugin scripts run in a separate private session. The app can run without the

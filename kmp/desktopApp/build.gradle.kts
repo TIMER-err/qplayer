@@ -139,6 +139,15 @@ nucleus.application {
         linux {
             packageName = "qplayer"
             debMaintainer = "TIMER-err <timer@t1m3.dev>"
+            iconFile.set(rootProject.layout.projectDirectory.file("../docs/icon.png"))
+        }
+        windows {
+            val appIcon = layout.projectDirectory.file("src/main/resources/tray/qplayer.ico")
+            iconFile.set(appIcon)
+            nsis {
+                installerIcon.set(appIcon)
+                uninstallerIcon.set(appIcon)
+            }
         }
     }
 
@@ -179,5 +188,29 @@ tasks.matching { it.name == "copyGraalvmJvmSo" }.configureEach {
     (this as Copy).apply {
         eachFile { if (file.parentFile.name == "server") exclude() }
         from(nativeImageShims) { include("libjvm.so", "libjava.so") }
+    }
+}
+
+// These two empty JNI link shims have no dependencies or debug symbols to process.
+// Rewriting them can produce a misaligned ELF segment rejected by the Linux loader.
+tasks.matching { it.name == "fixGraalvmSoRpath" || it.name == "stripGraalvmSoLibs" }.configureEach {
+    val tool = if (name == "fixGraalvmSoRpath") {
+        listOf("patchelf", "--set-rpath", "\$ORIGIN")
+    } else {
+        listOf("strip", "--strip-debug")
+    }
+    val libraryDirectory = tasks.named<Copy>("copyGraalvmJvmSo").map { it.destinationDir }
+    val command = listOf("bash", "-ec", """
+        for library in ./*.so; do
+            case "${'$'}library" in ./libjava.so|./libjvm.so) continue ;; esac
+            "${'$'}@" "${'$'}library"
+        done
+    """.trimIndent(), name) + tool
+    // Nucleus sets Exec's default command when it realizes the task.
+    doFirst {
+        (this as Exec).apply {
+            workingDir(libraryDirectory)
+            commandLine(command)
+        }
     }
 }
