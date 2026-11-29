@@ -62,6 +62,7 @@ the home page can still show cached recommendations if optional lists are absent
 
 The local library queues the displayed rows in their current order. An active
 folder or artist filter also limits Play All and Shuffle.
+The playlist card's press animation does not move its context menu anchor.
 
 Desktop local files use FFmpeg. HTTP sources and their in-progress caches keep
 the existing progressive decoders. The release includes the matching FFmpeg

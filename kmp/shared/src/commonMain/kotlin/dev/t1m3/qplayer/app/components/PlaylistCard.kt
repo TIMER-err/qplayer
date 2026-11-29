@@ -104,123 +104,126 @@ fun PlaylistCard(
     )
     val subtitle = playlistSubtitle(bridge, playlist)
 
-    Box(
-        modifier
-            .size(tile, metrics.cardHeight)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .cardWash(hovered, dragging),
-    ) {
-        Column(Modifier.matchParentSize()) {
-            CoverImage(
-                playlist.cover,
-                Modifier.size(tile),
-                radius = Ui.radiusMd,
-                icon = "queue_music",
-                iconSize = metrics.coverIconSize,
-                fadeIn = !dragging,
-                deferMs = coverDeferMs,
-            )
-            Spacer(Modifier.height(metrics.textGap))
-            BasicText(
-                playlist.name,
-                Modifier.fillMaxWidth(),
-                style = titleStyle,
-                maxLines = titleLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            BasicText(
-                subtitle,
-                Modifier.fillMaxWidth(),
-                style = subtitleStyle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (!dragging) {
-            val shape = RoundedCornerShape(Ui.radiusMd)
-            val gestures = if (!reorderable) {
-                Modifier
-                    .stateLayer(source, colors.textPrimary, shape)
-                    .rippleGestures(
-                        source,
-                        longPressEnabled = true,
-                        onLongPress = { p ->
-                            menuOffset = with(density) { DpOffset(p.x.toDp(), p.y.toDp()) }
-                            menuOpen = true
-                        },
-                        onClick = onClick,
-                    )
-            } else {
-                Modifier
-                    .hoverable(source)
-                    .pointerInput(playlist.id) {
-                        val slop = 10.dp.toPx()
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var active = true
-                            var fired = false
-                            var finished = false
-                            while (!finished) {
-                                val event = (try {
-                                    if (active && !fired) {
-                                        val elapsed = currentEvent.changes.first().uptimeMillis - down.uptimeMillis
-                                        withTimeout((LongPressMs - elapsed).coerceAtLeast(1L)) {
-                                            awaitPointerEvent(PointerEventPass.Main)
+    Box(modifier.size(tile, metrics.cardHeight)) {
+        Box(
+            Modifier.matchParentSize()
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .cardWash(hovered, dragging),
+        ) {
+            Column(Modifier.matchParentSize()) {
+                CoverImage(
+                    playlist.cover,
+                    Modifier.size(tile),
+                    radius = Ui.radiusMd,
+                    icon = "queue_music",
+                    iconSize = metrics.coverIconSize,
+                    fadeIn = !dragging,
+                    deferMs = coverDeferMs,
+                )
+                Spacer(Modifier.height(metrics.textGap))
+                BasicText(
+                    playlist.name,
+                    Modifier.fillMaxWidth(),
+                    style = titleStyle,
+                    maxLines = titleLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    subtitle,
+                    Modifier.fillMaxWidth(),
+                    style = subtitleStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!dragging) {
+                val shape = RoundedCornerShape(Ui.radiusMd)
+                val gestures = if (!reorderable) {
+                    Modifier
+                        .stateLayer(source, colors.textPrimary, shape)
+                        .rippleGestures(
+                            source,
+                            longPressEnabled = true,
+                            onLongPress = { p ->
+                                menuOffset = with(density) { DpOffset(p.x.toDp(), p.y.toDp()) }
+                                menuOpen = true
+                            },
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                        .hoverable(source)
+                        .pointerInput(playlist.id) {
+                            val slop = 10.dp.toPx()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var active = true
+                                var fired = false
+                                var finished = false
+                                while (!finished) {
+                                    val event = (try {
+                                        if (active && !fired) {
+                                            val elapsed = currentEvent.changes.first().uptimeMillis - down.uptimeMillis
+                                            withTimeout((LongPressMs - elapsed).coerceAtLeast(1L)) {
+                                                awaitPointerEvent(PointerEventPass.Main)
+                                            }
+                                        } else awaitPointerEvent(PointerEventPass.Main)
+                                    } catch (_: PointerEventTimeoutCancellationException) {
+                                        if (scrolling()) {
+                                            active = false
+                                        } else {
+                                            fired = true
+                                            reorderStart(down.position)
+                                            finished = true
                                         }
-                                    } else awaitPointerEvent(PointerEventPass.Main)
-                                } catch (_: PointerEventTimeoutCancellationException) {
-                                    if (scrolling()) {
-                                        active = false
-                                    } else {
-                                        fired = true
-                                        reorderStart(down.position)
+                                        null
+                                    }) ?: continue
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
+                                    if (!change.pressed) {
+                                        val valid = active && !change.isConsumed && !scrolling()
                                         finished = true
+                                        if (valid) click()
+                                    } else if (change.isConsumed) {
+                                        active = false
+                                    } else if (active && (change.position - down.position).getDistance() > slop) {
+                                        active = false
                                     }
-                                    null
-                                }) ?: continue
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.first()
-                                if (!change.pressed) {
-                                    val valid = active && !change.isConsumed && !scrolling()
-                                    finished = true
-                                    if (valid) click()
-                                } else if (change.isConsumed) {
-                                    active = false
-                                } else if (active && (change.position - down.position).getDistance() > slop) {
-                                    active = false
                                 }
                             }
                         }
+                }
+                Box(Modifier.matchParentSize().then(gestures))
+                if (showOverflow) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = Ui.space2, end = Ui.space2)
+                            .size(32.dp)
+                            .background(colors.scrim, CircleShape)
+                            .clickable(remember { MutableInteractionSource() }, indication = null) {
+                                menuOffset = DpOffset(tile - 32.dp - Ui.space2, Ui.space2 + 32.dp)
+                                menuOpen = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Glyph("more_vert", size = 18.dp, color = Color.White)
                     }
-            }
-            Box(Modifier.matchParentSize().then(gestures)) {
-                PlaylistContextMenu(
-                    bridge = bridge,
-                    playlist = playlist,
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    onOpen = { click() },
-                    offset = menuOffset,
-                    onDelete = onDelete,
-                    onUnsubscribe = onUnsubscribe,
-                )
-            }
-            if (showOverflow) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = Ui.space2, end = Ui.space2)
-                        .size(32.dp)
-                        .background(colors.scrim, CircleShape)
-                        .clickable(remember { MutableInteractionSource() }, indication = null) {
-                            menuOffset = DpOffset(tile - 32.dp - Ui.space2, Ui.space2 + 32.dp)
-                            menuOpen = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph("more_vert", size = 18.dp, color = Color.White)
                 }
             }
+        }
+        if (!dragging) {
+            // The popup anchor must not move when a long press releases the visual scale.
+            PlaylistContextMenu(
+                bridge = bridge,
+                playlist = playlist,
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                onOpen = { click() },
+                offset = menuOffset,
+                onDelete = onDelete,
+                onUnsubscribe = onUnsubscribe,
+            )
         }
     }
 }
