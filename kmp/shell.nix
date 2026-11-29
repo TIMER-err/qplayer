@@ -41,5 +41,7 @@ pkgs.mkShell {
   buildInputs = with pkgs; [ gtk3 webkitgtk_4_1 libx11 ];
   shellHook = ''
     export LD_LIBRARY_PATH="/run/opengl-driver/lib:${pkgs.lib.makeLibraryPath runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    # WebKitGTK uses GIO's TLS backend for HTTPS, including in its network child.
+    export GIO_EXTRA_MODULES="${pkgs.glib-networking}/lib/gio/modules''${GIO_EXTRA_MODULES:+:$GIO_EXTRA_MODULES}"
   '';
 }
