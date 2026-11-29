@@ -12,3 +12,7 @@ internal actual fun lyricTexture(image: ImageBitmap): Shader =
     BitmapShader(image.asAndroidBitmap(), TileMode.DECAL, TileMode.DECAL).apply {
         setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
     }
+
+internal actual fun writeLyricHaloPixels(image: ImageBitmap, argb: IntArray) {
+    image.asAndroidBitmap().setPixels(argb, 0, image.width, 0, 0, image.width, image.height)
+}

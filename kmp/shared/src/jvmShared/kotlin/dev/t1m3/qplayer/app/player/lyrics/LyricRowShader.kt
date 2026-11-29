@@ -109,3 +109,5 @@ internal class LyricRowShader : AutoCloseable {
 }
 
 internal expect fun lyricTexture(image: ImageBitmap): Shader
+internal const val GlowSamples = .5f
+internal expect fun writeLyricHaloPixels(image: ImageBitmap, argb: IntArray)

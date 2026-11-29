@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.t1m3.qplayer.app.bridge.LyricRow
 import dev.t1m3.qplayer.app.bridge.LyricVocalChannel
 import dev.t1m3.qplayer.app.lyrics.closeFluidShader
+import dev.t1m3.qplayer.lyric.LyricHaloBlur
 import dev.t1m3.qplayer.lyric.LyricMotion
 import dev.t1m3.qplayer.lyric.LyricTextLayout
 import dev.t1m3.qplayer.lyric.UnicodeBreaks
@@ -250,15 +251,19 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         val mainHeight = firstHeight + em * (text.lineCount - 1)
         var blockWidth = 0f
         for (i in 0 until text.lineCount) {
-            val baseline = firstHeight + i * em - (text.getLineBottom(i) - text.getLineBaseline(i)) - 4f
+            val top = firstHeight + i * em - edges[i].height - 4f
             val glyphWidth = edges[i].width
             blockWidth = maxOf(blockWidth, glyphWidth)
             rows.add(glyphRow(text, i, edges[i], ((width - glyphWidth) * align).coerceAtLeast(0f),
-                baseline, em, false, pieces[i].toTypedArray(), words[i].values.toTypedArray()))
+                top, em, false, pieces[i].toTypedArray(), words[i].values.toTypedArray()))
         }
         val romaji = showRomaji && row.romaji.isNotBlank()
         val translation = showTranslation && row.translation.isNotBlank()
-        var height = mainHeight + if ((romaji || translation) && text.lineCount > 1) 4f else 0f
+        val sidecarGap = 4f * density.density
+        var height = mainHeight
+        if (romaji || translation) {
+            height += if (text.lineCount > 1) 2f * sidecarGap else sidecarGap
+        }
         val subEm = em * 0.5f
         fun append(sidecar: String) {
             val side = wrap(sidecar, subEm, wrapWidth, fontFamily, fontWeight, density).text
@@ -267,8 +272,8 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
                 val bounds = inkBounds(side, i, trimLeading = false)
                 val drawnWidth = bounds.width
                 val x = blockLeft + (blockWidth - drawnWidth) * align
-                rows.add(glyphRow(side, i, bounds, x, height + 4f, subEm, true, emptyArray(), emptyArray()))
-                height += subEm * 1.1f
+                rows.add(glyphRow(side, i, bounds, x, height, subEm, true, emptyArray(), emptyArray()))
+                height += maxOf(bounds.height, subEm * 1.1f)
             }
         }
         if (romaji) append(row.romaji)
@@ -353,7 +358,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
             val haloTexture = halo?.let { raster.glowTexture ?: lyricTexture(it).also { tex -> raster.glowTexture = tex } }
             shader.draw(drawContext.canvas, row, raster.texture(), haloTexture, raster.pad.toFloat(),
                 raster.size.width.toFloat(), raster.size.height.toFloat(), TextureSamples.toFloat(),
-                if (halo != null) halo.width.toFloat() / raster.size.width else 1f, edge, feather, dark, alpha)
+                GlowSamples, edge, feather, dark, alpha)
             return
         }
 
@@ -528,7 +533,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
     }
 
     private fun glyphRow(
-        text: TextLayoutResult, line: Int, bounds: Rect, x: Float, baseline: Float, em: Float, sidecar: Boolean,
+        text: TextLayoutResult, line: Int, bounds: Rect, x: Float, top: Float, em: Float, sidecar: Boolean,
         pieces: Array<Piece>, words: Array<HeldWord>,
     ): GlyphRow {
         val path = Path()
@@ -537,7 +542,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
             path.addRect(piece.bounds)
             if (piece.heldWord >= 0) held?.addRect(piece.bounds)
         }
-        return GlyphRow(text, Offset(x, baseline - (text.getLineBaseline(line) - bounds.top)),
+        return GlyphRow(text, Offset(x, top),
             bounds.top, bounds.left, bounds.width, bounds.height, em, sidecar, pieces,
             linkNeighbors(pieces), if (text.getParagraphDirection(text.getLineStart(line)) == ResolvedTextDirection.Rtl) -1f else 1f,
             path, held, words)
@@ -664,14 +669,20 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
     private fun rasterizeGlow(
         row: GlyphRow, raster: Raster, renderer: CanvasDrawScope = rasterizer, shaped: TextLayoutResult = row.text,
     ): ImageBitmap {
-        val mask = ImageBitmap(raster.size.width, raster.size.height)
+        val mask = ImageBitmap((raster.size.width + 1) / 2, (raster.size.height + 1) / 2)
         val pad = raster.pad.toFloat()
         render(row, mask, renderer) {
-            translate(pad, pad) {
-                clipPath(checkNotNull(row.heldPath)) { drawGlyphRow(row, shaped, pad, null) }
+            scale(GlowSamples, GlowSamples, Offset.Zero) {
+                translate(pad, pad) {
+                    clipPath(checkNotNull(row.heldPath)) { drawGlyphRow(row, shaped, pad, null) }
+                }
             }
         }
-        return blur(row, mask, row.em * .12f, 2, renderer)
+        val pixels = IntArray(mask.width * mask.height)
+        mask.readPixels(pixels)
+        LyricHaloBlur.blur(pixels, mask.width, mask.height, row.em * .12f * GlowSamples)
+        writeLyricHaloPixels(mask, pixels)
+        return mask
     }
 
     private fun cache(row: GlyphRow, raster: Raster) {

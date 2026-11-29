@@ -102,7 +102,8 @@ The Android release workflow also checks that the APK contains the shared
 Material Symbols font. Without it, icon ligatures appear as text.
 
 Android and desktop draw now-playing lyrics with one scene. The renderer shapes
-complete lines, then applies the sweep across the entire shaped row. Playback
+complete lines, leaves room for measured translation and romaji line heights,
+then applies the sweep across the entire shaped row. Playback
 samples correct animation speed without moving the sweep backward. The scene
 prepares cover textures before opening and caches upcoming lyric textures in
 the background as the song plays.
