@@ -24,10 +24,6 @@ final class DesktopWebLogin {
             onFailure.accept(I18n.tr("login.error.badWebConfig"));
             return;
         }
-        if (DesktopNativeBrowser.headless()) {
-            onFailure.accept(I18n.tr("login.error.noSystemWebView"));
-            return;
-        }
         DesktopNativeBrowser.EVENTS.execute(() -> {
             if (active != null) {
                 active.browser.focus();
@@ -56,9 +52,7 @@ final class DesktopWebLogin {
     }
 
     static void shutdown() {
-        DesktopNativeBrowser.runAndWait(() -> {
-            if (active != null) active.finish(null, null, true);
-        });
+        if (active != null) active.finish(null, null, true);
     }
 
     private static final class Session {

@@ -78,7 +78,6 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             lyricOffsetMs = c.lyricOffsetMs.peek() ?: 0,
             lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
             temperaOpen = c.temperaOpen.peek() == true,
-            temperaOpacity = c.temperaOpacity.peek() ?: 0.0,
         )
     }
 

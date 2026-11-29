@@ -60,8 +60,10 @@
   X(webkit_security_manager_register_uri_scheme_as_cors_enabled) \
   X(webkit_security_manager_register_uri_scheme_as_secure)       \
   X(webkit_settings_get_enable_developer_extras)                 \
+  X(webkit_settings_get_user_agent)                              \
   X(webkit_settings_set_enable_developer_extras)                 \
   X(webkit_settings_set_enable_write_console_messages_to_stdout) \
+  X(webkit_settings_set_user_agent)                              \
   X(webkit_settings_set_hardware_acceleration_policy)            \
   X(webkit_uri_request_get_uri)                                  \
   X(webkit_uri_response_get_content_length)                      \
@@ -74,6 +76,7 @@
   X(webkit_user_content_manager_register_script_message_handler) \
   X(webkit_user_script_new)                                      \
   X(webkit_web_inspector_show)                                   \
+  X(webkit_web_context_clear_cache)                              \
   X(webkit_web_context_get_cookie_manager)                       \
   X(webkit_web_context_get_default)                              \
   X(webkit_web_context_new_ephemeral)                           \

@@ -16,10 +16,6 @@ final class DesktopWebAuthScript {
 
     static CompletableFuture<String> run(String originUrl, String script) {
         CompletableFuture<String> result = new CompletableFuture<>();
-        if (DesktopNativeBrowser.headless()) {
-            result.completeExceptionally(new IllegalStateException("system WebView is unavailable in headless mode"));
-            return result;
-        }
         final String origin;
         try {
             URI uri = URI.create(originUrl);
@@ -58,9 +54,7 @@ final class DesktopWebAuthScript {
     }
 
     static void shutdown() {
-        DesktopNativeBrowser.runAndWait(() -> {
-            if (active != null) active.finish(null, new IllegalStateException("desktop host is shutting down"));
-        });
+        if (active != null) active.finish(null, new IllegalStateException("desktop host is shutting down"));
     }
 
     private static final class Session {

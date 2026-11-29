@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,26 +46,25 @@ internal const val KeepAwakeKey = "keepScreenOnPlayerPage"
  * the page below.
  */
 @Composable
-fun TemperaLayer(host: PageHost, modifier: Modifier = Modifier) {
+fun TemperaLayer(host: PageHost, motion: LyricMotion, modifier: Modifier = Modifier) {
     val bridge = host.bridge
     val lyrics by bridge.lyrics.state.collectAsState()
-    if (!lyrics.temperaOpen && lyrics.temperaOpacity <= 0.001) return
+    val fading by remember(motion) { derivedStateOf { motion.temperaVisible } }
+    if (!lyrics.temperaOpen && !fading) return
     val playback by bridge.playback.state.collectAsState()
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()
     val insets = system.insets
 
     Box(
-        modifier
-            .fillMaxSize()
-            .blockPointerInputBelow()
-            .graphicsLayer { alpha = lyrics.temperaOpacity.toFloat().coerceIn(0f, 1f) },
+        modifier.fillMaxSize().blockPointerInputBelow(),
     ) {
         val shape = RoundedCornerShape(30.dp)
         Row(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = insets.right.dp + 18.dp, bottom = insets.bottom.dp + 26.dp)
+                .graphicsLayer { alpha = motion.temperaOpacity }
                 .height(60.dp)
                 .background(Ui.colors.surfaceRaised.copy(alpha = 0.72f), shape)
                 .border(1.dp, Ui.colors.hairline, shape)

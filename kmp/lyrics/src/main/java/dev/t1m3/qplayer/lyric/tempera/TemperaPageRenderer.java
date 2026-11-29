@@ -235,7 +235,7 @@ public final class TemperaPageRenderer {
                 && !"block-wipe".equals(outgoing.kind) && time >= outgoing.startTime;
         float motion = tuning.glyphMotion * animationScale();
 
-        for (Map.Entry<Integer, TemperaScene> entry : new ArrayList<>(sceneCache.entrySet())) {
+        for (Map.Entry<Integer, TemperaScene> entry : sceneCache.entrySet()) {
             int index = entry.getKey();
             TemperaScene scene = entry.getValue();
             boolean isActive = index == paragraphIndex;

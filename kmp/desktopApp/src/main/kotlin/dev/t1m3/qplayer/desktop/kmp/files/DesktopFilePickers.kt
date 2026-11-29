@@ -5,6 +5,7 @@ import dev.t1m3.qplayer.i18n.I18n
 import dev.t1m3.qplayer.lyric.skia.ImportedFonts
 import dev.t1m3.qplayer.store.StorageFiles
 import dev.t1m3.qplayer.util.Logger
+import kotlinx.coroutines.future.await
 import java.io.File
 import java.nio.file.Paths
 import java.util.Locale
@@ -16,7 +17,7 @@ import java.util.function.Consumer
 /**
  * Native system dialogs and the system-WebView login for the desktop host: AppKit panels
  * on macOS, COM common item dialogs on Windows and the xdg-desktop-portal FileChooser on
- * Linux. No AWT/Swing dialog or GTK is loaded into the app process (AWT stays headless).
+ * Linux. The WebView uses the platform browser engine. AWT stays headless.
  * Only one file dialog is open at a time; a request while one is showing is dropped.
  */
 object DesktopFilePickers {
@@ -24,7 +25,6 @@ object DesktopFilePickers {
     private val playlistExtensions = arrayOf("qpl", "json")
     private val audioExtensions = arrayOf("mp3", "flac", "m4a", "ogg")
     private val imageExtensions = arrayOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
-    private val webShutdownHook = AtomicBoolean(false)
 
     /** Settings path rows: answers the chosen folder, or null when cancelled or failed. */
     fun pickDirectory(initialPath: String, onPicked: (String?) -> Unit) {
@@ -112,7 +112,6 @@ object DesktopFilePickers {
         credentialCookieName: String?,
         providerName: String?,
     ) {
-        installWebShutdownHook()
         DesktopWebLogin.open(
             loginUrl, cookieUrl, credentialCookieName, providerName,
             { header -> controller.completeWebLogin(header) },
@@ -122,22 +121,22 @@ object DesktopFilePickers {
     }
 
     /** Bounded plugin JavaScript in a hidden system WebView at [originUrl]. */
-    fun runWebAuthScript(originUrl: String?, script: String?): CompletableFuture<String> {
-        installWebShutdownHook()
-        return DesktopWebAuthScript.run(originUrl, script)
-    }
+    fun runWebAuthScript(originUrl: String?, script: String?): CompletableFuture<String> =
+        DesktopWebAuthScript.run(originUrl, script)
 
-    /** Closes live WebView sessions at exit (engine teardown, Windows temp profile removal). */
-    private fun installWebShutdownHook() {
-        if (!webShutdownHook.compareAndSet(false, true)) return
-        Runtime.getRuntime().addShutdownHook(Thread({
-            try {
-                DesktopWebLogin.shutdown()
-                DesktopWebAuthScript.shutdown()
-            } catch (error: Throwable) {
-                Logger.warn("closing system WebView sessions failed: {}", error.toString())
-            }
-        }, "qplayer-webview-shutdown"))
+    /** Closes the sessions while the desktop event loop can still process native work. */
+    internal suspend fun closeWebViews() {
+        try {
+            CompletableFuture.runAsync({
+                try {
+                    DesktopWebLogin.shutdown()
+                } finally {
+                    DesktopWebAuthScript.shutdown()
+                }
+            }, DesktopNativeBrowser.EVENTS).await()
+        } catch (error: Exception) {
+            Logger.warn("closing system WebView sessions failed: {}", error.toString())
+        }
     }
 
     /**

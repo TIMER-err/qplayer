@@ -506,7 +506,6 @@ public final class PlayerController {
     public final Property<Boolean> rootInputBlocked = new Property<>(false);
     /** Independent, session-only visualizer page; never restored from settings. */
     public final Property<Boolean> temperaOpen = new Property<>(false);
-    public final Property<Double> temperaOpacity = new Property<>(0.0);
     /** Whether the lyric page's QML offset-adjust panel is open. The host-drawn lyric
      *  column has no QML underneath it, so its own tap = seek / drag = scroll gesture
      *  is normally recognized before any QML dispatch; while this is true the input

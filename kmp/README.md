@@ -7,7 +7,7 @@ modules of this one Gradle build.
 | Module | Content |
 | --- | --- |
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
-| `lyrics` | Lyric page renderers on Skiko's `org.jetbrains.skia`: row renderer, fluid backdrop, liquid glass, Tempera. Desktop JVM only, not yet wired into a screen. |
+| `lyrics` | Skiko renderers for the desktop lyric page: lyric rows, fluid backdrop, liquid glass, and Tempera. |
 | `shared` | `commonMain`: miuix UI (queue page, MiniPlayer) and the `PlayerBridge` contract. `jvmShared`: `ControllerBridge`, which exposes `PlayerController` as a `StateFlow`. Android and desktop depend on `jvmShared`; the iOS targets do not. |
 | `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler and cover colour extractor, local library scan and folder watch, OS media controls (MPRIS, SMTC, MediaPlayer), single-instance guard, rolling log file, in-app updates. Ships as a GraalVM native image. |
 | `desktopAudio` | Desktop playback: the Java MP3/AAC/FLAC/WAV decoders, Vorbis through stb_vorbis, and a miniaudio output (`src/main/native`, vendored miniaudio 0.11.26) behind a small JNI library. CMake builds it for the host OS during the Gradle build. |
@@ -18,7 +18,8 @@ Versions are pinned in `gradle/libs.versions.toml`.
 ## Prerequisites
 
 Use JDK 21 and set `ANDROID_HOME` for the Android build. The desktop build needs
-CMake and a C compiler for the native audio library.
+CMake and C/C++ compilers for the audio and WebView libraries. See the
+[WebView build requirements](desktopApp/native/webview/NOTICE).
 
 ## Build and run
 
@@ -37,11 +38,25 @@ Run from `kmp/`:
 ./gradlew :androidApp:assembleDebug
 ```
 
+Pushes to `kmp` that change the KMP build or the Windows workflow run
+[KMP Windows](../.github/workflows/kmp-windows.yml). Download the
+`QPlayer-windows-x64` artifact, extract `QPlayer-windows-x64.zip` and run
+`QPlayer/qplayer.exe`. The workflow does not publish a release.
+
 The desktop app runs AWT headless. Compose 1.12 still posts work to AWT's event
 queue even under Tao, but headless AWT needs no X server: the app runs on pure
 Wayland, and Linux native images ship only `libawt`, `libawt_headless`, `libjava`
 and `libjvm` from the AWT set. The tray icon is a prebuilt PNG/ICO under
 `desktopApp/src/main/resources/tray`.
+
+Desktop web sign-in uses a separate system WebView window. Plugin web scripts
+run in hidden sessions and do not share the sign-in window's cookies. On Linux,
+WebKitGTK uses Tao's GTK event loop on Wayland or X11. Wayland does not need
+XWayland. The desktop app can run without WebKitGTK, but web sign-in and plugin
+web scripts need the WebKitGTK runtime.
+
+On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
+out together, even when playback is paused.
 
 On NixOS, run the desktop app, JVM or native, inside `nix-shell shell.nix`. Tao
 loads `libEGL`, `libwayland-egl` and GTK with `dlopen`, and NixOS has no global

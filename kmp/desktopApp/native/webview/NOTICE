@@ -20,6 +20,8 @@ Build requirements:
 - Linux: pkg-config, GTK3, X11 and WebKitGTK 4.1 or 4.0 development headers.
   Runtime WebKitGTK/JavaScriptCore/libsoup are resolved by the upstream loader.
   Debian/Ubuntu: libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev.
+  The host uses Tao's GTK event loop and works without XWayland in a Wayland session.
+  X11 headers are still needed to compile the vendored engine.
 - macOS: Xcode command-line tools, Cocoa/WebKit/QuartzCore/Security frameworks;
   Objective-C++ and blocks. The window toolkit must keep pumping AppKit on the main thread.
 - Windows: VS C++ tools and unpacked Microsoft.Web.WebView2 1.0.2592.51 SDK:
@@ -28,18 +30,12 @@ Build requirements:
   its Microsoft license applies. Runtime requires the installed WebView2 Runtime.
   SDK binaries are downloaded at build time, not vendored here.
 
-Build from repository root (INSTALL_ROOT must be an absolute path):
-  cmake -S desktop-host/native/webview -B desktop-host/target/webview-native \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=<INSTALL_ROOT>
-  cmake --build desktop-host/target/webview-native --config Release
-  cmake --install desktop-host/target/webview-native --config Release
-Set INSTALL_ROOT to desktop-host/target/classes before Maven packages resources.
-The install writes native-webview/{libqplayerwebview.so,libqplayerwebview.dylib,
-qplayerwebview.dll} for the current platform and Native Image JNI/resource
-metadata under META-INF/native-image/dev.t1m3.qplayer/webview.
-Also copy this NOTICE and upstream/LICENSE to distribution notices.
+Build the bridge from kmp/ with ./gradlew :desktopApp:buildNativeWebview.
+The task stages native-webview/{libqplayerwebview.so,libqplayerwebview.dylib,
+qplayerwebview.dll} for the current platform, plus this notice and the license.
+desktopApp's NativeMetadata generator supplies Native Image JNI metadata.
 
-JNI API: dev.t1m3.qplayer.desktop.app.DesktopNativeBrowser native methods
+JNI API: dev.t1m3.qplayer.desktop.kmp.files.DesktopNativeBrowser native methods
 create/navigate/evaluate/cookies/isOpen/focus/destroy. Native callbacks are
 DesktopNativeBrowser$Bridge.invoke(String,long) and
 DesktopNativeBrowser$CookieReply.completed(String,String). No reflection-based
@@ -47,7 +43,7 @@ browser APIs, dynamic class generation, AWT event dispatch or JVM subprocess.
 DesktopNativeBrowser and its nested Library must initialize at runtime in
 Native Image; they create executors and extract/load the native resource.
 
-Smoke scenarios for the integrated host (not run by this change):
+Smoke scenarios for the integrated host:
 - Official HTTPS login, HttpOnly credential cookie scoped to the configured URL;
   close/cancel, repeated open/focus, reopen with no previous account cookie.
 - Native window resize, HiDPI and CJK input; login redirects and native dialogs.

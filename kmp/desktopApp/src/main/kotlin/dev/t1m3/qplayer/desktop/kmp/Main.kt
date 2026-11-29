@@ -54,6 +54,7 @@ import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.desktop.app.DesktopLogSink
 import dev.t1m3.qplayer.desktop.app.SingleInstance
 import dev.t1m3.qplayer.desktop.app.WinConsole
+import dev.t1m3.qplayer.desktop.kmp.files.DesktopFilePickers
 import dev.t1m3.qplayer.desktop.kmp.lyric.DesktopLyricHost
 import dev.t1m3.qplayer.desktop.kmp.lyric.DesktopLyricWindow
 import dev.t1m3.qplayer.desktop.library.DesktopMetadataReader
@@ -166,9 +167,13 @@ fun main(args: Array<String>) {
         armExitWatchdog()
         library.stop()
         systemMedia.shutdown()
-        bridge.close()
-        lyricScene.dispose()
-        exitApplication?.invoke()
+        uiScope.launch {
+            // WebKitGTK uses the Tao event loop; keep it running through teardown.
+            DesktopFilePickers.closeWebViews()
+            bridge.close()
+            lyricScene.dispose()
+            exitApplication?.invoke()
+        }
     }
     val requestQuit = { uiScope.launch { quit() }; Unit }
     val requestRestore = { uiScope.launch { restorePlayer() }; Unit }
@@ -203,7 +208,8 @@ fun main(args: Array<String>) {
         )
 
         val keyScope = rememberCoroutineScope()
-        val keys = remember { WindowKeys(bridge, hostWindow, keyScope) }
+        val lyricMotion = remember { LyricMotion() }
+        val keys = remember { WindowKeys(bridge, hostWindow, lyricMotion, keyScope) }
         DecoratedWindow(
             onCloseRequest = hideToTray,
             visible = windowVisible,
@@ -251,9 +257,8 @@ fun main(args: Array<String>) {
                 QPlayerTheme(bridge, fontFamily) {
                     val system by bridge.system.state.collectAsState()
                     val lyrics by bridge.lyrics.state.collectAsState()
-                    val lyricMotion = remember { LyricMotion() }
                     val showTitleBar by remember {
-                        derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion.slide) }
+                        derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion) }
                     }
                     if (showTitleBar) {
                         val colors = Ui.colors
@@ -309,6 +314,7 @@ fun main(args: Array<String>) {
 private class WindowKeys(
     private val bridge: PlayerBridge,
     private val hostWindow: DesktopHostWindow,
+    private val lyricMotion: LyricMotion,
     private val scope: CoroutineScope,
 ) {
     private var escapeHold: Job? = null
@@ -329,7 +335,13 @@ private class WindowKeys(
                 if (up && escapePressedInFullscreen) {
                     cancelEscapeHold()
                 } else if (down && escapeHold == null && !escapePressedInFullscreen) {
-                    if (hostWindow.state.value.fullscreen) startEscapeHold() else bridge.navigation.pressBack()
+                    if (hostWindow.state.value.fullscreen &&
+                        !bridge.lyrics.state.value.temperaOpen && !lyricMotion.temperaVisible
+                    ) {
+                        startEscapeHold()
+                    } else {
+                        bridge.navigation.pressBack()
+                    }
                 }
                 true
             }

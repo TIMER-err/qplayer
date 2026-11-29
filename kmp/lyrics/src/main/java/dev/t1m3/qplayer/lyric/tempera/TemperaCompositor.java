@@ -11,9 +11,8 @@ import org.jetbrains.skia.Rect;
  * <p>Entry point: {@link #composite}. {@code width}/{@code height} are device pixels
  * and {@code uiScale} maps the page's logical pixels onto them; {@code nowNanos} is
  * the frame time. While the page is not fully opaque, {@code drawUnderlay} first
- * paints what shows through it. The page's controls are the host's: it fades them
- * with {@code PlayerController.temperaOpacity}, which {@link TemperaHostPage#advanceFade}
- * publishes every frame.
+ * paints what shows through it. The host fades its controls with the same
+ * {@link TemperaHostPage#opacity()}.
  */
 public final class TemperaCompositor {
     private TemperaCompositor() { }

@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -474,17 +475,22 @@ public:
             f();
             return;
         }
+#ifndef QPLAYER_TAO_GTK
         ensure_started();
+#endif
         std::mutex m;
         std::condition_variable cv;
         bool done = false;
+        std::exception_ptr failure;
         auto holder = new std::function<void()>([&]() {
-            f();
-            {
-                std::lock_guard<std::mutex> lk(m);
-                done = true;
+            try {
+                f();
+            } catch (...) {
+                failure = std::current_exception();
             }
-            cv.notify_all();
+            std::lock_guard<std::mutex> lk(m);
+            done = true;
+            cv.notify_one();
         });
         g_idle_add_full(G_PRIORITY_HIGH_IDLE,
                         (GSourceFunc)+[](void *data) -> int {
@@ -498,11 +504,14 @@ public:
                         });
         std::unique_lock<std::mutex> lk(m);
         cv.wait(lk, [&] { return done; });
+        if (failure) std::rethrow_exception(failure);
     }
 
     // Run f asynchronously on the GTK thread.
     void run_async(DispatchFn f) {
+#ifndef QPLAYER_TAO_GTK
         ensure_started();
+#endif
         auto holder = new DispatchFn(std::move(f));
         g_idle_add_full(G_PRIORITY_HIGH_IDLE,
                         (GSourceFunc)+[](void *data) -> int {
@@ -518,6 +527,8 @@ public:
 
 private:
     GtkPump() = default;
+
+#ifndef QPLAYER_TAO_GTK
 
     std::mutex start_mutex;
     std::atomic<bool> started{false};
@@ -568,6 +579,7 @@ private:
         started.store(true);
         if (!initialized) throw std::runtime_error("GTK could not open the native display");
     }
+#endif
 };
 
 // ---------------------------------------------------------------------------
@@ -3678,11 +3690,15 @@ static void off_engine_on_message(OffEngine *e, const char *msg) {
 // gtk_create_engine's existing_web reuse.  The caller (gtk_off_adopt_popup)
 // has already disconnected the child's old PopupEngine-scoped signal handlers
 // so the fresh OffEngine-scoped handlers connected below are the only ones.
+enum class OffWindow { Embedded, Visible, Hidden };
+
 static OffEngine *gtk_off_create_engine(JNIEnv *env,
                                         int width, int height, jint debug,
                                         GtkWidget *existing_web = nullptr,
-                                        bool standalone = false) {
+                                        OffWindow mode = OffWindow::Embedded) {
     if (width < 1) width = 1;
+    const bool embedded = mode == OffWindow::Embedded;
+    const bool visible = mode == OffWindow::Visible;
     if (height < 1) height = 1;
     auto *e = new OffEngine();
     env->GetJavaVM(&e->jvm);
@@ -3698,8 +3714,8 @@ static OffEngine *gtk_off_create_engine(JNIEnv *env,
         // once its view is in an on-screen toplevel, and never counts an
         // offscreen window as one; this window is mapped but never visible,
         // undecorated, unfocusable and out of the taskbar.
-        e->window = gtk_window_new(standalone ? GTK_WINDOW_TOPLEVEL : GTK_WINDOW_POPUP);
-        if (!standalone) {
+        e->window = gtk_window_new(embedded ? GTK_WINDOW_POPUP : GTK_WINDOW_TOPLEVEL);
+        if (embedded) {
             gtk_window_move(GTK_WINDOW(e->window), -32000, -32000);
             gtk_window_set_accept_focus(GTK_WINDOW(e->window), FALSE);
             gtk_window_set_focus_on_map(GTK_WINDOW(e->window), FALSE);
@@ -3806,8 +3822,7 @@ static OffEngine *gtk_off_create_engine(JNIEnv *env,
         // DeleteBackward / DeleteForward editor commands.
         // Disabling IM forces every key event through WebKit's
         // editor-command lookup, which maps Backspace etc. correctly.
-        if (!standalone) webkit_web_view_set_input_method_context(
-            WEBKIT_WEB_VIEW(e->web), NULL);
+        if (embedded) webkit_web_view_set_input_method_context(WEBKIT_WEB_VIEW(e->web), NULL);
 
         // Install the window.external.invoke shim -- the bind shim's
         // envelope is identical to the heavyweight engine, so bindings
@@ -3826,11 +3841,11 @@ static OffEngine *gtk_off_create_engine(JNIEnv *env,
                 WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                 WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL));
 
-        gtk_widget_set_size_request(e->web, standalone ? 640 : e->width, standalone ? 560 : e->height);
+        gtk_widget_set_size_request(e->web, visible ? 640 : e->width, visible ? 560 : e->height);
         gtk_container_add(GTK_CONTAINER(e->window), e->web);
         gtk_window_set_default_size(GTK_WINDOW(e->window),
                                     e->width, e->height);
-        gtk_widget_show_all(e->window);
+        if (mode != OffWindow::Hidden) gtk_widget_show_all(e->window);
 
         // Tell WebKit it has focus so input fields can show carets
         // and the page is treated as "active" for compositing.  GTK
@@ -3839,15 +3854,17 @@ static OffEngine *gtk_off_create_engine(JNIEnv *env,
         // offscreen toplevel -- so without this synthetic event
         // WebKit thinks the page is permanently inactive and skips
         // caret painting.
-        gtk_widget_grab_focus(e->web);
-        GdkWindow *gw = gtk_widget_get_window(e->web);
-        if (gw) {
-            GdkEvent *fe = gdk_event_new(GDK_FOCUS_CHANGE);
-            fe->focus_change.window = (GdkWindow *)g_object_ref(gw);
-            fe->focus_change.send_event = TRUE;
-            fe->focus_change.in = TRUE;
-            gtk_main_do_event(fe);
-            gdk_event_free(fe);
+        if (mode != OffWindow::Hidden) gtk_widget_grab_focus(e->web);
+        if (embedded) {
+            GdkWindow *gw = gtk_widget_get_window(e->web);
+            if (gw) {
+                GdkEvent *fe = gdk_event_new(GDK_FOCUS_CHANGE);
+                fe->focus_change.window = (GdkWindow *)g_object_ref(gw);
+                fe->focus_change.send_event = TRUE;
+                fe->focus_change.in = TRUE;
+                gtk_main_do_event(fe);
+                gdk_event_free(fe);
+            }
         }
 
         ok = (e->web != nullptr && e->window != nullptr);

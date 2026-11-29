@@ -24,8 +24,6 @@ data class LyricRow(
  * @property lyricOffsetMs the current track's lyric offset (`lyricOffsetMs`).
  * @property lyricOffsetPanelOpen the offset panel is open (`lyricOffsetPanelOpen`).
  * @property temperaOpen the Tempera layer is open (`temperaOpen`).
- * @property temperaOpacity Tempera fade 0..1, sampled per pump from `temperaOpacity` (published by
- *   the desktop Tempera compositor).
  */
 data class LyricsState(
     val lyricsOpen: Boolean = false,
@@ -36,7 +34,6 @@ data class LyricsState(
     val lyricOffsetMs: Int = 0,
     val lyricOffsetPanelOpen: Boolean = false,
     val temperaOpen: Boolean = false,
-    val temperaOpacity: Double = 0.0,
 )
 
 interface LyricsBridge {

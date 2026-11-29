@@ -16,6 +16,7 @@ import dev.t1m3.qplayer.app.bridge.HostWindowState
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
+import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.resources.Res
 import dev.t1m3.qplayer.app.resources.app_icon
 import org.jetbrains.compose.resources.painterResource
@@ -27,12 +28,10 @@ val TitleBarHeight: Dp = 40.dp
  * `TitleBar.visible` in `Main.qml`: the custom bar shows unless the window is
  * fullscreen or the lyric page / Tempera is (even partly) on screen, so their own
  * controls sit flush at the top.
- *
- * @param lyricSlide the lyric page's open progress (`LyricMotion.slide`)
  */
-fun titleBarVisible(hostWindow: HostWindowState, lyrics: LyricsState, lyricSlide: Float): Boolean =
-    hostWindow.available && !hostWindow.fullscreen && lyricSlide <= 0.001f &&
-        !lyrics.temperaOpen && lyrics.temperaOpacity <= 0.001
+fun titleBarVisible(hostWindow: HostWindowState, lyrics: LyricsState, motion: LyricMotion): Boolean =
+    hostWindow.available && !hostWindow.fullscreen && motion.slide <= 0.001f &&
+        !lyrics.temperaOpen && !motion.temperaVisible
 
 /**
  * The content of the desktop caption (`TitleBar.qml`): the 18 dp app icon and

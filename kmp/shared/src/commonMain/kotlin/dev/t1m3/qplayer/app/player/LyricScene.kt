@@ -42,15 +42,16 @@ import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 
 /**
- * Per-frame lyric page values (the old controller's `lyricSlide`, `lyricProgress`,
- * `lyricFullWidth`): open progress 0..1, playback fraction 0..1 and the eased
- * full-width layout 0..1. The shell owns one; the scene or [LyricPage] writes it.
+ * Per-frame lyric slide, playback progress, full-width layout and Tempera fade.
+ * The shell owns one instance. The scene or [LyricPage] writes these values.
  */
 @Stable
 class LyricMotion {
     var slide by mutableFloatStateOf(0f)
     var progress by mutableFloatStateOf(0f)
     var fullWidth by mutableFloatStateOf(0f)
+    var temperaOpacity by mutableFloatStateOf(0f)
+    val temperaVisible: Boolean get() = temperaOpacity > 0.001f
 }
 
 /**
@@ -58,9 +59,8 @@ class LyricMotion {
  * shared [LyricOverlay] chrome.
  *
  * @param drivesMotion true when [content] animates the open/close slide itself and
- *   writes slide, progress and full-width to [LyricMotion] every frame (the desktop
- *   Skia compositor). Otherwise [LyricPage] eases the slide and derives the progress
- *   from the playback snapshot.
+ *   writes [LyricMotion] every frame (desktop). Otherwise [LyricPage] drives
+ *   the slide animation and derives progress from the playback snapshot.
  */
 class LyricScene(
     val drivesMotion: Boolean,

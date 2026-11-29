@@ -163,7 +163,7 @@ fun QPlayerApp(
         }
     }
     OnChange(lyrics.lyricsOpen) { nav.onLyricsOpenChanged(it) }
-    OnEvent(navigation.backTick) { nav.handleBack(registry) }
+    OnEvent(navigation.backTick) { nav.handleBack(registry, lyricMotion.temperaVisible) }
     OnEvent(navigation.toastRevision) {
         val toast = bridge.navigation.state.value.toast
         if (toast.isNotEmpty()) nav.showToast(toast)
@@ -349,7 +349,7 @@ fun QPlayerApp(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                TemperaLayer(host = nav, modifier = Modifier.fillMaxSize())
+                TemperaLayer(host = nav, motion = lyricMotion, modifier = Modifier.fillMaxSize())
 
                 QueueSheet(
                     host = nav,

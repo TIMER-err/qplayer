@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -198,7 +199,8 @@ fun PullToRefresh(
         val progress = (pull.value / thresholdPx).coerceIn(0f, 1f)
         val color = MiuixTheme.colorScheme.onSurfaceSecondary
         val stretch = with(density) { stretchPx.toDp() }
-        // The header above the content: indicator ring (or spinner) and the state text.
+        // Measure the children's top insets inside the alpha layer. Offsets do
+        // not contribute to its height, so the layer would cut the ring and text.
         Box(
             Modifier
                 .fillMaxWidth()
@@ -207,7 +209,7 @@ fun PullToRefresh(
         ) {
             if (refreshing) {
                 InfiniteProgressIndicator(
-                    modifier = Modifier.align(Alignment.TopCenter).offset(y = 4.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
                     color = color,
                     size = 20.dp,
                     strokeWidth = (20f / 11f).dp,
@@ -219,7 +221,7 @@ fun PullToRefresh(
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .offset(y = 4.dp)
+                        .padding(top = 4.dp)
                         .size(20.dp, 20.dp + stretch)
                         .graphicsLayer {
                             alpha = ringAlpha
@@ -239,7 +241,7 @@ fun PullToRefresh(
             ) { "" }
             BasicText(
                 text = text,
-                modifier = Modifier.fillMaxWidth().offset(y = 32.dp + stretch),
+                modifier = Modifier.fillMaxWidth().padding(top = 32.dp + stretch),
                 style = TextStyle(
                     fontFamily = LocalUiFontFamily.current,
                     fontSize = 14.sp,

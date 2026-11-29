@@ -43,19 +43,18 @@ class SkiaLyricScene(private val controller: PlayerController, private val setti
     private val compositor = LyricCompositor()
 
     val scene = LyricScene(drivesMotion = true) { _, lyrics, bridge, motion ->
-        Layer(lyrics.lyricsOpen, bridge, motion)
+        Layer(lyrics.lyricsOpen, lyrics.temperaOpen, bridge, motion)
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Composable
-    private fun Layer(open: Boolean, bridge: PlayerBridge, motion: LyricMotion) {
+    private fun Layer(open: Boolean, temperaOpen: Boolean, bridge: PlayerBridge, motion: LyricMotion) {
         var frameNanos by remember { mutableLongStateOf(0L) }
-        // Redraw every frame while the page is open or still sliding; a closed,
-        // settled page draws nothing and schedules no frames.
-        LaunchedEffect(open) {
+        // Keep ticking through either page's exit, even without playback or input.
+        LaunchedEffect(open, temperaOpen) {
             do {
                 withFrameNanos { frameNanos = it }
-            } while (open || compositor.lyricSlide() > 0f)
+            } while (open || temperaOpen || compositor.lyricSlide() > 0f || compositor.temperaOpacity() > 0f)
         }
         val input = if (!open) Modifier else Modifier
             .onPointerEvent(PointerEventType.Scroll) { event ->
@@ -126,6 +125,7 @@ class SkiaLyricScene(private val controller: PlayerController, private val setti
             motion.slide = compositor.lyricSlide()
             motion.progress = (controller.lyricProgress.peek() ?: 0.0).toFloat()
             motion.fullWidth = (controller.lyricFullWidth.peek() ?: 0.0).toFloat()
+            motion.temperaOpacity = compositor.temperaOpacity()
         }
     }
 

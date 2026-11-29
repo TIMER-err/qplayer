@@ -59,24 +59,16 @@ public final class TemperaHostPage {
         programDirty = true;
     }
 
-    /** Continue rendering through fade-out without changing the ordinary lyric page. */
-    public boolean wantsFrame(PlayerController controller) {
-        return controller != null && (Boolean.TRUE.equals(controller.temperaOpen.peek()) || fade > 0f);
-    }
-
     public float opacity() {
         return fade * fade * (3f - 2f * fade);
     }
 
     /** Fixed-duration fade, independent of refresh rate and reversible mid-transition. */
-    public void advanceFade(PlayerController controller, long nowNanos) {
+    public void advanceFade(boolean open, long nowNanos) {
         long elapsed = lastFadeNanos == Long.MIN_VALUE ? 0 : Math.max(0L, nowNanos - lastFadeNanos);
-        lastFadeNanos = nowNanos;
-        if (controller == null) return;
         float step = (float) (elapsed / FADE_NANOS);
-        fade = Boolean.TRUE.equals(controller.temperaOpen.peek())
-                ? Math.min(1f, fade + step) : Math.max(0f, fade - step);
-        controller.temperaOpacity.set((double) opacity());
+        fade = open ? Math.min(1f, fade + step) : Math.max(0f, fade - step);
+        lastFadeNanos = open || fade > 0f ? nowNanos : Long.MIN_VALUE;
     }
 
     /** 用当前设置刷新调参；只有真正影响「场景是什么」的项才触发重建。 */

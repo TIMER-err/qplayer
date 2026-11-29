@@ -39,10 +39,8 @@ kotlin {
             api(libs.kotlinx.coroutines.core)
             // ByteArray.decodeToImageBitmap for covers the core hands over as bytes.
             implementation(libs.compose.components.resources)
-            // CoverImage: Coil 3 loads local paths and URLs; the Ktor network fetcher
-            // registers itself, each platform below supplies its Ktor engine.
+            // CoverImage: Coil 3 loads local paths and URLs. Each platform adds a network fetcher.
             implementation(libs.coil.compose)
-            implementation(libs.coil.network.ktor3)
             // Today's local date for the home daily hero.
             implementation(libs.kotlinx.datetime)
         }
@@ -54,7 +52,9 @@ kotlin {
             dependencies {
                 api(project(":core"))
                 implementation(libs.gson)
-                implementation(libs.ktor.client.okhttp)
+                // Preserve provider CDN queries. Ktor rewrites the compound query
+                // used by NetEase scene covers, which the CDN rejects with HTTP 400.
+                implementation(libs.coil.network.okhttp)
             }
         }
         androidMain {
@@ -66,6 +66,7 @@ kotlin {
         val iosMain = create("iosMain") {
             dependsOn(commonMain.get())
             dependencies {
+                implementation(libs.coil.network.ktor3)
                 implementation(libs.ktor.client.darwin)
             }
         }

@@ -127,17 +127,13 @@ JNIEXPORT jlong JNICALL API(create)(JNIEnv *env, jclass, jboolean visible,
         qplayer::error(env, failure);
         return 0;
     }
-    XInitThreads();
-    Display *display = XOpenDisplay(nullptr);
-    if (!display) {
-        delete b;
-        qplayer::error(env, "no X11 display is available for WebKitGTK");
-        return 0;
-    }
-    XCloseDisplay(display);
     GtkWidget *web = nullptr;
     try {
         embed::GtkPump::instance().run_sync([&] {
+            // Tao owns GTK's default main context. Initialize WebKit on that thread.
+            if (!gdk_display_get_default()) throw std::runtime_error("GTK has no native display");
+            // Prevent libc's off-thread exit handlers from finalizing this context.
+            static const auto defaultContext = g_object_ref(webkit_web_context_get_default());
             WebKitWebContext *context = g_wk.fn_webkit_web_context_new_ephemeral();
             web = g_wk.fn_webkit_web_view_new_with_context(context);
             g_object_unref(context);
@@ -147,7 +143,8 @@ JNIEXPORT jlong JNICALL API(create)(JNIEnv *env, jclass, jboolean visible,
         qplayer::error(env, error.what());
         return 0;
     }
-    b->engine = embed::gtk_off_create_engine(env, 1100, 800, 0, web, visible);
+    b->engine = embed::gtk_off_create_engine(env, 1100, 800, 0, web,
+            visible ? embed::OffWindow::Visible : embed::OffWindow::Hidden);
     if (!b->engine) { delete b; qplayer::error(env, "WebKitGTK initialization failed"); return 0; }
     embed::GtkPump::instance().run_sync([&] {
         gtk_window_set_title(GTK_WINDOW(b->engine->window), caption.c_str());

@@ -436,7 +436,7 @@ class ShellNavigator(
 
     // ---- back ---------------------------------------------------------------------
     /** `handleBack()`: the first consumer in the QML order takes the press. */
-    fun handleBack(registry: ShellBackRegistry) {
+    fun handleBack(registry: ShellBackRegistry, temperaVisible: Boolean) {
         if (registry.dispatch(BackPriority.Dialog)) return
         if (registry.dispatch(BackPriority.Overlay)) return
         if (dialog != null) {
@@ -453,8 +453,7 @@ class ShellNavigator(
         }
         if (registry.dispatch(BackPriority.MiniPlayer)) return
         if (registry.dispatch(BackPriority.LyricOverlay)) return
-        val lyrics = bridge.lyrics.state.value
-        if (lyrics.temperaOpen || lyrics.temperaOpacity > 0.001) {
+        if (bridge.lyrics.state.value.temperaOpen || temperaVisible) {
             bridge.lyrics.setTemperaOpen(false)
             return
         }

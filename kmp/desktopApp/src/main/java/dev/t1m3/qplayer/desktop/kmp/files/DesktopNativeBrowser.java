@@ -26,11 +26,9 @@ import java.util.function.Consumer;
  * engines open their own top-level windows, so AWT stays headless.
  */
 final class DesktopNativeBrowser implements AutoCloseable {
-    private static volatile Thread eventThread;
     static final ScheduledExecutorService EVENTS = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "qplayer-native-browser");
         thread.setDaemon(true);
-        eventThread = thread;
         return thread;
     });
     private static final Gson GSON = new Gson();
@@ -52,18 +50,6 @@ final class DesktopNativeBrowser implements AutoCloseable {
             deleteProfile();
             throw failure;
         }
-    }
-
-    static void runAndWait(Runnable action) {
-        if (Thread.currentThread() == eventThread) action.run();
-        else CompletableFuture.runAsync(action, EVENTS).join();
-    }
-
-    /** No native window system for the engine. AWT's own headless mode is unrelated. */
-    static boolean headless() {
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        // This backend uses GTK/X11, including XWayland on Wayland desktops.
-        return os.contains("linux") && (System.getenv("DISPLAY") == null || System.getenv("DISPLAY").isBlank());
     }
 
     static boolean windows() {

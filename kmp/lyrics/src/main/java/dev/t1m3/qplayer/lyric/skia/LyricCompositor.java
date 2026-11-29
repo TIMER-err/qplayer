@@ -37,8 +37,8 @@ import java.util.Objects;
  *       maps logical px to device px, {@code nowNanos} is the frame time
  *       ({@link System#nanoTime()} clock) and {@code ctx} the GPU context behind the
  *       canvas, or null on a raster canvas. Each frame it publishes
- *       {@code lyricSlide}, {@code lyricProgress}, {@code lyricFullWidth} and
- *       {@code temperaOpacity} on the controller for the chrome.</li>
+ *       {@code lyricSlide}, {@code lyricProgress} and {@code lyricFullWidth} on the
+ *       controller. The host reads {@link #temperaOpacity()} from the same frame.</li>
  *   <li>{@link #lyricRenderer()} receives the host's scroll and seek gestures, gated by
  *       {@link #lyricsScrollable}.</li>
  *   <li>{@link #invalidateGpuContext()} before the GPU context goes away,
@@ -285,8 +285,9 @@ public final class LyricCompositor {
      */
     public void composite(Canvas canvas, PlayerController controller, LyricSettings settings,
                           DirectContext ctx, float uiScale, int fbW, int fbH, long nowNanos) {
-        temperaPage.advanceFade(controller, nowNanos);
-        if (temperaVisible(controller)) {
+        boolean temperaOpen = controller != null && Boolean.TRUE.equals(controller.temperaOpen.peek());
+        temperaPage.advanceFade(temperaOpen, nowNanos);
+        if (temperaOpen || temperaOpacity() > 0f) {
             configureTempera(settings);
             TemperaCompositor.composite(canvas, temperaPage, controller, uiScale, fbW, fbH,
                     settings == null || settings.resolvedDarkValue(), nowNanos,
@@ -297,8 +298,9 @@ public final class LyricCompositor {
         }
     }
 
-    public boolean temperaVisible(PlayerController controller) {
-        return temperaPage.wantsFrame(controller);
+    /** The current Tempera fade, in [0, 1], on the render thread. */
+    public float temperaOpacity() {
+        return temperaPage.opacity();
     }
 
     private void configureTempera(LyricSettings settings) {
