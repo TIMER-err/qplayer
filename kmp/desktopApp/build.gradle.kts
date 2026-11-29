@@ -46,7 +46,7 @@ val generateNativeMetadata by tasks.registering(JavaExec::class) {
     inputs.files(appClasses, appRuntime)
     outputs.dir(generatedNativeMetadata)
     classpath = nativeMetadata.runtimeClasspath + appClasses + appRuntime
-    mainClass = "dev.t1m3.qplayer.desktop.build.NativeMetadata"
+    mainClass = "dev.t1m3.qplayer.desktop.nativeimage.NativeMetadata"
     args("--output", generatedNativeMetadata.get().asFile.absolutePath)
 }
 sourceSets.main {
