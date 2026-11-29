@@ -8149,17 +8149,23 @@ public final class PlayerController {
                 return;
             }
             final ProviderHome home = cached.home;
+            List<HomeSection> sections = home.sections == null ? Collections.emptyList() : home.sections;
+            for (HomeSection section : sections) {
+                if (section == null || section.playlists == null) return;
+            }
+            List<Playlist> playlists = home.playlists == null ? Collections.emptyList()
+                    : Collections.unmodifiableList(home.playlists);
+            List<Song> songs = home.songs == null ? Collections.emptyList()
+                    : Collections.unmodifiableList(home.songs);
             post(() -> {
                 if (generation != homeGeneration.get() || homeNetworkGeneration == generation) return;
+                publishHomeSections(sections);
+                sourceRecommendPlaylists.set(playlists);
+                sourceRecommendations.set(songs);
                 homeCachedGeneration = generation;
-                publishHomeSections(home.sections);
-                sourceRecommendPlaylists.set(Collections.unmodifiableList(
-                        new ArrayList<>(home.playlists)));
-                sourceRecommendations.set(Collections.unmodifiableList(
-                        new ArrayList<>(home.songs)));
                 homeLoading.set(false);
                 Logger.info("home: cached published ({} playlists, {} songs) in {} ms",
-                        home.playlists.size(), home.songs.size(),
+                        playlists.size(), songs.size(),
                         (System.nanoTime() - startNs) / 1_000_000L);
             });
         } catch (Throwable ignored) {

@@ -14,6 +14,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -68,6 +70,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var debugReceiver: BroadcastReceiver? = null
+    private var startupFrame: StartupFrame? = null
+    private var startupResumed = false
 
     /** Whether the status bar is hidden (landscape, or the lyric page); re-applied on resume. */
     private var immersive = false
@@ -82,13 +86,6 @@ class MainActivity : ComponentActivity() {
         // Removing the task clears the playback listener; a new activity reinstalls it.
         app.attachPlaybackService(bridge.controller)
         registerDebugReceiver()
-        if (!startupDone) {
-            startupDone = true
-            requestStartupPermissions()
-            // Only release builds check for app updates on their own.
-            if (!isDebuggable()) app.ownerTasks.execute { bridge.controller.checkForUpdate() }
-            app.ownerTasks.execute { bridge.controller.refreshPluginCatalog() }
-        }
         setContent {
             val bundledFont = rememberUiFontFamily { file, weight -> Font(file, weight) }
             // The font setting drives the UI face, as it drove the QML text.
@@ -149,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (!startupDone) startupFrame = StartupFrame(window.decorView)
     }
 
     override fun onResume() {
@@ -172,12 +170,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        startupResumed = true
+        maybeRunStartup()
+    }
+
+    override fun onPause() {
+        startupResumed = false
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) maybeRunStartup()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         OverlayLyricWindow.onConfigurationChanged()
     }
 
     override fun onDestroy() {
+        startupFrame?.dispose()
+        startupFrame = null
         debugReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -187,6 +203,61 @@ class MainActivity : ComponentActivity() {
         debugReceiver = null
         app.hostServices.detach(this)
         super.onDestroy()
+    }
+
+    private fun maybeRunStartup() {
+        if (startupFrame?.drawn != true || !startupResumed || !hasWindowFocus() || isFinishing) return
+        startupFrame = null
+        if (startupDone) return
+        startupDone = true
+        requestStartupPermissions()
+        val app = app
+        val controller = app.bridge.controller
+        // Only release builds check for app updates on their own.
+        if (!isDebuggable()) app.ownerTasks.execute { controller.checkForUpdate() }
+        app.ownerTasks.execute { controller.refreshPluginCatalog() }
+    }
+
+    private inner class StartupFrame(private val view: View) :
+        ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener, Runnable {
+        var drawn = false
+            private set
+        private var drawPosted = false
+
+        init {
+            view.addOnAttachStateChangeListener(this)
+            if (view.isAttachedToWindow) onViewAttachedToWindow(view)
+        }
+
+        override fun onViewAttachedToWindow(v: View) {
+            v.viewTreeObserver.addOnDrawListener(this)
+        }
+
+        override fun onViewDetachedFromWindow(v: View) {
+            v.removeCallbacks(this)
+            val observer = v.viewTreeObserver
+            if (observer.isAlive) observer.removeOnDrawListener(this)
+            drawPosted = false
+        }
+
+        override fun onDraw() {
+            if (drawPosted) return
+            drawPosted = true
+            // Leave the draw traversal before removing the listener or launching a dialog.
+            view.post(this)
+        }
+
+        override fun run() {
+            dispose()
+            drawn = true
+            maybeRunStartup()
+        }
+
+        fun dispose() {
+            if (drawn) return
+            view.removeOnAttachStateChangeListener(this)
+            if (view.isAttachedToWindow) onViewDetachedFromWindow(view)
+        }
     }
 
     /**
