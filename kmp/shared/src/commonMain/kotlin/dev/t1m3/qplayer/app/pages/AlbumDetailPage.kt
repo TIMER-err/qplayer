@@ -11,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.HeroHeader
@@ -96,13 +99,16 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                 cornerRadius = Ui.radiusFull,
                             )
                         }
-                        if (album.subscribed) {
+                        if (album.subscriptionAvailable) {
                             MiuixButton(
-                                text = bridge.text("album.unsubscribe"),
-                                onClick = bridge.artistAlbum::unsubscribeAlbum,
-                                icon = if (showActionIcons) "bookmark_remove" else "",
-                                type = ButtonType.FilledTonal,
-                                enabled = !album.unsubscribing,
+                                text = bridge.text("album.subscribe"),
+                                onClick = bridge.artistAlbum::toggleAlbumSubscription,
+                                modifier = Modifier.semantics { toggleableState = ToggleableState(album.subscribed) },
+                                icon = if (showActionIcons) {
+                                    if (album.subscribed) "bookmark" else "bookmark_border"
+                                } else "",
+                                type = if (album.subscribed) ButtonType.Filled else ButtonType.FilledTonal,
+                                enabled = album.subscriptionEnabled,
                                 cornerRadius = Ui.radiusFull,
                             )
                         }

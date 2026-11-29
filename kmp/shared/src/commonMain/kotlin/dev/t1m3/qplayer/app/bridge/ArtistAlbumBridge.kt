@@ -46,7 +46,8 @@ data class AlbumDetailState(
     val canDownload: Boolean = false,
     val downloading: Boolean = false,
     val subscribed: Boolean = false,
-    val unsubscribing: Boolean = false,
+    val subscriptionAvailable: Boolean = false,
+    val subscriptionEnabled: Boolean = false,
 )
 
 data class ArtistAlbumState(
@@ -63,5 +64,5 @@ interface ArtistAlbumBridge {
     /** Plays [AlbumDetailState.tracks] from [index]. */
     fun playAlbumTrack(index: Int)
     fun downloadAlbum()
-    fun unsubscribeAlbum()
+    fun toggleAlbumSubscription()
 }

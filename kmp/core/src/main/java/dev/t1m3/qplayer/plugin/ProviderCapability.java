@@ -8,7 +8,8 @@ public enum ProviderCapability {
     SONG_DETAILS("songDetails"), PLAYLIST_DETAILS("playlistDetails"),
     ARTIST_DETAILS("artistDetails"), ALBUM_DETAILS("albumDetails"),
     HOME("home"), ACCOUNT("account"), USER_PLAYLISTS("userPlaylists"),
-    SAVED_ALBUMS("savedAlbums"), ALBUM_SUBSCRIPTION("albumSubscription"), RECENT("recent"),
+    SAVED_ALBUMS("savedAlbums"), ALBUM_SUBSCRIPTION("albumSubscription"),
+    ALBUM_SUBSCRIBE("albumSubscribe"), RECENT("recent"),
     RESOLVE_STREAM("resolveStream"), LYRICS("lyrics"), SCROBBLE("scrobble"),
     LIKE("like"), PLAYLIST_MUTATION("playlistMutation"),
     /** Replace a playlist's artwork. Separate from {@link #PLAYLIST_MUTATION}

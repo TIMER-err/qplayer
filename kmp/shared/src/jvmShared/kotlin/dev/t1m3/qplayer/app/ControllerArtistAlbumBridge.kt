@@ -55,7 +55,8 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
                 canDownload = c.canDownloadOpenAlbum(),
                 downloading = c.albumDownloadBusy.peek() == true,
                 subscribed = c.albumSubscribed.peek() == true,
-                unsubscribing = c.albumUnsubscribeBusy.peek() == true,
+                subscriptionAvailable = c.supportsOpenAlbumSubscription(),
+                subscriptionEnabled = c.canToggleOpenAlbumSubscription(),
             ),
         )
     }
@@ -63,7 +64,7 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
     override fun playArtistSong(index: Int) = core.act { c.playArtistSong(index) }
     override fun playAlbumTrack(index: Int) = core.act { c.playAlbumTrack(index) }
     override fun downloadAlbum() = core.act { c.downloadOpenAlbum() }
-    override fun unsubscribeAlbum() = core.act { c.unsubscribeOpenAlbum() }
+    override fun toggleAlbumSubscription() = core.act { c.toggleOpenAlbumSubscription() }
 }
 
 /** [LocalLibraryBridge] over the scanned library, downloaded songs and playback history. */

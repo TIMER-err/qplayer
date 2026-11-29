@@ -84,7 +84,7 @@ public final class LyricParser {
         return lines;
     }
 
-    private static List<LyricLine> parseContent(String format, String content) {
+    static List<LyricLine> parseContent(String format, String content) {
         String lower = format != null ? format.toLowerCase(Locale.ROOT) : "lrc";
         if ("ttml".equals(lower)) return TtmlParser.parse(content);
         if ("qrc".equals(lower)) return QrcParser.parse(content);
@@ -131,7 +131,7 @@ public final class LyricParser {
         if (lower.endsWith(".qrc")) return QrcParser.parse(content);
         if (lower.endsWith(".yrc")) return YrcParser.parse(content);
         if (lower.endsWith(".eslrc")) return EsLrcParser.parse(content);
-        // Default: standard LRC (with optional A2 inline <...> extension).
+        if (lower.endsWith(".wordtime.lrc")) return WordTimeLrcParser.parse(content);
         return LrcParser.parse(content);
     }
 

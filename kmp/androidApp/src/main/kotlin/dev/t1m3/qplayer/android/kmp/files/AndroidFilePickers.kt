@@ -6,9 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -26,7 +24,6 @@ import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicReference
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 
@@ -45,13 +42,13 @@ object AndroidFilePickers {
     private var fontLauncher: ActivityResultLauncher<Intent>? = null
     private var pluginLauncher: ActivityResultLauncher<Intent>? = null
     private var audioSaveLauncher: ActivityResultLauncher<Intent>? = null
-    private var albumFolderLauncher: ActivityResultLauncher<Intent>? = null
+    private var downloadFolderLauncher: ActivityResultLauncher<Intent>? = null
     private var webLoginLauncher: ActivityResultLauncher<Intent>? = null
     private var onCoverPicked: ((ByteArray, String) -> Unit)? = null
     private var onFontPicked: ((ByteArray, String) -> Unit)? = null
     private var onPluginPicked: ((String) -> Unit)? = null
     private var pendingAudioSave: AudioSaveRequest? = null
-    private var pendingAlbumFolder: CompletableFuture<PlayerController.FileSavePicker?>? = null
+    private var onDownloadFolderPicked: ((Uri) -> Unit)? = null
     private var webLoginController: PlayerController? = null
 
     @Volatile
@@ -70,8 +67,12 @@ object AndroidFilePickers {
         fontLauncher = activity.registerForActivityResult(contract, ::onFontResult)
         pluginLauncher = activity.registerForActivityResult(contract, ::onPluginResult)
         audioSaveLauncher = activity.registerForActivityResult(contract, ::onAudioSaveResult)
-        albumFolderLauncher = activity.registerForActivityResult(contract, ::onAlbumFolderResult)
         webLoginLauncher = activity.registerForActivityResult(contract, ::onWebLoginResult)
+        downloadFolderLauncher = activity.registerForActivityResult(contract) { result ->
+            val callback = onDownloadFolderPicked
+            onDownloadFolderPicked = null
+            pickedUri(result)?.let { callback?.invoke(it) }
+        }
         resolver = activity.applicationContext.contentResolver
         webAuthScript?.shutdown()
         webAuthScript = AndroidWebAuthScript(activity)
@@ -88,8 +89,7 @@ object AndroidFilePickers {
         if (!destroyed.isChangingConfigurations) {
             for (request in audioSaves) request.cancel()
             pendingAudioSave = null
-            pendingAlbumFolder?.complete(null)
-            pendingAlbumFolder = null
+            onDownloadFolderPicked = null
         }
         webAuthScript?.shutdown()
         webAuthScript = null
@@ -97,7 +97,7 @@ object AndroidFilePickers {
         fontLauncher = null
         pluginLauncher = null
         audioSaveLauncher = null
-        albumFolderLauncher = null
+        downloadFolderLauncher = null
         webLoginLauncher = null
         activity = null
     }
@@ -144,6 +144,17 @@ object AndroidFilePickers {
         }
     }
 
+    fun pickDownloadFolder(onPicked: (Uri) -> Unit) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        main.post {
+            onDownloadFolderPicked = onPicked
+            launch(downloadFolderLauncher, intent, "no document provider to pick a download folder")
+        }
+    }
+
     /**
      * The plugin audio save ([PlayerController.FileSavePicker]): `ACTION_CREATE_DOCUMENT`,
      * then [writer] fills a private stage file that is copied into the chosen document.
@@ -153,7 +164,9 @@ object AndroidFilePickers {
         mimeType: String?,
         writer: BiConsumer<String, Consumer<Boolean>>,
     ): CompletableFuture<Boolean> {
-        val request = createAudioSave(writer)
+        val request = AudioSaveRequest(AppDirs.cacheDir().resolve("plugin-exports"), writer)
+        audioSaves.add(request)
+        request.result.whenComplete { _, _ -> audioSaves.remove(request) }
         val mime = if (mimeType.isNullOrEmpty() || mimeType == "audio/*") "audio/mpeg" else mimeType
         val name = if (suggestedFileName.isNullOrEmpty()) "audio.mp3" else suggestedFileName
         main.post {
@@ -176,32 +189,6 @@ object AndroidFilePickers {
             }
         }
         return request.result
-    }
-
-    fun pickAlbumDownloadFolder(): CompletableFuture<PlayerController.FileSavePicker?> {
-        val result = CompletableFuture<PlayerController.FileSavePicker?>()
-        main.post {
-            val launcher = albumFolderLauncher
-            if (launcher == null || pendingAlbumFolder != null) {
-                result.complete(null)
-                return@post
-            }
-            pendingAlbumFolder = result
-            try {
-                launcher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
-            } catch (error: RuntimeException) {
-                pendingAlbumFolder = null
-                result.completeExceptionally(error)
-            }
-        }
-        return result
-    }
-
-    private fun createAudioSave(writer: BiConsumer<String, Consumer<Boolean>>): AudioSaveRequest {
-        val request = AudioSaveRequest(AppDirs.cacheDir().resolve("plugin-exports"), writer)
-        audioSaves.add(request)
-        request.result.whenComplete { _, _ -> audioSaves.remove(request) }
-        return request
     }
 
     /** The provider's website login in [SourceWebLoginActivity]; reports back to [controller]. */
@@ -300,40 +287,6 @@ object AndroidFilePickers {
             request.cancel()
         } else {
             request.write { resolver.openOutputStream(uri, "wt") }
-        }
-    }
-
-    private fun onAlbumFolderResult(result: ActivityResult) {
-        val pending = pendingAlbumFolder ?: return
-        pendingAlbumFolder = null
-        val tree = pickedUri(result)
-        val resolver = resolver
-        if (tree == null || resolver == null) {
-            pending.complete(null)
-            return
-        }
-        try {
-            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            pending.complete(PlayerController.FileSavePicker { name, mime, writer ->
-                val request = createAudioSave(writer)
-                val document = AtomicReference<Uri>()
-                request.result.whenComplete { success, _ ->
-                    if (success != true) document.get()?.let { uri ->
-                        runCatching { DocumentsContract.deleteDocument(resolver, uri) }
-                    }
-                }
-                request.write {
-                    val contentType = mime.takeUnless { it.isNullOrEmpty() || it == "audio/*" }
-                        ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.'))
-                        ?: "application/octet-stream"
-                    val uri = checkNotNull(DocumentsContract.createDocument(resolver, folder, contentType, name))
-                    document.set(uri)
-                    resolver.openOutputStream(uri, "wt")
-                }
-                request.result
-            })
-        } catch (error: RuntimeException) {
-            pending.completeExceptionally(error)
         }
     }
 

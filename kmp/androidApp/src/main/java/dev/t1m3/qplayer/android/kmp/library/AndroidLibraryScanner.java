@@ -145,7 +145,7 @@ public final class AndroidLibraryScanner {
                 if (sidecar != null) cache.writeCovers(t, filePath, sidecar);
             }
             t.lyricFilePath = pickSidecar(parent, baseName,
-                    ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".lrc");
+                    ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".wordtime.lrc", ".lrc");
             t.translationFilePath = pickSidecar(parent, baseName, ".tlrc", ".translation.lrc");
             t.romajiFilePath = pickSidecar(parent, baseName, ".romaji.lrc", ".romaji.lys");
         }

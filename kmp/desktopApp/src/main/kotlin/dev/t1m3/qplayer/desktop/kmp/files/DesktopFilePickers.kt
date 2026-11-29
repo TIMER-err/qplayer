@@ -7,9 +7,6 @@ import dev.t1m3.qplayer.store.StorageFiles
 import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.future.await
 import java.io.File
-import java.nio.file.FileAlreadyExistsException
-import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
@@ -104,41 +101,6 @@ object DesktopFilePickers {
                 saved.completeExceptionally(error)
             }
             saved
-        }
-    }
-
-    fun pickAlbumDownloadFolder(): CompletableFuture<PlayerController.FileSavePicker?> =
-        show(
-            I18n.tr("settings.folder.choose"), initialDirectory(homeSubdirectory("Downloads")),
-            directoryOnly = true,
-        ).thenApply { path ->
-            path?.let { directory ->
-                PlayerController.FileSavePicker { name, _, writer ->
-                    CompletableFuture.supplyAsync { reserveAlbumFile(Paths.get(directory), name) }
-                        .thenCompose { target ->
-                            val saved = CompletableFuture<Boolean>()
-                            try {
-                                writer.accept(target.toString()) { ok -> saved.complete(ok == true) }
-                            } catch (error: Throwable) {
-                                saved.completeExceptionally(error)
-                            }
-                            saved.whenComplete { ok, _ -> if (ok != true) Files.deleteIfExists(target) }
-                        }
-                }
-            }
-        }
-
-    private fun reserveAlbumFile(directory: Path, fileName: String): Path {
-        val base = fileName.substringBeforeLast('.')
-        val extension = fileName.substringAfterLast('.')
-        var name = fileName
-        var suffix = 2
-        while (true) {
-            try {
-                return Files.createFile(directory.resolve(name))
-            } catch (_: FileAlreadyExistsException) {
-                name = "$base (${suffix++}).$extension"
-            }
         }
     }
 

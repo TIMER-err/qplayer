@@ -177,8 +177,11 @@ public final class PluginProviderService {
         return albumSubscription(id, "status");
     }
 
-    public CompletableFuture<Boolean> unsubscribeAlbum(MediaId id) {
-        return albumSubscription(id, "unsubscribe");
+    public CompletableFuture<Boolean> setAlbumSubscribed(MediaId id, boolean subscribed) {
+        if (!subscribed) return albumSubscription(id, "unsubscribe");
+        id.requireKind(MediaKind.ALBUM);
+        return manager.invoke(id.provider(), ProviderCapability.ALBUM_SUBSCRIBE.wireName(),
+                Map.of("id", id.nativeId())).thenApply(Boolean.TRUE::equals);
     }
 
     private CompletableFuture<Boolean> albumSubscription(MediaId id, String operation) {
