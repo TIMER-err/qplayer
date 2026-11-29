@@ -95,6 +95,12 @@ release to select the nearest tab. The capsule settles before shrinking.
 Compact glass mode shows a thin progress ring. When loading ends, the rotating
 arc settles into the current playback position instead of jumping.
 
+On Android, **Appearance → Interface scale** changes the in-app density and
+cover resolution on slider release. System font scaling and physical safe-area
+insets remain in effect.
+The Android release workflow also checks that the APK contains the shared
+Material Symbols font. Without it, icon ligatures appear as text.
+
 On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
 out together, even when playback is paused.
 

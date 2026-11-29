@@ -19,6 +19,8 @@ kotlin {
             version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 26
+        // Compose resources in this KMP library must be merged into the Android app's assets.
+        androidResources.enable = true
     }
 
     jvm("desktop")

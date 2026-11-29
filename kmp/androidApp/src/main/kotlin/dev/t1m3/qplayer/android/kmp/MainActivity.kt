@@ -25,14 +25,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -75,7 +78,6 @@ class MainActivity : ComponentActivity() {
         AndroidFilePickers.register(this)
         // Removing the task clears the playback listener; a new activity reinstalls it.
         app.attachPlaybackService(bridge.controller)
-        pushPixelRatio()
         registerDebugReceiver()
         if (!startupDone) {
             startupDone = true
@@ -110,7 +112,17 @@ class MainActivity : ComponentActivity() {
                 // nothing left to close it asks the host to move the task back.
                 BackHandler { bridge.navigation.pressBack() }
 
-                val density = LocalDensity.current
+                val baseDensity = LocalDensity.current
+                val scale = settings.int(SettingsCatalog.UI_SCALE_KEY, SettingsCatalog.UI_SCALE_DEFAULT)
+                    .coerceIn(SettingsCatalog.UI_SCALE_MIN, SettingsCatalog.UI_SCALE_MAX) / 100f
+                val density = remember(baseDensity, scale) {
+                    if (scale == 1f) baseDensity else Density(baseDensity.density * scale, baseDensity.fontScale)
+                }
+                LaunchedEffect(density.density) {
+                    val pixelRatio = density.density.toDouble()
+                    app.ownerTasks.execute { bridge.controller.setPixelRatio(pixelRatio) }
+                }
+                // Convert physical safe-area pixels at the same density used to lay out the app.
                 val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
                 val insets = with(density) {
                     ShellInsets(
@@ -125,7 +137,9 @@ class MainActivity : ComponentActivity() {
                         Insets(insets.left.value, insets.top.value, insets.right.value, insets.bottom.value),
                     )
                 }
-                QPlayerApp(bridge = bridge, insets = insets)
+                CompositionLocalProvider(LocalDensity provides density) {
+                    QPlayerApp(bridge = bridge, insets = insets)
+                }
             }
         }
     }
@@ -153,7 +167,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        pushPixelRatio()
         OverlayLyricWindow.onConfigurationChanged()
     }
 
@@ -183,13 +196,6 @@ class MainActivity : ComponentActivity() {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (on) bars.hide(WindowInsetsCompat.Type.statusBars()) else bars.show(WindowInsetsCompat.Type.statusBars())
-    }
-
-    /** Covers decode at display resolution: the controller sizes them by the density. */
-    private fun pushPixelRatio() {
-        val density = resources.displayMetrics.density.toDouble()
-        val controller = app.bridge.controller
-        app.ownerTasks.execute { controller.setPixelRatio(density) }
     }
 
     private val audioPermission: String

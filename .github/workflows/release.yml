@@ -129,6 +129,12 @@ jobs:
             echo "::error::Expected Android ABIs: $ANDROID_ABIS. Found: ${actual_abis//$'\n'/ }"
             exit 1
           fi
+          glyph=font/material_symbols_rounded.ttf
+          if ! unzip -p "$tmp/aligned.apk" "assets/composeResources/dev.t1m3.qplayer.app.resources/$glyph" |
+            cmp -s - "shared/src/commonMain/composeResources/$glyph"; then
+            echo '::error::The Android APK is missing the shared Material Symbols font or contains a different copy'
+            exit 1
+          fi
           apk="dist/$ASSET_PREFIX-android-universal.apk"
           "$tools/apksigner" sign --ks "$tmp/release.jks" --ks-key-alias "$QPLAYER_KEY_ALIAS" \
             --ks-pass env:QPLAYER_STORE_PASSWORD --key-pass env:QPLAYER_KEY_PASSWORD \
