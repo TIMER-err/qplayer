@@ -212,10 +212,10 @@ public final class TemperaLayout {
      * 词切分是为了选字号，不是为了把字拆开排。一个词之前的空隙，只有在源里真的有空白
      * 时才是真正的空格；一个单纯的分词边界（每个 CJK 词界）只给一根视觉上的发丝。
      */
-    private static List<TemperaMeasure.WordUnit> buildWordUnits(int fontWeight,
-                                                                List<List<TemperaTypes.Segment>> lines,
-                                                                List<UnicodeBreaks.Analysis> breaks,
-                                                                float fontSize, int seed) {
+    static List<TemperaMeasure.WordUnit> buildWordUnits(int fontWeight,
+                                                        List<List<TemperaTypes.Segment>> lines,
+                                                        List<UnicodeBreaks.Analysis> breaks,
+                                                        float fontSize, int seed) {
         List<TemperaMeasure.WordUnit> out = new ArrayList<>();
         for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
             List<TemperaTypes.Segment> segments = lines.get(lineIndex);
@@ -250,14 +250,21 @@ public final class TemperaLayout {
                     unit.leadingGap = glyphIndex == 0 && previousEnd != null
                             ? fontSize * (spaced ? 0.26f : 0.035f) : 0f;
                     int boundary = offset - baseOffset;
-                    if (glyphIndex + 1 == measured.glyphs.size() && segmentIndex + 1 < segments.size()) {
-                        boundary = segments.get(segmentIndex + 1).startOffset - baseOffset;
+                    boolean wordEnd = glyphIndex + 1 == measured.glyphs.size();
+                    boolean preferred = wordEnd;
+                    if (wordEnd && segmentIndex + 1 < segments.size()) {
+                        TemperaTypes.Segment next = segments.get(segmentIndex + 1);
+                        boundary = next.startOffset - baseOffset;
+                        // 助词和相邻词优先同排。放不下时仍可走 Unicode 应急断行。
+                        preferred = offset != next.startOffset
+                                || (!isLinkingParticle(segment.text) && !isLinkingParticle(next.text));
                     }
-                    unit.lineBreakAfter = analysis.line[boundary];
+                    unit.lineBreakAfter = preferred && analysis.line[boundary];
                     unit.emergencyBreakAfter = analysis.emergency[boundary];
                     for (int i = offset - baseOffset; i <= boundary; i++) {
                         unit.mandatoryBreakAfter |= analysis.mandatory[i];
                     }
+                    unit.lineBreakAfter |= unit.mandatoryBreakAfter;
                     if (analysis.mandatory[offset - baseOffset] && glyph.charText.trim().isEmpty()) {
                         glyph.width = 0f;
                         unit.width = 0f;
@@ -268,6 +275,10 @@ public final class TemperaLayout {
             }
         }
         return out;
+    }
+
+    private static boolean isLinkingParticle(String text) {
+        return text.length() == 1 && "的地得".indexOf(text.charAt(0)) >= 0;
     }
 
     private static List<UnicodeBreaks.Analysis> analyzeLines(List<List<TemperaTypes.Segment>> lines) {

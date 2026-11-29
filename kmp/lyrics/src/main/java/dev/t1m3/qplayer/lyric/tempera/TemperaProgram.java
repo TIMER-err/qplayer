@@ -1,5 +1,8 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
+import com.ibm.icu.text.BreakIterator;
+import com.ibm.icu.util.ULocale;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -22,7 +25,7 @@ import java.util.stream.Stream;
  * {@code wordSegments} 等元数据；本移植的输入是 {@link TemperaTypes.SourceLine}，它只暴露
  * {@code fullText/startTime/endTime/words}。因此「按元数据切段落」({@link #metadataChanged}) 恒假、
  * 「chorus/break」靠 songPart 判定的分支被省略、用户自定义 {@code wordSegments} 覆盖走默认切分——这些
- * 是数据模型层面的等价降级，其余算法与全部常量逐字保留。
+ * 是数据模型层面的等价降级。词边界由 ICU 识别，镜头切点另有短语保护。
  */
 public final class TemperaProgram {
     private TemperaProgram() {
@@ -72,30 +75,6 @@ public final class TemperaProgram {
         ParagraphDraft(List<TemperaTypes.CompiledLine> lines, String boundary) {
             this.lines = lines;
             this.boundary = boundary;
-        }
-    }
-
-    /** 一个词/标点切片的边界，等价 folia 的 {@code LyricWordSegment}（offset 为 UTF-16 码元）。 */
-    private static final class LyricWordSegment {
-        final String segment;
-        final int index;
-        final boolean isWordLike;
-
-        LyricWordSegment(String segment, int index, boolean isWordLike) {
-            this.segment = segment;
-            this.index = index;
-            this.isWordLike = isWordLike;
-        }
-    }
-
-    /** 字素区间（UTF-16 码元）。 */
-    private static final class Range {
-        final int start;
-        final int end;
-
-        Range(int start, int end) {
-            this.start = start;
-            this.end = end;
         }
     }
 
@@ -162,25 +141,8 @@ public final class TemperaProgram {
     }
 
     // ==================================================================
-    // 词切分（等价于 Intl.Segmenter 的 word 粒度；Intl 不可用时的替换）
+    // 片段构建（buildTemperaSegments）
     // ==================================================================
-
-    /**
-     * 等价实现规则（对应 folia {@code segmentTextWords} 的默认路径）：
-     * <ol>
-     *   <li>遇<b>空白</b>：连续空白合并成一段（isWordLike=false），与 Intl 把空白单独成段一致。</li>
-     *   <li>遇<b>CJK</b>（汉字/假名/谚文/注音等）：每个字各自成一段（isWordLike=true）——Intl word 粒度下
-     *       CJK 逐字切，这样半句切点能落在每个字之间。</li>
-     *   <li>遇<b>拉丁/数字</b>（字母或数字）：连续同类合并成一个词段（isWordLike=true）。</li>
-     *   <li>其余<b>标点/符号</b>：每个自成一段（isWordLike=false）。</li>
-     * </ol>
-     * 偏移用 UTF-16 码元，与字素区间的码元偏移对齐。词切分只决定「半句切点」位置，不影响逐字时间——
-     * 逐字时间永远来自 {@link TemperaText#buildLineGraphemeTimeline}。
-     */
-    private static final int CAT_WS = 0;
-    private static final int CAT_CJK = 1;
-    private static final int CAT_WORD = 2;
-    private static final int CAT_OTHER = 3;
 
     private static boolean isWhitespaceCp(int cp) {
         if (Character.isWhitespace(cp)) {
@@ -197,91 +159,6 @@ public final class TemperaProgram {
         }
     }
 
-    private static boolean isCjkCp(int cp) {
-        Character.UnicodeBlock block = Character.UnicodeBlock.of(cp);
-        if (block == null) {
-            return false;
-        }
-        // UnicodeBlock 不是枚举，Java 17 的 switch 只认 int/String/枚举，所以这里用等值判断。
-        return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
-                || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
-                || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B
-                || block == Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
-                || block == Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
-                || block == Character.UnicodeBlock.HIRAGANA
-                || block == Character.UnicodeBlock.KATAKANA
-                || block == Character.UnicodeBlock.HANGUL_SYLLABLES
-                || block == Character.UnicodeBlock.HANGUL_JAMO
-                || block == Character.UnicodeBlock.BOPOMOFO
-                || block == Character.UnicodeBlock.BOPOMOFO_EXTENDED;
-    }
-
-    private static int categoryOf(int cp) {
-        if (isWhitespaceCp(cp)) {
-            return CAT_WS;
-        }
-        if (isCjkCp(cp)) {
-            return CAT_CJK;
-        }
-        if (Character.isLetterOrDigit(cp)) {
-            return CAT_WORD;
-        }
-        return CAT_OTHER;
-    }
-
-    private static List<LyricWordSegment> segmentTextWords(String text) {
-        List<LyricWordSegment> parts = new ArrayList<>();
-        if (text == null || text.isEmpty()) {
-            return parts;
-        }
-        StringBuilder cur = new StringBuilder();
-        int curStart = -1;
-        int curCat = -1;
-        int i = 0;
-        for (String piece : TemperaText.splitLyricGraphemes(text)) {
-            int cp = piece.codePointAt(0);
-            int cat = categoryOf(cp);
-            if (cat == CAT_CJK || cat == CAT_OTHER) {
-                // CJK 逐字、标点独立成段：先 flush 已缓冲段。
-                if (cur.length() > 0) {
-                    parts.add(new LyricWordSegment(cur.toString(), curStart, curCat == CAT_WORD));
-                    cur.setLength(0);
-                    curCat = -1;
-                }
-                parts.add(new LyricWordSegment(piece, i, cat == CAT_CJK));
-            } else {
-                // 空白 / 拉丁数字：同类连续合并成一段。
-                if (curCat != cat) {
-                    if (cur.length() > 0) {
-                        parts.add(new LyricWordSegment(cur.toString(), curStart, curCat == CAT_WORD));
-                        cur.setLength(0);
-                    }
-                    curStart = i;
-                    curCat = cat;
-                }
-                cur.append(piece);
-            }
-            i += piece.length();
-        }
-        if (cur.length() > 0) {
-            parts.add(new LyricWordSegment(cur.toString(), curStart, curCat == CAT_WORD));
-        }
-        return parts;
-    }
-
-
-    /**
-     * folia 的 {@code segmentLyricWords}：有用户自定义 {@code wordSegments} 且有效时优先用之，否则走默认。
-     * 本移植的 SourceLine 不带 wordSegments，故永远走默认切分。
-     */
-    private static List<LyricWordSegment> segmentLyricWords(TemperaTypes.SourceLine line) {
-        return segmentTextWords(line.fullText);
-    }
-
-    // ==================================================================
-    // 片段构建（buildTemperaSegments）
-    // ==================================================================
-
     /**
      * 无损词级片段：展示偏移及分词都落在扩展字素边界，逐字时间始终来自整行时间轴。
      */
@@ -290,41 +167,33 @@ public final class TemperaProgram {
             return new ArrayList<>();
         }
         List<TemperaTypes.GraphemeTiming> timeline = TemperaText.buildLineGraphemeTimeline(line);
-        int cursor = 0;
-        List<Range> ranges = new ArrayList<>();
-        for (String grapheme : TemperaText.splitLyricGraphemes(line.fullText)) {
-            ranges.add(new Range(cursor, cursor + grapheme.length()));
-            cursor += grapheme.length();
-        }
-        List<LyricWordSegment> parts = segmentLyricWords(line);
+        BreakIterator words = BreakIterator.getWordInstance(ULocale.ROOT);
+        words.setText(line.fullText);
         List<TemperaTypes.Segment> segments = new ArrayList<>();
-        for (int p = 0; p < parts.size(); p += 1) {
-            LyricWordSegment part = parts.get(p);
-            int startOffset = part.index;
-            int endOffset = (p + 1 < parts.size()) ? parts.get(p + 1).index : line.fullText.length();
-            List<Integer> indices = new ArrayList<>();
-            for (int ri = 0; ri < ranges.size(); ri += 1) {
-                Range range = ranges.get(ri);
-                if (range.end > startOffset && range.start < endOffset) {
-                    indices.add(ri);
-                }
+        int startOffset = words.first();
+        int glyphOffset = startOffset;
+        int glyphStart = 0;
+        int glyphEnd = 0;
+        boolean wordLike = false;
+        for (int endOffset = words.next(); endOffset != BreakIterator.DONE; endOffset = words.next()) {
+            wordLike |= words.getRuleStatus() >= BreakIterator.WORD_NONE_LIMIT;
+            while (glyphOffset < endOffset) {
+                glyphOffset += timeline.get(glyphEnd++).charText.length();
             }
-            List<TemperaTypes.GraphemeTiming> graphemes = new ArrayList<>();
-            for (int idx : indices) {
-                TemperaTypes.GraphemeTiming gt = (idx < timeline.size()) ? timeline.get(idx) : null;
-                if (gt != null) {
-                    graphemes.add(gt);
-                }
-            }
+            // 分词规则和字素规则的边界可能不同。只在两者重合处生成片段。
+            if (glyphOffset != endOffset) continue;
             TemperaTypes.Segment seg = new TemperaTypes.Segment();
             seg.text = line.fullText.substring(startOffset, endOffset);
             seg.startOffset = startOffset;
             seg.endOffset = endOffset;
-            seg.graphemes = graphemes;
-            seg.startTime = graphemes.isEmpty() ? line.startTime : graphemes.get(0).startTime;
-            seg.endTime = graphemes.isEmpty() ? line.endTime : graphemes.get(graphemes.size() - 1).endTime;
-            seg.isWordLike = part.isWordLike;
+            seg.graphemes = new ArrayList<>(timeline.subList(glyphStart, glyphEnd));
+            seg.startTime = timeline.get(glyphStart).startTime;
+            seg.endTime = timeline.get(glyphEnd - 1).endTime;
+            seg.isWordLike = wordLike;
             segments.add(seg);
+            startOffset = endOffset;
+            glyphStart = glyphEnd;
+            wordLike = false;
         }
 
         // 黏连标点合并：把无时间的标点并到前一个词段后面，让它随下一个词一起出现，
@@ -456,12 +325,27 @@ public final class TemperaProgram {
     // ==================================================================
 
     private static boolean isRenderableSegment(TemperaTypes.Segment segment) {
-        return segment.text.trim().length() > 0 && !segment.graphemes.isEmpty();
+        return !isWhitespaceOnly(segment.text) && !segment.graphemes.isEmpty();
+    }
+
+    private static boolean canSplitShot(TemperaTypes.Segment left, TemperaTypes.Segment right, boolean lastWord) {
+        int before = left.text.codePointBefore(left.text.length());
+        int after = right.text.codePointAt(0);
+        if ("，。！？；：、,.!?;:…".indexOf(before) >= 0) return true;
+        if (Character.getType(before) == Character.START_PUNCTUATION
+                || Character.getType(before) == Character.INITIAL_QUOTE_PUNCTUATION) return false;
+        // 连写汉字中的单字可能是助词，也可能是词典未识别的复合词的一部分。
+        if (left.endOffset == right.startOffset
+                && Character.UnicodeScript.of(before) == Character.UnicodeScript.HAN
+                && Character.UnicodeScript.of(after) == Character.UnicodeScript.HAN
+                && (left.graphemes.size() == 1 || right.graphemes.size() == 1)) return false;
+        // 没有句读或明显停顿时，一个尾词留在前一镜头里读起来更连贯。
+        return !lastWord || right.startTime - left.endTime >= 0.30;
     }
 
     /**
-     * 把可渲染片段聚成镜头切块：默认在攒够 2..4 词或跑了约 2.2s 时收尾；wholeLineLyrics 下整行一段。
-     * 1:1 移植自 {@code buildShotChunks}。最后平铺时间线，使运行时「最后一个已开始的镜头」查询永不落空。
+     * 默认在攒够 2..4 词或跑了约 2.2s 后寻找合适的切点；wholeLineLyrics 下整行一段。
+     * 最后平铺时间线，使运行时「最后一个已开始的镜头」查询永不落空。
      */
     private static List<ShotChunk> buildShotChunks(
             List<TemperaTypes.CompiledLine> lines, String seed, int paragraphIndex, boolean wholeLineLyrics) {
@@ -501,8 +385,10 @@ public final class TemperaProgram {
                 int target = 2 + (int) Math.floor(TemperaRandom.hash01(chunkSeed, 1, 179) * 3);
                 double spent = entry.segment.endTime - startTime;
                 boolean isLast = order == usable.size() - 1;
-                if (!isLast && words < target && spent < 2.2) {
-                    continue;
+                if (!isLast) {
+                    if (words < target && spent < 2.2) continue;
+                    TemperaTypes.Segment next = usable.get(order + 1).segment;
+                    if (!canSplitShot(entry.segment, next, order + 2 == usable.size())) continue;
                 }
                 ShotChunk c = new ShotChunk();
                 c.lineIndex = line.sourceIndex;
