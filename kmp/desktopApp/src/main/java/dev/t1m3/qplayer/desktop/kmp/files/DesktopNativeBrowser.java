@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Standalone JNI hosting of swingwebview's native engines, without its AWT layer. The
+ * JNI host for webview/webview and its native engines, without an AWT layer. The
  * engines open their own top-level windows, so AWT stays headless.
  */
 final class DesktopNativeBrowser implements AutoCloseable {
@@ -85,8 +85,8 @@ final class DesktopNativeBrowser implements AutoCloseable {
     }
 
     private static String send(String token, String kind, String value, String error) {
-        return "window.external.invoke(JSON.stringify({name:'__qplayer',token:"
-                + GSON.toJson(token) + ",kind:'" + kind + "',value:" + value + ",error:" + error + "}));";
+        return "window.__qplayer({token:" + GSON.toJson(token)
+                + ",kind:'" + kind + "',value:" + value + ",error:" + error + "});";
     }
 
     CompletableFuture<String> getCookies(String url) {
@@ -101,7 +101,7 @@ final class DesktopNativeBrowser implements AutoCloseable {
     private void receive(String payload) {
         if (peer == 0) return;
         try {
-            JsonObject message = JsonParser.parseString(payload).getAsJsonObject();
+            JsonObject message = JsonParser.parseString(payload).getAsJsonArray().get(0).getAsJsonObject();
             if (!message.has("token") || !message.has("kind")) return;
             String token = message.get("token").getAsString();
             if ("result".equals(message.get("kind").getAsString())) {

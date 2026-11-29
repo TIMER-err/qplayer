@@ -21,6 +21,12 @@ Use JDK 21 and set `ANDROID_HOME` for the Android build. The desktop build needs
 CMake and C/C++ compilers for the audio and WebView libraries. See the
 [WebView build requirements](desktopApp/native/webview/NOTICE).
 
+Initialize the desktop WebView dependency from the repository root:
+
+```sh
+git submodule update --init
+```
+
 ## Build and run
 
 Run from `kmp/`:
@@ -49,11 +55,11 @@ Wayland, and Linux native images ship only `libawt`, `libawt_headless`, `libjava
 and `libjvm` from the AWT set. The tray icon is a prebuilt PNG/ICO under
 `desktopApp/src/main/resources/tray`.
 
-Desktop web sign-in uses a separate system WebView window. Plugin web scripts
-run in hidden sessions and do not share the sign-in window's cookies. On Linux,
-WebKitGTK uses Tao's GTK event loop on Wayland or X11. Wayland does not need
-XWayland. The desktop app can run without WebKitGTK, but web sign-in and plugin
-web scripts need the WebKitGTK runtime.
+Desktop web sign-in uses [webview/webview](https://github.com/webview/webview).
+Plugin web scripts run in hidden sessions and do not share sign-in cookies.
+On Linux, the WebView uses Tao's GTK event loop on Wayland or X11. Wayland
+does not need XWayland. The app can run without WebKitGTK, but web sign-in
+and plugin web scripts need the WebKitGTK runtime and a GIO TLS backend.
 
 On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
 out together, even when playback is paused.
