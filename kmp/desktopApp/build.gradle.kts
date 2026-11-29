@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.nucleus)
 }
 
-val appVersion = "3.0.0-dev"
+val appVersion = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.0.0-dev").get()
 
 kotlin {
     jvmToolchain(21)
@@ -132,11 +132,12 @@ nucleus.application {
     providers.gradleProperty("qplayer.dataDir").orNull?.let { jvmArgs += "-Dqplayer.data.dir=$it" }
 
     nativeDistributions {
-        targetFormats(TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Nsis)
+        targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Dmg, TargetFormat.Nsis)
         packageName = "QPlayer"
-        packageVersion = "3.0.0"
+        packageVersion = appVersion.substringBefore('-')
         homepage = "https://github.com/TIMER-err/qplayer"
         linux {
+            packageName = "qplayer"
             debMaintainer = "TIMER-err <timer@t1m3.dev>"
         }
     }

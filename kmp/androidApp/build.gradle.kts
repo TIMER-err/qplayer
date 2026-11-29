@@ -4,17 +4,23 @@ plugins {
 }
 
 android {
-    // A separate id installs beside the released QPlayer during the migration.
     namespace = "dev.t1m3.qplayer.android.kmp"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        applicationId = "dev.t1m3.qplayer.kmp"
+        applicationId = "dev.t1m3.qplayer"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "3.0.0-dev"
+        // v2.3.1 shipped with versionCode 120. CI adds the release workflow run number.
+        versionCode = 120 + providers.gradleProperty("qplayer.androidBuildNumber").map(String::toInt).orElse(1).get()
+        versionName = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.0.0-dev").get()
+    }
+    buildTypes {
+        debug {
+            // Keep local KMP builds installable alongside the signed release.
+            applicationIdSuffix = ".kmp"
+        }
     }
     buildFeatures {
         buildConfig = true

@@ -14,19 +14,15 @@ import okhttp3.Response;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 
 /** Blocking release lookup; the caller owns scheduling, UI projection and host callbacks. */
 public final class ReleaseUpdateChecker {
     private static final String RELEASE_API =
             "https://api.github.com/repos/TIMER-err/qplayer/releases/latest";
-    private static final Predicate<String> APK_MATCHER =
-            name -> name.toLowerCase(Locale.ROOT).endsWith(".apk");
 
     private final Transport transport;
     private final Set<Call> activeCalls = new HashSet<>();
@@ -107,12 +103,12 @@ public final class ReleaseUpdateChecker {
     }
 
     /**
-     * Returns an update only when the latest release is newer. A null matcher uses Android's APK
-     * rule; desktop hosts supply their installer matcher. This method performs network IO and must
-     * be called on the caller's worker thread.
+     * Returns an update only when the latest release is newer. A null target or a release
+     * without a matching package still provides a link to the release page. Runs on the
+     * caller's worker thread.
      */
     public Optional<Update> check(
-            String currentVersion, boolean preferMirror, Predicate<String> assetMatcher)
+            String currentVersion, boolean preferMirror, UpdateTarget target)
             throws IOException {
         if (currentVersion == null || currentVersion.isEmpty()) {
             throw new IllegalStateException("current version is unset");
@@ -122,13 +118,12 @@ public final class ReleaseUpdateChecker {
         String latest = tag.startsWith("v") ? tag.substring(1) : tag;
         if (!isNewer(latest, currentVersion)) return Optional.empty();
 
-        Predicate<String> matcher = assetMatcher != null ? assetMatcher : APK_MATCHER;
         String assetUrl = "";
-        if (release.has("assets") && release.get("assets").isJsonArray()) {
+        if (target != null && release.has("assets") && release.get("assets").isJsonArray()) {
             for (JsonElement element : release.getAsJsonArray("assets")) {
                 if (!element.isJsonObject()) continue;
                 JsonObject asset = element.getAsJsonObject();
-                if (matcher.test(optString(asset, "name"))) {
+                if (target.matches(latest, optString(asset, "name"))) {
                     assetUrl = optString(asset, "browser_download_url");
                     break;
                 }

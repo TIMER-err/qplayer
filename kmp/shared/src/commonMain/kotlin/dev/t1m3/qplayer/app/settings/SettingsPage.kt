@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.app.settings
 
 import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarBox
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,8 +40,6 @@ import dev.t1m3.qplayer.app.shell.RouteHeader
 import dev.t1m3.qplayer.app.shell.SidebarItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 
 private fun categoryIcon(name: String): String = when (name) {
     "appearance" -> "palette"
@@ -63,7 +62,6 @@ private fun categoryIcon(name: String): String = when (name) {
  * fades it in while it rises 24 dp (200 ms). The font and colour pickers are app-level
  * dialogs driven by the settings state.
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
     val bridge = host.bridge
@@ -150,13 +148,13 @@ fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
             )
         }
 
-        Box(
-            Modifier
+        ScrollBarBox(
+            state = scroll,
+            modifier = Modifier
                 .offset(x = detailX, y = detailTop)
                 .width(detailWidth)
-                .height(max(0.dp, maxHeight - detailTop))
-                .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset))
-                .smoothWheel(scroll).verticalScroll(scroll),
+                .height(max(0.dp, maxHeight - detailTop)),
+            trackPadding = PaddingValues(bottom = host.bottomContentInset),
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(topPad))

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -32,8 +31,6 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongActionsState
 import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.app.design.Ui
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -96,7 +93,6 @@ fun rememberSongSelection(): SongSelection = remember { SongSelection() }
  *
  * [state] exposes `contentY` for header fades and the [ScrollToTopFab].
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun VirtualSongList(
     bridge: PlayerBridge,
@@ -199,10 +195,9 @@ fun VirtualSongList(
             scrollBy = { state.scrollBy(it) },
             onScrolled = { applyTarget(reorder.pointerViewport.y + state.contentY) },
         )
-        LazyColumn(
+        ScrollBarLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .smoothWheel(state.lazyListState)
                 .reorderTracking(
                     reorder,
                     onMove = { pos ->
@@ -212,12 +207,9 @@ fun VirtualSongList(
                         applyTarget(pos.y + state.contentY)
                     },
                     onRelease = { endDrag() },
-                )
-                .verticalScrollBar(
-                    state.lazyListState,
-                    trackPadding = PaddingValues(top = scrollBarTopInset, bottom = bottomContentInset),
                 ),
             state = state.lazyListState,
+            trackPadding = PaddingValues(top = scrollBarTopInset, bottom = bottomContentInset),
             contentPadding = PaddingValues(bottom = bottomContentInset),
             userScrollEnabled = !reorder.active,
         ) {

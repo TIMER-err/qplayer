@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.shell
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarBox
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,8 +36,6 @@ import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.resources.Res
 import dev.t1m3.qplayer.app.resources.app_icon
 import org.jetbrains.compose.resources.painterResource
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 
 /** Row pitch of every rail list. */
 private val PITCH = 48.dp
@@ -55,7 +52,6 @@ private val PITCH = 48.dp
  * @param expanded labelled sidebar (≥ 840 dp) instead of the icon rail
  * @param topInset / bottomInset window insets the rail lays out against
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun AppNavigationRail(
     nav: ShellNavigator,
@@ -117,9 +113,9 @@ fun AppNavigationRail(
         val toolListY = labelY + labelHeight
         val contentHeight = PITCH * rootCount + labelHeight + PITCH * tools.size + 12.dp
 
-        Box(
-            Modifier.offset(y = brandHeight).width(railWidth).height(scrollHeight)
-                .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll),
+        ScrollBarBox(
+            state = scroll,
+            modifier = Modifier.offset(y = brandHeight).width(railWidth).height(scrollHeight),
         ) {
             Box(Modifier.fillMaxWidth().height(contentHeight)) {
                 // One highlight for every destination, root pages and tools alike, so

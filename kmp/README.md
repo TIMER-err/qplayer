@@ -7,11 +7,11 @@ modules of this one Gradle build.
 | Module | Content |
 | --- | --- |
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
-| `lyrics` | Skiko renderers for the desktop lyric page: lyric rows, fluid backdrop, liquid glass, and Tempera. |
+| `lyrics` | Skiko renderers for the desktop lyric page: lyric rows, fluid backdrop, and Tempera. |
 | `shared` | `commonMain`: miuix UI (queue page, MiniPlayer) and the `PlayerBridge` contract. `jvmShared`: `ControllerBridge`, which exposes `PlayerController` as a `StateFlow`. Android and desktop depend on `jvmShared`; the iOS targets do not. |
 | `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler and cover colour extractor, local library scan and folder watch, OS media controls (MPRIS, SMTC, MediaPlayer), single-instance guard, rolling log file, in-app updates. Ships as a GraalVM native image. |
 | `desktopAudio` | Desktop playback: the Java MP3/AAC/FLAC/WAV decoders, Vorbis through stb_vorbis, and a miniaudio output (`src/main/native`, vendored miniaudio 0.11.26) behind a small JNI library. CMake builds it for the host OS during the Gradle build. |
-| `androidApp` | Media3 ExoPlayer backend, `MediaMetadataRetriever` tags, Android Keystore credential protection, Bitmap cover scaler. Installs as `dev.t1m3.qplayer.kmp`. |
+| `androidApp` | Media3 ExoPlayer backend, `MediaMetadataRetriever` tags, Android Keystore credential protection, Bitmap cover scaler. The release retains `dev.t1m3.qplayer`. Local debug builds use `dev.t1m3.qplayer.kmp`. |
 
 Versions are pinned in `gradle/libs.versions.toml`.
 
@@ -44,10 +44,34 @@ Run from `kmp/`:
 ./gradlew :androidApp:assembleDebug
 ```
 
-Pushes to `kmp` that change the KMP build or the Windows workflow run
-[KMP Windows](../.github/workflows/kmp-windows.yml). Download the
-`QPlayer-windows-x64` artifact, extract `QPlayer-windows-x64.zip` and run
-`QPlayer/qplayer.exe`. The workflow does not publish a release.
+[Release](../.github/workflows/release.yml) builds only on a version tag push or
+when run manually. Manual runs build the selected platform and upload artifacts
+without publishing a release. Tag pushes publish only after all builds pass.
+
+| Platform | Release assets for `v3.0.0` |
+|---|---|
+| Android | `QPlayer-3.0.0-android-universal.apk` |
+| Linux x64 | `QPlayer-3.0.0-linux-x64.AppImage`, `QPlayer-3.0.0-linux-x64.deb` |
+| Windows x64 | `QPlayer-3.0.0-windows-x64-portable.zip`, `QPlayer-3.0.0-windows-x64-setup.exe` |
+| macOS arm64 | `QPlayer-3.0.0-macos-arm64.dmg` |
+
+Untagged builds use `dev-<short commit SHA>` in place of the version. Keep
+`setup.exe`, `.AppImage`, `.dmg`, and `.apk` as suffixes: released clients use
+them to find update files. Publish only one asset matching each updater.
+
+The universal APK contains `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+The workflow checks the APK contents against that list before signing.
+The updater checks the versioned filename for the release version, platform,
+architecture, and package format. It also recognizes the published legacy
+names. When no compatible asset exists, it opens the release page instead.
+
+Verify Windows installer migration from Inno Setup to NSIS before publishing
+the first stable KMP release.
+
+The Android build uses the `QPLAYER_KEYSTORE_BASE64`, `QPLAYER_STORE_PASSWORD`,
+`QPLAYER_KEY_ALIAS`, and `QPLAYER_KEY_PASSWORD` Actions secrets for signing.
+The workflow rejects any signed APK that does not use the certificate from
+the published `v2.3.1` APK.
 
 The desktop app runs AWT headless. Compose 1.12 still posts work to AWT's event
 queue even under Tao, but headless AWT needs no X server: the app runs on pure
@@ -61,6 +85,13 @@ On Linux, OAuth login popups open in separate windows and share the sign-in sess
 On Linux, the WebView uses Tao's GTK event loop on Wayland or X11. Wayland
 does not need XWayland. The app can run without WebKitGTK, but web sign-in
 and plugin web scripts need the WebKitGTK runtime and a GIO TLS backend.
+
+The navigation and playback bars use miuix 0.9.4, matching SukiSU-Nova's
+manager. `miuix-blur` renders their lightly blurred, tinted, refractive backdrop.
+Pressing the bottom bar lifts its selection capsule. Drag it between tabs and
+release to select the nearest tab. The capsule settles before shrinking.
+Compact glass mode shows a thin progress ring. When loading ends, the rotating
+arc settles into the current playback position instead of jumping.
 
 On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
 out together, even when playback is paused.

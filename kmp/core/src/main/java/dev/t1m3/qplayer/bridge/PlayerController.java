@@ -3736,27 +3736,14 @@ public final class PlayerController {
         }
     }
 
-    /** Picks this host's own downloadable release asset out of the release's asset
-     *  list (Android: the .apk; desktop: the installer/AppImage for the running OS).
-     *  {@link #checkForUpdate(boolean)} calls this once per asset name, in listed
-     *  order, and takes the first match. */
-    public interface AssetMatcher { boolean matches(String assetName); }
-
-    /** Default: Android's original hardcoded rule, kept as the fallback so a host
-     *  that never calls {@link #setAssetMatcher} (i.e. Android, unchanged) still
-     *  works exactly as before. */
-    private volatile AssetMatcher assetMatcher = name -> name.toLowerCase().endsWith(".apk");
+    private volatile UpdateTarget updateTarget;
 
     private final ReleaseUpdateChecker releaseUpdateChecker = new ReleaseUpdateChecker();
 
-    /**
-     * Desktop hosts call this at startup with an OS-specific matcher (installer .exe / .dmg /
-     * .AppImage) so {@link #checkForUpdate} finds their own asset instead of never matching
-     * anything (there is no .apk in a desktop release).
-     */
-    public void setAssetMatcher(AssetMatcher m) {
+    /** Sets the platform, architecture and package format for in-app updates. */
+    public void setUpdateTarget(UpdateTarget target) {
         synchronized (ControllerLock.MONITOR) {
-            this.assetMatcher = m != null ? m : (name -> name.toLowerCase().endsWith(".apk"));
+            this.updateTarget = target;
         }
     }
 
@@ -3773,11 +3760,9 @@ public final class PlayerController {
     /** The newer release's notes (GitHub release body / changelog). */
     public final Property<String> updateNotes = new Property<>("");
 
-    /** APK asset (or release page) url of the newer release; opened by the browser
-     *  fallback. */
+    /** Direct download URL for the selected package, or a link to the release page. */
     private volatile String updateUrl = "";
-    /** Raw (un-mirrored) github.com APK download url of the newer release, or "" when
-     *  the release has no APK asset. The in-app downloader prefixes mirrors onto it. */
+    /** Unmirrored package URL, or empty when the release has no compatible package. */
     private volatile String updateApkRaw = "";
     /** Running app version, injected by the host (PackageInfo.versionName). */
     private volatile String currentVersion = "";
@@ -3888,12 +3873,12 @@ public final class PlayerController {
             if (appShuttingDown) return;
             String version = currentVersion;
             boolean mirror = updateMirror;
-            AssetMatcher matcher = assetMatcher;
+            UpdateTarget target = updateTarget;
             worker.submit(
                     () -> {
                         try {
                             java.util.Optional<ReleaseUpdateChecker.Update> update =
-                                    releaseUpdateChecker.check(version, mirror, matcher::matches);
+                                    releaseUpdateChecker.check(version, mirror, target);
                             if (!update.isPresent()) {
                                 if (manual) showToast(I18n.tr("toast.update.upToDate"));
                                 return;

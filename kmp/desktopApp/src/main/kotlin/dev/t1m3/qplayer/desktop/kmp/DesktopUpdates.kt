@@ -2,6 +2,7 @@ package dev.t1m3.qplayer.desktop.kmp
 
 import dev.nucleusframework.core.runtime.ExecutableRuntime
 import dev.t1m3.qplayer.bridge.PlayerController
+import dev.t1m3.qplayer.bridge.UpdateTarget
 import dev.t1m3.qplayer.store.AppDirs
 import dev.t1m3.qplayer.util.Logger
 import java.io.File
@@ -23,13 +24,13 @@ object DesktopUpdates {
     private val os = System.getProperty("os.name", "").lowercase(Locale.ROOT)
 
     /**
-     * Installs the controller's release-asset matcher and installer.
+     * Installs the controller's update target and installer.
      *
      * @param requestQuit quits through the normal shutdown path once an installer that
      * replaces the running app has started
      */
     fun install(controller: PlayerController, requestQuit: () -> Unit) {
-        controller.setAssetMatcher { name -> name.lowercase(Locale.ROOT).endsWith(assetSuffix()) }
+        controller.setUpdateTarget(UpdateTarget.desktop(os, System.getProperty("os.arch", ""), ExecutableRuntime.isAppImage()))
         controller.setInstaller { urls -> downloadAndInstall(controller, urls, requestQuit) }
     }
 
@@ -38,14 +39,6 @@ object DesktopUpdates {
         thread(name = "qplayer-update-cleanup", isDaemon = true) {
             deleteRecursive(AppDirs.updatesDir().toFile())
         }
-    }
-
-    /** The asset this install updates from: the NSIS installer, the DMG, or the package format it was installed from. */
-    private fun assetSuffix(): String = when {
-        os.contains("win") -> ".exe"
-        os.contains("mac") -> ".dmg"
-        ExecutableRuntime.isAppImage() -> ".appimage"
-        else -> ".deb"
     }
 
     /**

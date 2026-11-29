@@ -32,7 +32,6 @@ import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -59,7 +58,7 @@ fun LyricOffsetPanel(
     LaunchedEffect(open) { if (open) value = offsetMs }
     if (!open && alpha <= 0.01f) return
 
-    val shape = GlassShape(Ui.radiusLg)
+    val shape = RoundedCornerShape(Ui.radiusLg)
     Box(
         modifier
             .size((parentWidth - 24.dp).coerceAtMost(320.dp), 176.dp)

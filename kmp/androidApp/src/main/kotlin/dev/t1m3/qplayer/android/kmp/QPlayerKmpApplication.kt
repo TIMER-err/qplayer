@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Process
 import androidx.core.content.ContextCompat
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
@@ -14,6 +15,7 @@ import dev.t1m3.qplayer.android.kmp.settings.PrefsSettingsStore
 import dev.t1m3.qplayer.android.kmp.update.UpdateInstaller
 import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.bridge.PlayerController
+import dev.t1m3.qplayer.bridge.UpdateTarget
 import dev.t1m3.qplayer.library.CoverScaler
 import dev.t1m3.qplayer.lyric.LyricFontHost
 import dev.t1m3.qplayer.plugin.PluginCompatibility
@@ -43,6 +45,7 @@ class QPlayerKmpApplication : Application() {
         val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
         controller.setHostPlatform("android")
         controller.setCurrentVersion(BuildConfig.VERSION_NAME)
+        controller.setUpdateTarget(UpdateTarget.android(Build.SUPPORTED_ABIS))
         // Cover seed for the Monet theme.
         controller.setColorExtractor(AndroidColorExtractor())
         hostServices.installControllerHooks(controller, UpdateInstaller(this, controller))

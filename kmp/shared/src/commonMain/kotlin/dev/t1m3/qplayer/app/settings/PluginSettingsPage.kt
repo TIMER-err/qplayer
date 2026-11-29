@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,8 +47,6 @@ import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import kotlin.math.roundToInt
 
 /**
@@ -59,7 +56,6 @@ import kotlin.math.roundToInt
  * remove). Unknown plugins show the missing state. The route header's title fades in once
  * the hero name scrolls away. The plugin is the core's `pluginSettingsId`.
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun PluginSettingsPage(host: PageHost, modifier: Modifier = Modifier) {
     val bridge = host.bridge
@@ -108,10 +104,10 @@ fun PluginSettingsPage(host: PageHost, modifier: Modifier = Modifier) {
         val heroY = Ui.headerHeight + Ui.space2
         val heroHeight = with(density) { heroHeightPx.toDp() }
 
-        Box(
-            Modifier
-                .fillMaxSize()
-                .verticalScrollBar(scroll, trackPadding = PaddingValues(bottom = host.bottomContentInset)).smoothWheel(scroll).verticalScroll(scroll),
+        ScrollBarBox(
+            state = scroll,
+            modifier = Modifier.fillMaxSize(),
+            trackPadding = PaddingValues(bottom = host.bottomContentInset),
         ) {
             // Accent wash behind the hero, running under the transparent route header.
             Box(

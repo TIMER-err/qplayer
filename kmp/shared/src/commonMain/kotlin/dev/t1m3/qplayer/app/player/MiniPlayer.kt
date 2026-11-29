@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,17 +51,11 @@ import dev.t1m3.qplayer.app.components.MarqueeText
 import dev.t1m3.qplayer.app.components.pop
 import dev.t1m3.qplayer.app.components.rememberPop
 import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.design.playbackGlass
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.PageHost
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassDefaults
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
-import top.yukonga.miuix.kmp.material.GlassMaterials
-import top.yukonga.miuix.kmp.material.GlassShadows
-import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -94,62 +89,41 @@ internal fun Modifier.swallowPresses(active: Boolean): Modifier = if (!active) t
 }
 
 /**
- * Loading sweep and catch-up of the bar's progress (`sweeping`, `_sweepPhase`,
- * `_visualProgress`). A sweep starts as soon as the core reports loading and runs on
- * a 1 s cycle; at a cycle boundary with loading over it stops, and the progress grows
- * from zero to the play position over 450 ms OutCubic.
+ * Loading sweep and catch-up. Keep the last drawn phase when loading ends so
+ * the ring can settle from the visible arc instead of restarting at the top.
  */
 @Stable
 private class MiniProgress {
     var sweeping by mutableStateOf(false)
     var phase by mutableFloatStateOf(0f)
 
-    /** Shown instead of the target while the catch-up runs; null when following playback. */
-    var catchUp by mutableStateOf<Float?>(null)
+    var settled by mutableFloatStateOf(1f)
 }
 
 @Composable
-private fun rememberMiniProgress(loading: Boolean, target: Float): MiniProgress {
+private fun rememberMiniProgress(loading: Boolean): MiniProgress {
     val progress = remember { MiniProgress() }
     val loadingNow by rememberUpdatedState(loading)
-    val targetNow by rememberUpdatedState(target)
-    LaunchedEffect(loading) {
-        if (loading) {
-            progress.catchUp = null
-            progress.sweeping = true
-        }
-    }
     LaunchedEffect(progress) {
         while (true) {
-            snapshotFlow { progress.sweeping }.first { it }
+            snapshotFlow { loadingNow }.first { it }
+            progress.phase = 0f
+            progress.settled = 0f
+            progress.sweeping = true
             val start = withFrameNanos { it }
-            var cycle = 0L
-            while (true) {
+            while (loadingNow) {
                 val now = withFrameNanos { it }
-                val t = (now - start) / 1_000_000_000.0
-                val whole = t.toLong()
-                progress.phase = (t - whole).toFloat()
-                if (whole > cycle) {
-                    cycle = whole
-                    if (!loadingNow) break
-                }
+                if (!loadingNow) break
+                progress.phase = ((now - start) % 1_000_000_000L) / 1_000_000_000f
             }
             progress.sweeping = false
-            progress.phase = 0f
-            val to = targetNow
-            if (to <= 0f) {
-                progress.catchUp = null
-                continue
-            }
-            progress.catchUp = 0f
             val begin = withFrameNanos { it }
-            while (!progress.sweeping) {
+            while (!loadingNow) {
                 val now = withFrameNanos { it }
                 val f = ((now - begin) / 450_000_000f).coerceIn(0f, 1f)
-                progress.catchUp = to * Ui.easeEnter.transform(f)
+                progress.settled = Ui.easeEnter.transform(f)
                 if (f >= 1f) break
             }
-            progress.catchUp = null
         }
     }
     return progress
@@ -162,8 +136,8 @@ private fun rememberMiniProgress(loading: Boolean, target: Float): MiniProgress 
  * progress row, volume on the right (desktop). Compact: cover + title, like / play /
  * next on the right and a thin progress line along the bottom edge. Liquid glass:
  * the compact bar becomes an 80 dp pill with a circular cover inside a progress ring;
- * the bar is drawn with miuix-glass when [backdrop] is given and runtime shaders exist
- * (Android 13+, every Skiko target), otherwise it keeps the ordinary surface.
+ * miuix-blur draws the backdrop where runtime shaders are supported (Android 13+
+ * and Skiko targets); otherwise the bar uses the theme surface color.
  *
  * The caller places the bar and gives it a width; it sizes its own height
  * ([miniPlayerHeight]).
@@ -182,13 +156,12 @@ fun MiniPlayer(
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()
     val desktopVolume = system.isDesktop
-    val dark = Ui.colors.dark
 
     val target = if (playback.durationMs > 0) {
         (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
     } else 0f
-    val progress = rememberMiniProgress(playback.loading, target)
-    val visual = progress.catchUp ?: target
+    val progress = rememberMiniProgress(playback.loading)
+    val sweeping = playback.loading || progress.sweeping
     fun seekTo(ratio: Float) {
         if (playback.durationMs > 0) bridge.playback.seek((ratio * playback.durationMs).roundToLong())
     }
@@ -204,22 +177,13 @@ fun MiniPlayer(
         val glassCompact = liquidGlass && !wide
         val h = miniPlayerHeight(w, liquidGlass)
         val radius = if (liquidGlass) h / 2 else Ui.radiusLg
-        val shape = GlassShape(radius)
-        val glassBackdrop = backdrop?.takeIf { liquidGlass && isRuntimeShaderSupported() }
+        val shape = remember(radius) { RoundedCornerShape(radius) }
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
 
         val surface = when {
-            glassBackdrop != null -> Modifier.glassPanel(
-                backdrop = glassBackdrop,
-                shape = shape,
-                style = GlassDefaults.style(dark),
-                material = GlassMaterials.puredThinGlass(dark),
-                stroke = GlassEdgeStrokes.forTheme(dark),
-                shadow = GlassShadows.Float,
-            )
-            liquidGlass -> Modifier.background(MiuixTheme.colorScheme.surfaceContainer, shape)
+            liquidGlass -> Modifier.playbackGlass(backdrop, shape)
             else -> Modifier
                 .background(Ui.colors.surfaceRaised, shape)
                 .border(1.dp, Ui.colors.hairline, shape)
@@ -240,23 +204,26 @@ fun MiniPlayer(
         ) {
             // ---- cover --------------------------------------------------------
             val coverSize = if (glassCompact) 60.dp else if (wide) 52.dp else 48.dp
-            val coverX = if (glassCompact) 10.dp else 12.dp
             val coverY = (h - coverSize) / 2
+            val coverX = if (liquidGlass) coverY else 12.dp
             CoverImage(
                 source = playback.coverPath.ifEmpty { playback.coverUrl },
                 modifier = Modifier.offset(coverX, coverY).size(coverSize),
-                radius = if (glassCompact) coverSize / 2 else Ui.radiusSm,
-                crop = glassCompact,
+                radius = if (liquidGlass) coverSize / 2 else Ui.radiusSm,
+                crop = liquidGlass,
             )
             if (glassCompact) {
+                val ringOutset = 3.dp
                 ProgressRing(
-                    value = if (progress.sweeping) 0.3f else visual,
-                    startAngle = -90f + if (progress.sweeping) progress.phase * 360f else 0f,
+                    value = target,
+                    sweeping = sweeping,
+                    progress = progress,
                     coverSize = coverSize,
                     durationMs = playback.durationMs,
                     playback = bridge.playback,
                     onLyricsRequested = onLyricsRequested,
-                    modifier = Modifier.offset(coverX - 4.dp, coverY - 4.dp).size(coverSize + 8.dp),
+                    modifier = Modifier.offset(coverX - ringOutset, coverY - ringOutset)
+                        .size(coverSize + ringOutset * 2),
                 )
             }
 
@@ -312,12 +279,13 @@ fun MiniPlayer(
                 )
                 if (!liquidGlass) {
                     SeekBar(
-                        value = visual,
+                        value = target * progress.settled,
                         onSeek = ::seekTo,
                         modifier = Modifier.offset(18.dp, h - 9.dp).width(w - 36.dp).height(8.dp),
-                        sweeping = progress.sweeping,
-                        sweepPhase = progress.phase,
-                        trackHeight = 3.dp,
+                        sweeping = sweeping,
+                        sweepPhase = { progress.phase },
+                        trackHeight = 2.dp,
+                        showThumb = false,
                     )
                 }
             }
@@ -329,8 +297,9 @@ fun MiniPlayer(
                 WideTransport(
                     width = wideW,
                     height = h,
-                    visual = visual,
+                    target = target,
                     progress = progress,
+                    sweeping = sweeping,
                     onSeek = ::seekTo,
                     host = host,
                     modifier = Modifier.offset(wideX, 0.dp),
@@ -415,8 +384,9 @@ private fun CenteredPair(
 private fun WideTransport(
     width: Dp,
     height: Dp,
-    visual: Float,
+    target: Float,
     progress: MiniProgress,
+    sweeping: Boolean,
     onSeek: (Float) -> Unit,
     host: PageHost,
     modifier: Modifier,
@@ -483,11 +453,11 @@ private fun WideTransport(
             )
         }
         SeekBar(
-            value = visual,
+            value = target * progress.settled,
             onSeek = onSeek,
             modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp),
-            sweeping = progress.sweeping,
-            sweepPhase = progress.phase,
+            sweeping = sweeping,
+            sweepPhase = { progress.phase },
             onScrub = { scrub = it },
         )
         Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
@@ -497,22 +467,22 @@ private fun WideTransport(
 }
 
 /**
- * The compact glass bar's ring around the round cover (`miniPlayerProgressRing`,
- * a miuix CircularProgress with stroke 3). The centre opens lyrics; the outer band
- * seeks clockwise from twelve o'clock.
+ * The compact glass bar's thin progress ring. The centre opens lyrics; the
+ * outer band seeks clockwise from twelve o'clock.
  */
 @Composable
 private fun ProgressRing(
     value: Float,
-    startAngle: Float,
+    sweeping: Boolean,
+    progress: MiniProgress,
     coverSize: Dp,
     durationMs: Long,
     playback: PlaybackBridge,
     onLyricsRequested: () -> Unit,
     modifier: Modifier,
 ) {
-    val track = MiuixTheme.colorScheme.secondaryContainer
-    val arc = MiuixTheme.colorScheme.primary
+    val track = Ui.colors.textPrimary.copy(alpha = 0.20f)
+    val arc = Ui.colors.accent
     val duration by rememberUpdatedState(durationMs)
     val openLyrics by rememberUpdatedState(onLyricsRequested)
     Canvas(
@@ -533,19 +503,28 @@ private fun ProgressRing(
             }
         },
     ) {
-        val stroke = 3.dp.toPx().coerceAtMost(size.minDimension)
-        val r = size.minDimension / 2f - stroke / 2f
-        val topLeft = Offset(size.width / 2f - r, size.height / 2f - r)
-        val arcSize = Size(2 * r, 2 * r)
-        drawCircle(track, radius = r, style = Stroke(stroke, cap = StrokeCap.Round))
-        drawArc(
-            color = arc,
-            startAngle = startAngle,
-            sweepAngle = 0.1f + 359.9f * value.coerceIn(0f, 1f),
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
+        if (size.minDimension <= 0f) return@Canvas
+        val stroke = 2.dp.toPx().coerceAtMost(size.minDimension)
+        val r = (size.minDimension - stroke) / 2f
+        val arcStroke = Stroke(stroke, cap = StrokeCap.Round)
+        drawCircle(track, radius = r, style = arcStroke)
+        val settled = if (sweeping) 0f else progress.settled
+        val angle = if (settled >= 1f) 0f else {
+            val phase = progress.phase
+            val closestTurn = if (phase > 0.5f) phase - 1f else phase
+            closestTurn * 360f * (1f - settled)
+        }
+        val sweepAngle = 95f + (360f * value.coerceIn(0f, 1f) - 95f) * settled
+        if (sweepAngle > 0f) {
+            drawArc(
+                color = arc,
+                startAngle = -90f + angle,
+                sweepAngle = sweepAngle,
+                useCenter = false,
+                topLeft = Offset(size.width / 2f - r, size.height / 2f - r),
+                size = Size(2 * r, 2 * r),
+                style = arcStroke,
+            )
+        }
     }
 }

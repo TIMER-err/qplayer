@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
@@ -60,8 +58,6 @@ import dev.t1m3.qplayer.app.pages.root.rootTabVisible
 import dev.t1m3.qplayer.app.pages.root.textWidth
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RootTab
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToLong
 
@@ -356,7 +352,6 @@ private fun GroupValueChip(text: String, chosen: Boolean, maxWidth: Dp, modifier
 }
 
 /** The artist/folder value picker: search field, "all" arrow row and the windowed value buttons. */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun ValuePickerDialog(
     show: Boolean,
@@ -390,9 +385,8 @@ private fun ValuePickerDialog(
             LaunchedEffect(filtered.size) {
                 if (listState.firstVisibleItemIndex >= filtered.size) listState.scrollToItem(0)
             }
-            LazyColumn(
-                Modifier.fillMaxWidth().height(listHeight).smoothWheel(listState)
-                    .verticalScrollBar(listState, trackPadding = PaddingValues()),
+            ScrollBarLazyColumn(
+                Modifier.fillMaxWidth().height(listHeight),
                 state = listState,
             ) {
                 items(filtered.size, key = { filtered[it] }) { i ->

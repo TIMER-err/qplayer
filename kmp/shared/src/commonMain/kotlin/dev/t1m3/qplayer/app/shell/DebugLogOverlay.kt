@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.shell
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.rememberScrollState
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -23,14 +22,11 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 
 /**
  * Full-window debug log opened from Settings (`DebugLogOverlay.qml`). The core rebuilds
  * the log text only while this is shown (`setLogVisible`).
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun DebugLogOverlay(
     bridge: PlayerBridge,
@@ -52,9 +48,9 @@ fun DebugLogOverlay(
             ) {
                 GlyphIconButton(icon = "delete", onClick = { bridge.system.clearLog() })
             }
-            Column(
-                Modifier.weight(1f).fillMaxWidth().padding(horizontal = gutter)
-                    .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll),
+            ScrollBarColumn(
+                state = scroll,
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = gutter),
             ) {
                 BasicText(
                     text = system.logText,

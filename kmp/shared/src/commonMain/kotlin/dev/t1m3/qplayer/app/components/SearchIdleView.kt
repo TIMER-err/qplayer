@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +44,6 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import kotlin.math.ceil
 
 private val ChipHeight = 36.dp
@@ -67,7 +65,6 @@ private const val CollapsedRows = 2
  * Choosing a chip or a hot row calls [onKeywordChosen]. [pad] is the side padding,
  * [scrollState] the scroller (its value is the QML `contentY`).
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun SearchIdleView(
     bridge: PlayerBridge,
@@ -136,10 +133,10 @@ fun SearchIdleView(
         val hotColW = (contentW - hotColGap * (hotCols - 1)) / hotCols
         val totalH = (if (hot.isNotEmpty()) hotRowsY + HotRowHeight * ceil(hot.size / hotCols.toFloat()).toInt() else histBlockH) + Ui.space4
 
-        Box(
-            Modifier
-                .fillMaxSize()
-                .verticalScrollBar(scrollState, trackPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomContentInset)).smoothWheel(scrollState).verticalScroll(scrollState),
+        ScrollBarBox(
+            state = scrollState,
+            modifier = Modifier.fillMaxSize(),
+            trackPadding = PaddingValues(bottom = bottomContentInset),
         ) {
             Box(Modifier.fillMaxWidth().height(totalH + bottomContentInset)) {
                 if (hasHistory) {

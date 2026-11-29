@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarColumn
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +47,6 @@ import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -88,7 +85,6 @@ fun SettingDropdownRow(
     }
 }
 
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun SuperDropdownPopup(
     items: List<String>,
@@ -151,7 +147,7 @@ private fun SuperDropdownPopup(
                 .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = scheme.onBackground.copy(alpha = 0.12f), spotColor = scheme.onBackground.copy(alpha = 0.12f))
                 .background(scheme.surfaceContainer, RoundedCornerShape(16.dp)),
         ) {
-            Column(Modifier.verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll)) {
+            ScrollBarColumn(state = scroll) {
                 items.forEachIndexed { index, text ->
                     val selected = index == currentIndex
                     val source = remember { MutableInteractionSource() }

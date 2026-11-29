@@ -17,9 +17,7 @@ import org.jetbrains.skia.SamplingMode;
  * <p>Why N is 2 and not larger: linear sampling at exactly 1/2 is a proper 2×2 box average, so
  * the thumbnail carries no aliasing into the upscale. N=3/4 subsample the source between texels
  * and lose ink on thin strokes (measured: 1/3 dropped 24% of a glyph column's ink, which reads
- * as the blurred text dimming). For soft, large-radius shadows N=4 measured fine as well
- * (0.53/255 mean, peak 3/255) at half the cost of N=2, but text and shadows share this code
- * path deliberately: one factor, one rule to remember, and the text case is the one that breaks.
+ * as the blurred text dimming).
  */
 public final class ThumbnailBlur {
 

@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
@@ -51,8 +50,6 @@ import dev.t1m3.qplayer.app.pages.detail.swallowTaps
 import dev.t1m3.qplayer.app.pages.detail.titleProgress
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -64,7 +61,6 @@ private val SectionH = 44.dp
  * expandable bio, top songs (first ten, expandable) and the album grid in one windowed
  * scroller, under a floating RouteHeader.
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val bridge = host.bridge
@@ -112,15 +108,9 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
         val shownSongs = if (songsExpanded) songCount else minOf(songCount, SongPreview)
 
         if (alpha > 0.01f) {
-            LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .smoothWheel(listState)
-                    .graphicsLayer { this.alpha = alpha }
-                    .verticalScrollBar(
-                        listState,
-                        trackPadding = PaddingValues(top = Ui.headerHeight, bottom = host.bottomContentInset + Ui.headerHeight),
-                    ),
+            ScrollBarLazyColumn(
+                Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+                trackPadding = PaddingValues(top = Ui.headerHeight, bottom = host.bottomContentInset + Ui.headerHeight),
                 state = listState,
                 contentPadding = PaddingValues(bottom = host.bottomContentInset),
             ) {

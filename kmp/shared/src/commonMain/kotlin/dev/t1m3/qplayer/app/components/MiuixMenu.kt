@@ -20,9 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,8 +71,6 @@ import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
@@ -267,7 +265,6 @@ private fun MenuLevel(
     }
 }
 
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun MenuColumn(
     entries: List<MenuEntry>,
@@ -283,11 +280,10 @@ private fun MenuColumn(
 ) {
     val scroll = rememberScrollState()
     val scheme = MiuixTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScrollBar(scroll).smoothWheel(scroll).verticalScroll(scroll)
-            .padding(vertical = 6.dp),
+    ScrollBarColumn(
+        state = scroll,
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(vertical = 6.dp),
     ) {
         entries.forEachIndexed { index, entry ->
             when (entry) {

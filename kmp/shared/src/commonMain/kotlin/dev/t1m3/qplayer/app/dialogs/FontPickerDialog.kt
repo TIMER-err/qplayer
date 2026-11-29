@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.dialogs
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,8 +45,6 @@ import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.settings.SettingCard
 import dev.t1m3.qplayer.app.settings.SettingRowFrame
 import dev.t1m3.qplayer.app.shell.PageHost
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 
 /**
  * `FontPickerDialog.qml`: the font choice for the app (`fontPicker.target` empty) or a
@@ -185,7 +182,6 @@ internal fun FontPickerDialog(host: PageHost) {
 }
 
 /** The raised, scrollable list of installed families: 48 dp rows inset 4 from the panel. */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun FontFamilyList(
     families: List<String>,
@@ -198,12 +194,8 @@ private fun FontFamilyList(
     // Typing scrolls the results back to the top.
     LaunchedEffect(query) { listState.scrollToItem(0) }
     Box(modifier.background(Ui.colors.surfaceRaised, RoundedCornerShape(Ui.radiusLg))) {
-        LazyColumn(
-            Modifier
-                .fillMaxSize()
-                .smoothWheel(listState)
-                .padding(4.dp)
-                .verticalScrollBar(listState),
+        ScrollBarLazyColumn(
+            Modifier.fillMaxSize().padding(4.dp),
             state = listState,
         ) {
             itemsIndexed(families, key = { index, family -> "$index:$family" }) { _, family ->

@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -61,8 +60,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 
 /** Root tab 1 (`pages/SearchPage.qml`). */
 @Composable
@@ -350,7 +347,6 @@ private fun runSearchNowFor(search: dev.t1m3.qplayer.app.bridge.SearchBridge, mo
  * The windowed catalog card grid: rows every `cardH + 20`, from `gridTop` 8, columns at
  * `pad + j·(tile + colGap)`, with a scroll bar above the bottom inset.
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 private fun ResultGrid(
     count: Int,
@@ -363,10 +359,9 @@ private fun ResultGrid(
     card: @Composable (Int) -> Unit,
 ) {
     val rows = grid.rows(count)
-    LazyColumn(
-        Modifier.fillMaxSize().smoothWheel(state)
-            .graphicsLayer { this.alpha = alpha }
-            .verticalScrollBar(state, trackPadding = PaddingValues(bottom = bottomInset)),
+    ScrollBarLazyColumn(
+        Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+        trackPadding = PaddingValues(bottom = bottomInset),
         state = state,
         contentPadding = PaddingValues(top = Ui.space2, bottom = bottomInset),
     ) {

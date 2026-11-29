@@ -1,4 +1,4 @@
-// Lyric page renderers (row renderer, fluid backdrop, liquid glass, Tempera) drawing
+// Lyric page renderers (row renderer, fluid backdrop, Tempera) drawing
 // with Skiko's org.jetbrains.skia, the Skia binding Compose Desktop already ships.
 // Desktop JVM only; Android and iOS draw lyrics with their own Compose canvas later.
 //

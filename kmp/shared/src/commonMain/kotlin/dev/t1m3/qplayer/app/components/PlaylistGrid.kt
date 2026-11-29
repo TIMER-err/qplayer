@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -27,8 +26,6 @@ import androidx.compose.ui.zIndex
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.PlaylistItem
 import dev.t1m3.qplayer.app.design.Ui
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -49,7 +46,6 @@ import kotlin.math.roundToInt
  * near its edges, and on release [onMove] (if the slot changed) then [onReorderCommitted]
  * fire once. Any drag is dropped while [pageActive] is false.
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun PlaylistGrid(
     bridge: PlayerBridge,
@@ -140,10 +136,9 @@ fun PlaylistGrid(
                 applyTarget(reorder.floatX + reorder.grab.x, reorder.pointerViewport.y + state.contentY)
             },
         )
-        LazyColumn(
+        ScrollBarLazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .smoothWheel(state.lazyListState)
                 .reorderTracking(
                     reorder,
                     onMove = { pos ->
@@ -153,9 +148,9 @@ fun PlaylistGrid(
                         applyTarget(pos.x, pos.y + state.contentY)
                     },
                     onRelease = { endDrag() },
-                )
-                .verticalScrollBar(state.lazyListState, trackPadding = PaddingValues(bottom = bottomContentInset)),
+                ),
             state = state.lazyListState,
+            trackPadding = PaddingValues(bottom = bottomContentInset),
             contentPadding = PaddingValues(top = top, bottom = bottomPadding + bottomContentInset),
             verticalArrangement = Arrangement.spacedBy(gap),
             userScrollEnabled = !reorder.active,

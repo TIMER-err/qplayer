@@ -19,11 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,7 +36,7 @@ import kotlin.math.cos
  * release. A loading sweep can replace the fill while a track resolves.
  *
  * @param value 0..1 playback position
- * @param sweepPhase 0..1 loading clock, driven by the caller
+ * @param sweepPhase 0..1 loading clock, read during draw
  * @param onScrub the previewed ratio while scrubbing, null once the gesture ends
  * @param onSeek the ratio chosen by a completed gesture (`seekRequested` + `pendingRatio`)
  */
@@ -49,9 +46,10 @@ fun SeekBar(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     sweeping: Boolean = false,
-    sweepPhase: Float = 0f,
+    sweepPhase: () -> Float = { 0f },
     interactive: Boolean = true,
     trackHeight: Dp = 4.dp,
+    showThumb: Boolean = true,
     onScrub: (Float?) -> Unit = {},
 ) {
     val hoverSource = remember { MutableInteractionSource() }
@@ -103,18 +101,17 @@ fun SeekBar(
         val h = trackHeight.toPx() + 2 * focus * 1.dp.toPx()
         val top = (size.height - h) / 2
         val r = CornerRadius(h / 2)
-        val trackPath = Path().apply { addRoundRect(RoundRect(0f, top, size.width, top + h, r)) }
         drawRoundRect(trackColor, Offset(0f, top), Size(size.width, h), r)
-        clipPath(trackPath) {
-            if (!sweeping) {
-                drawRoundRect(accent, Offset(0f, top), Size(size.width * shown, h), r)
-            } else {
-                val bw = size.width * 0.3f
-                val x = -bw + (size.width + bw) * (1f - cos(sweepPhase * PI.toFloat())) / 2f
-                drawRoundRect(accent, Offset(x, top), Size(bw, h), r)
-            }
+        if (sweeping) {
+            val barWidth = size.width * 0.30f
+            // The segment stays inside the track, including when loading first becomes visible.
+            val travel = (1f - cos(sweepPhase() * (2f * PI.toFloat()))) / 2f
+            val x = (size.width - barWidth) * travel
+            drawRoundRect(accent, Offset(x, top), Size(barWidth, h), r)
+        } else if (shown > 0f) {
+            drawRoundRect(accent, Offset(0f, top), Size(size.width * shown.coerceAtMost(1f), h), r)
         }
-        if (focus > 0.01f) {
+        if (showThumb && focus > 0.01f) {
             val knob = 12.dp.toPx()
             val cx = (size.width * shown - knob / 2).coerceIn(0f, (size.width - knob).coerceAtLeast(0f)) + knob / 2
             drawCircle(accent, radius = knob / 2 * focus * (1f + 0.2f * grip), center = Offset(cx, size.height / 2))

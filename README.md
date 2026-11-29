@@ -105,7 +105,11 @@ QPlayer 不内置在线音源。未安装音源插件时，它是本地播放器
 
 ### 发版
 
-KMP 版本的发布流程尚未完成，`.github/workflows/release.yml` 仍对应旧的 QML 构建，首个 KMP 版本发布前需要重写。
+普通分支推送不构建。推送 `v3.0.0` 或 `v3.0.0-rc.1` 这类标签后，[Release](.github/workflows/release.yml) 会构建 Android、Linux x64、Windows x64 和 macOS arm64。所有产物齐备后才发布；带预发布后缀的标签不会设为 Latest。
+
+在 Actions → Release → Run workflow 中选择 `all` 或单个平台。手动运行只上传 Actions 产物，不创建标签或发布。请在默认分支包含新版工作流后使用此入口。
+
+正式发版可用附注标签填写中文更新说明，按 `### 新功能`、`### 优化`、`### 修复` 分节。工作流会自动加上 `Full Changelog` 链接。
 
 
 ## 致谢

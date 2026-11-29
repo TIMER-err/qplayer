@@ -79,9 +79,9 @@ import dev.t1m3.qplayer.app.shell.UpdateProgressPill
 import dev.t1m3.qplayer.app.shell.bottomNavBarHeight
 import dev.t1m3.qplayer.app.shell.rememberAppActions
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /**
  * Root of the Compose UI shared by every platform: the `Main.qml` shell. Root tabs,
@@ -329,7 +329,7 @@ fun QPlayerApp(
                 if (!wide) {
                     BottomNav(
                         items = navItems,
-                        currentIndex = nav.page,
+                        currentIndex = if (liquidGlass) nav.nextPage else nav.page,
                         bottomInset = insets.bottom,
                         liquidGlass = liquidGlass,
                         backdrop = backdrop,

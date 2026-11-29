@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.bridge;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.junit.Test;
 
@@ -99,62 +100,79 @@ public class ReleaseUpdateCheckerTest {
     }
 
     @Test
-    public void stableUpdateFromRcContainsNotesAndFirstMatchingRawApk() throws Exception {
-        String first = "https://github.com/TIMER-err/qplayer/releases/download/v1.9.3/first.apk";
-        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url ->
-                release("[null,{\"name\":\"desktop.exe\",\"browser_download_url\":\"desktop\"},"
-                        + "{\"name\":\"first.APK\",\"browser_download_url\":\"" + first + "\"},"
-                        + "{\"name\":\"second.apk\",\"browser_download_url\":\"second\"}]"));
+    public void stableUpdateFromRcContainsNotesAndTheCompatibleApk() throws Exception {
+        String name = "QPlayer-1.9.3-android-universal.apk";
+        String url = assetUrl(name);
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(ignored -> release(assets(
+                "QPlayer-1.9.3-android-arm64-v8a.apk", "misc.apk", name)));
 
-        ReleaseUpdateChecker.Update update = checker.check("1.9.3-rc.2", true, null)
+        ReleaseUpdateChecker.Update update = checker.check("1.9.3-rc.2", true,
+                UpdateTarget.android(new String[]{"x86_64"}))
                 .orElseThrow(() -> new AssertionError("expected update"));
 
         assertEquals("1.9.3", update.version());
         assertEquals("release notes", update.notes());
-        assertEquals(first, update.assetUrl());
-        assertEquals(first, update.browserUrl());
+        assertEquals(url, update.assetUrl());
+        assertEquals(url, update.browserUrl());
     }
 
     @Test
-    public void desktopMatcherSelectsItsFirstAssetInReleaseOrder() throws Exception {
-        List<String> matchedNames = new ArrayList<>();
-        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(
-                "[{\"name\":\"android.apk\",\"browser_download_url\":\"apk\"},"
-                        + "{\"name\":\"linux.AppImage\",\"browser_download_url\":\"linux\"},"
-                        + "{\"name\":\"other.AppImage\",\"browser_download_url\":\"other\"}]"));
+    public void desktopUsesTheReleaseVersionAndExactPlatformArchitectureAndFormat() throws Exception {
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(assets(
+                "QPlayer-1.9.2-linux-x64.AppImage",
+                "QPlayer-1.9.3-rc.1-linux-arm64.AppImage",
+                "QPlayer-1.9.3-rc.1-linux-x64.deb",
+                "QPlayer-1.9.3-rc.1-linux-x64.AppImage",
+                "QPlayer-1.9.3-rc.1-windows-x64-portable.zip",
+                "QPlayer-1.9.3-rc.1-windows-arm64-setup.exe",
+                "QPlayer-1.9.3-rc.1-windows-x64.exe",
+                "QPlayer-1.9.3-rc.1-windows-x64-setup.exe",
+                "QPlayer-1.9.3-rc.1-macos-x64.dmg",
+                "QPlayer-1.9.3-rc.1-macos-arm64.dmg")).replace("v1.9.3", "v1.9.3-rc.1"));
 
-        ReleaseUpdateChecker.Update update = checker.check("1.9.2", false, name -> {
-            matchedNames.add(name);
-            return name.endsWith(".AppImage");
-        }).orElseThrow(() -> new AssertionError("expected update"));
+        assertAsset(checker, UpdateTarget.desktop("Linux", "amd64", true), "QPlayer-1.9.3-rc.1-linux-x64.AppImage");
+        assertAsset(checker, UpdateTarget.desktop("Linux", "x86_64", false), "QPlayer-1.9.3-rc.1-linux-x64.deb");
+        assertAsset(checker, UpdateTarget.desktop("Windows 11", "amd64", false), "QPlayer-1.9.3-rc.1-windows-x64-setup.exe");
+        assertAsset(checker, UpdateTarget.desktop("Mac OS X", "aarch64", false), "QPlayer-1.9.3-rc.1-macos-arm64.dmg");
+    }
 
-        assertEquals(Arrays.asList("android.apk", "linux.AppImage"), matchedNames);
-        assertEquals("linux", update.assetUrl());
-        assertEquals("linux", update.browserUrl());
+    @Test
+    public void historicalAssetsStillMatchTheirOriginalPlatformAndArchitecture() throws Exception {
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(assets(
+                "QPlayer-android.apk", "QPlayer-linux-x64.AppImage",
+                "QPlayer-windows-x64-setup.exe", "QPlayer-macos-arm64.dmg")));
+
+        assertAsset(checker, UpdateTarget.android(new String[]{"arm64-v8a", "armeabi-v7a"}), "QPlayer-android.apk");
+        assertAsset(checker, UpdateTarget.desktop("Linux", "amd64", true), "QPlayer-linux-x64.AppImage");
+        assertAsset(checker, UpdateTarget.desktop("Windows 10", "amd64", false), "QPlayer-windows-x64-setup.exe");
+        assertAsset(checker, UpdateTarget.desktop("Mac OS X", "arm64", false), "QPlayer-macos-arm64.dmg");
+
+        for (UpdateTarget target : new UpdateTarget[]{
+                UpdateTarget.android(new String[]{"x86_64"}),
+                UpdateTarget.desktop("Linux", "aarch64", true),
+                UpdateTarget.desktop("Mac OS X", "x86_64", false)}) {
+            assertBrowserFallback(checker, target);
+        }
     }
 
     @Test
     public void releasePageIsBrowserFallbackWhenHostAssetIsMissing() throws Exception {
-        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(
-                "[{\"name\":\"desktop.exe\",\"browser_download_url\":\"desktop\"}]"));
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(assets(
+                "QPlayer-1.9.3-android-universal.apk", "QPlayer-1.9.3-linux-x64.deb", "unrelated.exe")));
 
-        ReleaseUpdateChecker.Update update = checker.check("1.9.2", false, null)
-                .orElseThrow(() -> new AssertionError("expected update"));
-
-        assertEquals("", update.assetUrl());
-        assertEquals(RELEASE_PAGE, update.browserUrl());
+        assertBrowserFallback(checker, UpdateTarget.android(new String[]{"riscv64"}));
+        assertBrowserFallback(checker, UpdateTarget.desktop("Linux", "x86_64", true));
+        assertBrowserFallback(checker, UpdateTarget.desktop("Linux", "riscv64", false));
+        assertBrowserFallback(checker, null);
     }
 
     @Test
-    public void firstMatchingAssetWithoutUrlStillUsesReleasePage() throws Exception {
+    public void missingPackageUrlDoesNotSelectAnIncompatibleAsset() throws Exception {
         ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(
-                "[{\"name\":\"first.apk\"},{\"name\":\"second.apk\",\"browser_download_url\":\"second\"}]"));
+                "[{\"name\":\"QPlayer-1.9.3-android-universal.apk\"},"
+                        + "{\"name\":\"other.apk\",\"browser_download_url\":\"other\"}]"));
 
-        ReleaseUpdateChecker.Update update = checker.check("1.9.2", false, null)
-                .orElseThrow(() -> new AssertionError("expected update"));
-
-        assertEquals("", update.assetUrl());
-        assertEquals(RELEASE_PAGE, update.browserUrl());
+        assertBrowserFallback(checker, UpdateTarget.android(new String[]{"arm64-v8a"}));
     }
 
     @Test
@@ -171,17 +189,15 @@ public class ReleaseUpdateCheckerTest {
     }
 
     @Test
-    public void noUpdateDoesNotSelectAssetsOrRetryAValidRelease() throws Exception {
+    public void alreadyCurrentDoesNotRetryAValidRelease() throws Exception {
         List<String> requested = new ArrayList<>();
         ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> {
             requested.add(url);
             return release("[]");
         });
 
-        Optional<ReleaseUpdateChecker.Update> update = checker.check("1.9.3-debug", false, name -> {
-            fail("asset matcher must not run for an already current release");
-            return false;
-        });
+        Optional<ReleaseUpdateChecker.Update> update = checker.check("1.9.3-debug", false,
+                UpdateTarget.android(new String[]{"arm64-v8a"}));
 
         assertFalse(update.isPresent());
         assertEquals(Arrays.asList(RELEASE_API), requested);
@@ -256,6 +272,33 @@ public class ReleaseUpdateCheckerTest {
                 assertEquals("current version is unset", expected.getMessage());
             }
         }
+    }
+
+    private static void assertAsset(ReleaseUpdateChecker checker, UpdateTarget target, String name) throws IOException {
+        ReleaseUpdateChecker.Update update = checker.check("1.9.2", false, target).orElseThrow();
+        assertEquals(assetUrl(name), update.assetUrl());
+        assertEquals(assetUrl(name), update.browserUrl());
+    }
+
+    private static void assertBrowserFallback(ReleaseUpdateChecker checker, UpdateTarget target) throws IOException {
+        ReleaseUpdateChecker.Update update = checker.check("1.9.2", false, target).orElseThrow();
+        assertEquals("", update.assetUrl());
+        assertEquals(RELEASE_PAGE, update.browserUrl());
+    }
+
+    private static String assets(String... names) {
+        JsonArray assets = new JsonArray();
+        for (String name : names) {
+            JsonObject asset = new JsonObject();
+            asset.addProperty("name", name);
+            asset.addProperty("browser_download_url", assetUrl(name));
+            assets.add(asset);
+        }
+        return assets.toString();
+    }
+
+    private static String assetUrl(String name) {
+        return "https://downloads.example.invalid/" + name;
     }
 
     private static String release(String assets) {

@@ -35,7 +35,7 @@ kotlin {
             api(libs.compose.ui)
             api(libs.miuix.ui)
             api(libs.miuix.icons)
-            api(libs.miuix.glass)
+            api(libs.miuix.blur)
             api(libs.kotlinx.coroutines.core)
             // ByteArray.decodeToImageBitmap for covers the core hands over as bytes.
             implementation(libs.compose.components.resources)

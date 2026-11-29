@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.app.dialogs
 
-import dev.t1m3.qplayer.app.components.smoothWheel
+import dev.t1m3.qplayer.app.components.ScrollBarColumn
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.rememberScrollState
 import dev.t1m3.qplayer.app.design.BasicText
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -57,8 +56,6 @@ import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.shell.BackPriority
 import dev.t1m3.qplayer.app.shell.ShellBackHandler
 import kotlinx.coroutines.flow.collectLatest
-import top.yukonga.miuix.kmp.basic.verticalScrollBar
-import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -108,7 +105,6 @@ private const val ResizeMs = 240
  * [closeOnEscape]). While on screen it consumes Back at [backPriority] even when
  * [closeOnEscape] is false. [onClosed] runs once the exit motion ends (QML `closed`).
  */
-@OptIn(ExperimentalScrollBarApi::class)
 @Composable
 fun MiuixDialog(
     show: Boolean,
@@ -239,12 +235,11 @@ fun MiuixDialog(
 
             Layout(
                 content = {
-                    Column(
-                        Modifier
-                            .verticalScrollBar(scroll)
-                            .drawWithContent {
-                                clipRect(bottom = viewportPx.floatValue) { this@drawWithContent.drawContent() }
-                            }.smoothWheel(scroll).verticalScroll(scroll),
+                    ScrollBarColumn(
+                        state = scroll,
+                        modifier = Modifier.drawWithContent {
+                            clipRect(bottom = viewportPx.floatValue) { this@drawWithContent.drawContent() }
+                        },
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         if (icon.isNotEmpty()) {
