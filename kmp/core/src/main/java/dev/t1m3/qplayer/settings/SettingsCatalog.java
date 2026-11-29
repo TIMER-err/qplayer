@@ -567,6 +567,24 @@ public final class SettingsCatalog {
                 .onlyOn(DESKTOP)
                 .group("folders")
                 .build());
+        out.add(SettingSpec.path("downloadFolder", LOCAL, "settings.downloadFolder.title", "")
+                .desc("settings.downloadFolder.desc")
+                .onlyOn(DESKTOP)
+                .group("folders")
+                .build());
+        out.add(SettingSpec.action("chooseDownloadFolder", LOCAL, "settings.downloadFolder.title",
+                        "settings.downloadFolder.choose")
+                .provider("downloadFolder")
+                .onlyOn(ANDROID)
+                .group("folders")
+                .build());
+        for (String platform : new String[] { DESKTOP, ANDROID }) {
+            out.add(SettingSpec.action("resetDownloadFolder", LOCAL, "settings.downloadFolder.reset",
+                            "settings.downloadFolder.resetButton")
+                    .onlyOn(platform)
+                    .group("folders")
+                    .build());
+        }
 
         // ---- 关于 -----------------------------------------------------------
         // GitHub mirror used to sit under 播放 even though it only accelerates

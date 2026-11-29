@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
+import dev.t1m3.qplayer.android.kmp.files.AndroidSongDownloads
 import dev.t1m3.qplayer.android.kmp.update.UpdateInstaller
 import dev.t1m3.qplayer.app.HostDirectoryPicker
 import dev.t1m3.qplayer.app.HostServices
@@ -27,6 +28,7 @@ import java.util.concurrent.Executor
  */
 class AndroidHostServices(private val context: Context) : HostServices {
     private val main = Handler(Looper.getMainLooper())
+    private val songDownloads = AndroidSongDownloads(context)
 
     @Volatile
     private var activity: WeakReference<Activity>? = null
@@ -92,6 +94,7 @@ class AndroidHostServices(private val context: Context) : HostServices {
         controller.setFileSavePicker { suggestedFileName, mimeType, writer ->
             AndroidFilePickers.saveAudioFile(suggestedFileName, mimeType, writer)
         }
+        controller.setSongSave(songDownloads::save)
         controller.setWebLoginLauncher { loginUrl, cookieUrl, credentialCookieName, providerName ->
             AndroidFilePickers.launchWebLogin(controller, loginUrl, cookieUrl, credentialCookieName, providerName)
         }
@@ -118,6 +121,11 @@ class AndroidHostServices(private val context: Context) : HostServices {
      */
     fun bindSettings(settings: SettingsCore, ownerTasks: Executor) {
         ownerTasks.execute {
+            settings.registerInfo("downloadFolder", songDownloads::folderLabel)
+            settings.registerAction("chooseDownloadFolder") {
+                AndroidFilePickers.pickDownloadFolder(songDownloads::chooseFolder)
+            }
+            settings.registerAction("resetDownloadFolder", songDownloads::resetFolder)
             settings.onChange(SettingsCatalog.OVERLAY_LYRIC_KEY) { value ->
                 if (value == true) main.post { requestOverlayPermission() }
             }

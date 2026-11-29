@@ -13,6 +13,7 @@ import dev.t1m3.qplayer.cache.MediaMetaIndex;
 import dev.t1m3.qplayer.cache.MediaPlaylistCacheIndex;
 import dev.t1m3.qplayer.i18n.I18n;
 import dev.t1m3.qplayer.library.LibraryScanner;
+import dev.t1m3.qplayer.lyric.LyricExport;
 import dev.t1m3.qplayer.lyric.LyricLine;
 import dev.t1m3.qplayer.lyric.LyricParser;
 import dev.t1m3.qplayer.lyric.TtmlParser;
@@ -24,6 +25,7 @@ import dev.t1m3.qplayer.media.HomeSection;
 import dev.t1m3.qplayer.media.LoginChallenge;
 import dev.t1m3.qplayer.media.LoginMethod;
 import dev.t1m3.qplayer.media.MediaId;
+import dev.t1m3.qplayer.media.LyricsPayload;
 import dev.t1m3.qplayer.media.Page;
 import dev.t1m3.qplayer.media.Playlist;
 import dev.t1m3.qplayer.media.ProviderHome;
@@ -196,6 +198,7 @@ public final class PlayerController {
     private final PluginSetupState pluginSetupState = new PluginSetupState();
     private volatile PluginPicker pluginPicker;
     private volatile FileSavePicker fileSavePicker;
+    private FileSavePicker songSave;
     private volatile VerifiedPluginPackage pendingPluginPackage;
     private volatile boolean pendingPluginPackageTemporary;
 
@@ -1726,13 +1729,14 @@ public final class PlayerController {
             // A playerAction contribution always opens its plugin dialog first.
             // Close it so the host quality sheet is not buried underneath.
             closePluginDialog();
-            FileSavePicker picker = fileSavePicker;
+            Track track = findTrackForMedia(mediaId);
+            FileSavePicker picker = track != null && track.source == Track.Source.LOCAL
+                    ? fileSavePicker : songSave;
             if (picker == null) {
                 completeDownloadChoice(CompletableFuture.completedFuture(Boolean.FALSE));
                 showToast(I18n.tr("toast.download.unsupported"));
                 return;
             }
-            Track track = findTrackForMedia(mediaId);
             if (track != null && track.source == Track.Source.LOCAL) {
                 String local =
                         track.filePath != null && !track.filePath.isEmpty()
@@ -1791,16 +1795,16 @@ public final class PlayerController {
      */
     public CompletableFuture<Boolean> downloadMediaSongAtQuality(String mediaId, String quality) {
         synchronized (ControllerLock.MONITOR) {
-            FileSavePicker picker = fileSavePicker;
-            if (picker == null) {
-                showToast(I18n.tr("toast.download.unsupported"));
-                return CompletableFuture.completedFuture(Boolean.FALSE);
-            }
             final MediaId id;
             try {
                 id = MediaId.parse(mediaId).requireKind(dev.t1m3.qplayer.media.MediaKind.SONG);
             } catch (IllegalArgumentException error) {
                 showToast(I18n.tr("toast.id.song"));
+                return CompletableFuture.completedFuture(Boolean.FALSE);
+            }
+            FileSavePicker picker = "local".equals(id.provider()) ? fileSavePicker : songSave;
+            if (picker == null) {
+                showToast(I18n.tr("toast.download.unsupported"));
                 return CompletableFuture.completedFuture(Boolean.FALSE);
             }
             Track known = findTrackForMedia(mediaId);
@@ -1939,28 +1943,29 @@ public final class PlayerController {
                                             1024L * 1024L * 1024L,
                                             120_000,
                                             true)
-                                    .whenCompleteAsync(
-                                            (ok, error) -> {
-                                                boolean success =
-                                                        error == null && Boolean.TRUE.equals(ok);
-                                                if (success) embedDownloadTags(id, track, path);
-                                                if (done != null) done.accept(success);
+                                    .thenApplyAsync(
+                                            ok -> {
+                                                if (Boolean.TRUE.equals(ok)) saveDownloadedLyricsAndTags(id, track, path);
+                                                return ok;
                                             },
-                                            ioWorker);
+                                            ioWorker)
+                                    .whenComplete((ok, error) ->
+                                            done.accept(error == null && Boolean.TRUE.equals(ok)));
                         });
         observeFileSave(saved);
         return saved;
     }
 
-    private void embedDownloadTags(MediaId id, Track track, String path) {
+    private void saveDownloadedLyricsAndTags(MediaId id, Track track, String path) {
         try {
+            LyricsPayload payload = loadLyricsForDownload(id);
+            LyricExport.write(java.nio.file.Paths.get(path), payload);
             byte[] cover = loadCoverBytesForDownload(id, track);
-            String lyrics = loadLyricTextForDownload(id);
             metadataReader.writeTags(path,
                     track.title != null ? track.title : "",
                     track.artist != null ? track.artist : "",
                     track.album != null ? track.album : "",
-                    cover, lyrics);
+                    cover, lyricText(payload));
         } catch (Throwable error) {
             Logger.warn("download tags failed for {}: {}", path, safeMessage(error));
         }
@@ -1991,23 +1996,25 @@ public final class PlayerController {
         return null;
     }
 
-    private String loadLyricTextForDownload(MediaId id) {
-        if (!pluginHasCapability(id.provider(), ProviderCapability.LYRICS)) return "";
+    private LyricsPayload loadLyricsForDownload(MediaId id) {
+        if (!pluginHasCapability(id.provider(), ProviderCapability.LYRICS)) return null;
         try {
-            dev.t1m3.qplayer.media.LyricsPayload payload = pluginProviders.lyrics(id)
+            return pluginProviders.lyrics(id)
                     .get(12, java.util.concurrent.TimeUnit.SECONDS);
-            return lyricText(payload);
-        } catch (Throwable error) {
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception error) {
             Logger.warn("download lyric fetch failed: {}", safeMessage(error));
-            return "";
+            return null;
         }
     }
 
-    static String lyricText(dev.t1m3.qplayer.media.LyricsPayload payload) {
+    static String lyricText(LyricsPayload payload) {
         if (payload == null || payload.assets == null) return "";
         String original = "";
         String fallback = "";
-        for (dev.t1m3.qplayer.media.LyricsPayload.Asset asset : payload.assets) {
+        for (LyricsPayload.Asset asset : payload.assets) {
             if (asset == null || asset.text == null || asset.text.isEmpty()) continue;
             String role = asset.role == null ? "original" : asset.role;
             if ("original".equals(role) && original.isEmpty()) original = asset.text;
@@ -2559,6 +2566,13 @@ public final class PlayerController {
     public void setFileSavePicker(FileSavePicker picker) {
         synchronized (ControllerLock.MONITOR) {
             this.fileSavePicker = picker;
+        }
+    }
+
+    /** The host saves songs with their lyric files to the configured download destination. */
+    public void setSongSave(FileSavePicker save) {
+        synchronized (ControllerLock.MONITOR) {
+            songSave = save;
         }
     }
 

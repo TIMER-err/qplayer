@@ -5,8 +5,11 @@ import dev.t1m3.qplayer.app.HostDirectoryPicker
 import dev.t1m3.qplayer.app.HostServices
 import dev.t1m3.qplayer.app.HostWindow
 import dev.t1m3.qplayer.app.bridge.HostWindowState
+import dev.t1m3.qplayer.bridge.ControllerLock
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.desktop.kmp.files.DesktopFilePickers
+import dev.t1m3.qplayer.settings.SettingsCore
+import dev.t1m3.qplayer.store.SongDownload
 import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.nio.file.Paths
 
 /** The window's UI thread (Compose desktop posts to AWT's event queue, even under Tao). */
 internal val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -65,7 +69,8 @@ class DesktopHostServices(private val hideToTray: () -> Unit) : HostServices {
      * Installs the controller's own host hooks: clipboard, playlist cover, plugin import,
      * audio save, playlist import/export and the web login launchers.
      */
-    fun installControllerHooks(controller: PlayerController) {
+    fun installControllerHooks(controller: PlayerController, settings: SettingsCore) {
+        settings.registerAction("resetDownloadFolder") { settings.put("downloadFolder", "") }
         controller.setClipboard { text -> uiScope.launch { clipboardSink?.invoke(text) } }
         controller.setCoverPicker { playlistKey ->
             DesktopFilePickers.pickPlaylistCover { path -> controller.setPlaylistCover(playlistKey, path) }
@@ -75,6 +80,18 @@ class DesktopHostServices(private val hideToTray: () -> Unit) : HostServices {
         }
         controller.setFileSavePicker { suggestedFileName, mimeType, writer ->
             DesktopFilePickers.saveAudioFile(suggestedFileName, mimeType, writer)
+        }
+        controller.setSongSave { filename, _, writer ->
+            val (downloadFolder, musicFolder) = synchronized(ControllerLock.MONITOR) {
+                settings.str("downloadFolder") to settings.str("musicFolder")
+            }
+            val folder = if (downloadFolder.isNotBlank()) {
+                Paths.get(downloadFolder)
+            } else {
+                val music = musicFolder.ifBlank { Paths.get(System.getProperty("user.home", "."), "Music").toString() }
+                Paths.get(music).resolve("QPlayer")
+            }
+            SongDownload.save(filename, writer) { audio, lyrics -> SongDownload.saveToFolder(folder, audio, lyrics) }
         }
         controller.setPlaylistFileBridge(object : PlayerController.PlaylistFileBridge {
             override fun open(onPicked: java.util.function.Consumer<String>) {

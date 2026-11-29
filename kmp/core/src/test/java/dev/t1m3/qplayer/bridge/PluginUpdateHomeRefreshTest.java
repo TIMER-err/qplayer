@@ -1,17 +1,20 @@
 package dev.t1m3.qplayer.bridge;
 
 import com.google.gson.Gson;
+import com.sun.net.httpserver.HttpServer;
 import dev.t1m3.qplayer.audio.AudioBackend;
 import dev.t1m3.qplayer.media.Playlist;
 import dev.t1m3.qplayer.netease.NeteaseClient;
 import dev.t1m3.qplayer.plugin.PluginManifest;
 import dev.t1m3.qplayer.plugin.PluginPackageVerifier;
 import dev.t1m3.qplayer.store.AppDirs;
+import dev.t1m3.qplayer.store.SongDownload;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,10 +23,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /** Installing a newer build of the already-primary source must republish home
@@ -52,6 +57,44 @@ public class PluginUpdateHomeRefreshTest {
             assertEquals("update republishes home without restart",
                     "V2", awaitPlaylistName(controller, "V2"));
         } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    @Test
+    public void songDownloadSavesAudioAndLyricsThroughTheHostWithoutAFilePicker() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] audio = "test audio".getBytes(StandardCharsets.UTF_8);
+        http.createContext("/song.mp3", exchange -> {
+            try {
+                exchange.sendResponseHeaders(200, audio.length);
+                exchange.getResponseBody().write(audio);
+            } finally {
+                exchange.close();
+            }
+        });
+        http.start();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("download-profile").toPath();
+            AppDirs.setBase(base.toString());
+            controller = new PlayerController(new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            Path destination = base.resolve("Music").resolve("QPlayer");
+            controller.setSongSave((name, mime, writer) -> SongDownload.save(name, writer,
+                    (file, lyrics) -> SongDownload.saveToFolder(destination, file, lyrics)));
+            String url = "http://127.0.0.1:" + http.getAddress().getPort() + "/song.mp3";
+            install(controller, packageFile("download.qplug", "1.0.0", "Songs", url), "1.0.0");
+
+            assertTrue(controller.downloadMediaSongAtQuality("fixture:song:1", "standard")
+                    .get(10, TimeUnit.SECONDS));
+            assertEquals("test audio", Files.readString(destination.resolve("audio.mp3")));
+            assertEquals("[00:01.00]Test lyrics", Files.readString(destination.resolve("audio.lrc")));
+        } finally {
+            http.stop(0);
             if (controller != null) lifecycle.close(controller);
             AppDirs.setBase(oldBase);
             AppDirs.setCacheBase(oldCacheBase);
@@ -155,6 +198,10 @@ public class PluginUpdateHomeRefreshTest {
     }
 
     private Path packageFile(String name, String version, String playlistName) throws Exception {
+        return packageFile(name, version, playlistName, null);
+    }
+
+    private Path packageFile(String name, String version, String playlistName, String streamUrl) throws Exception {
         PluginManifest manifest = new PluginManifest();
         manifest.schemaVersion = 1;
         manifest.id = "fixture";
@@ -162,10 +209,19 @@ public class PluginUpdateHomeRefreshTest {
         manifest.version = version;
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("home");
+        String extraHandlers = "";
+        if (streamUrl != null) {
+            manifest.capabilities.addAll(List.of("resolveStream", "lyrics"));
+            manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+            manifest.networkDomains = List.of("127.0.0.1");
+            extraHandlers = ", resolveStream: function() { return { url: '" + streamUrl + "', mimeType: 'audio/mpeg' }; },"
+                    + " lyrics: function() { return { assets: [ { format: 'lrc', text: '[00:01.00]Test lyrics' } ] }; }";
+        }
         byte[] manifestBytes = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
         byte[] scriptBytes = ("module.exports = { handlers: {\n"
                 + " home: function() { return { songs: [], sections: [],"
                 + " playlists: [ { id: 'p1', name: '" + playlistName + "' } ] }; }\n"
+                + extraHandlers
                 + "} };\n").getBytes(StandardCharsets.UTF_8);
         Map<String, String> hashes = new LinkedHashMap<>();
         hashes.put("plugin.json", hex(MessageDigest.getInstance("SHA-256").digest(manifestBytes)));

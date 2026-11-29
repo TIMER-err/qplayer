@@ -460,7 +460,8 @@ it and can resume a pending natural-end advance.
 
 `files.downloadCurrent` acts on the currently playing song, even if it belongs
 to another source. It closes the plugin dialog, opens the host quality sheet,
-then uses the selected source's `resolveStream` and the host save dialog.
+then uses the selected source's `resolveStream` and saves to the download folder
+configured in QPlayer. Available lyrics are saved alongside the audio.
 Local tracks use the host's local-copy path. It rejects when no current song
 exists. Cancellation, unavailable saving, or a superseding download request can
 resolve false; save/resolve failures can reject. Cover and lyrics are embedded

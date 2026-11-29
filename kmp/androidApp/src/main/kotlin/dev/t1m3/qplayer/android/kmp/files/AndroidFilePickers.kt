@@ -42,11 +42,13 @@ object AndroidFilePickers {
     private var fontLauncher: ActivityResultLauncher<Intent>? = null
     private var pluginLauncher: ActivityResultLauncher<Intent>? = null
     private var audioSaveLauncher: ActivityResultLauncher<Intent>? = null
+    private var downloadFolderLauncher: ActivityResultLauncher<Intent>? = null
     private var webLoginLauncher: ActivityResultLauncher<Intent>? = null
     private var onCoverPicked: ((ByteArray, String) -> Unit)? = null
     private var onFontPicked: ((ByteArray, String) -> Unit)? = null
     private var onPluginPicked: ((String) -> Unit)? = null
     private var pendingAudioSave: AudioSaveRequest? = null
+    private var onDownloadFolderPicked: ((Uri) -> Unit)? = null
     private var webLoginController: PlayerController? = null
 
     @Volatile
@@ -66,6 +68,11 @@ object AndroidFilePickers {
         pluginLauncher = activity.registerForActivityResult(contract, ::onPluginResult)
         audioSaveLauncher = activity.registerForActivityResult(contract, ::onAudioSaveResult)
         webLoginLauncher = activity.registerForActivityResult(contract, ::onWebLoginResult)
+        downloadFolderLauncher = activity.registerForActivityResult(contract) { result ->
+            val callback = onDownloadFolderPicked
+            onDownloadFolderPicked = null
+            pickedUri(result)?.let { callback?.invoke(it) }
+        }
         resolver = activity.applicationContext.contentResolver
         webAuthScript?.shutdown()
         webAuthScript = AndroidWebAuthScript(activity)
@@ -82,6 +89,7 @@ object AndroidFilePickers {
         if (!destroyed.isChangingConfigurations) {
             for (request in audioSaves) request.cancel()
             pendingAudioSave = null
+            onDownloadFolderPicked = null
         }
         webAuthScript?.shutdown()
         webAuthScript = null
@@ -89,6 +97,7 @@ object AndroidFilePickers {
         fontLauncher = null
         pluginLauncher = null
         audioSaveLauncher = null
+        downloadFolderLauncher = null
         webLoginLauncher = null
         activity = null
     }
@@ -132,6 +141,17 @@ object AndroidFilePickers {
         main.post {
             onPluginPicked = onPicked
             launch(pluginLauncher, intent, "no document provider to pick a plugin")
+        }
+    }
+
+    fun pickDownloadFolder(onPicked: (Uri) -> Unit) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        main.post {
+            onDownloadFolderPicked = onPicked
+            launch(downloadFolderLauncher, intent, "no document provider to pick a download folder")
         }
     }
 
