@@ -66,8 +66,10 @@ source and build recipe; see [FFmpeg-NOTICE](desktopAudio/src/main/native/FFmpeg
 
 [Release](../.github/workflows/release.yml) runs on a version tag push or when
 started manually. For a manual run, choose `all` or one platform. Manual runs
-upload Actions artifacts without publishing. A tag push publishes after all
-builds pass. A prerelease tag, such as `v3.0.0-rc1`, does not become Latest.
+upload Actions artifacts without publishing. A tag push makes each platform's
+downloads public as soon as that platform passes. Until all packages are ready,
+a stable tag is shown as a prerelease so it cannot replace the current Latest.
+Prerelease tags, such as `v3.0.0-rc1`, are never promoted to stable.
 
 For release notes, use `### 新功能`, `### 优化`, and `### 修复`, followed by the
 `Full Changelog` compare link.

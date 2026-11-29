@@ -25,6 +25,8 @@ jobs:
   plan:
     if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       targets: ${{ steps.select.outputs.targets }}
       version: ${{ steps.select.outputs.version }}
@@ -60,10 +62,86 @@ jobs:
             echo "asset_prefix=QPlayer-${version:-dev-${GITHUB_SHA:0:7}}"
           } >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v5
+        if: github.event_name == 'push' || inputs.platform != 'android'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the corresponding FFmpeg source
+        if: github.event_name == 'push' || inputs.platform != 'android'
+        env:
+          ASSET_PREFIX: ${{ steps.select.outputs.asset_prefix }}
+        run: |
+          recipe=kmp/desktopAudio/src/main/native/FFmpeg.cmake
+          version=$(awk '$1 == "set(ffmpeg_version" {sub(/\)$/, "", $2); print $2}' "$recipe")
+          checksum=$(awk '$1 == "set(ffmpeg_sha256" {sub(/\)$/, "", $2); print $2}' "$recipe")
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)+$ && "$checksum" =~ ^[a-f0-9]{64}$ ]]
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          source_dir="ffmpeg-$version"
+          curl --fail --silent --show-error --location \
+            "https://ffmpeg.org/releases/$source_dir.tar.xz" -o "$tmp/upstream.tar.xz"
+          printf '%s  %s\n' "$checksum" "$tmp/upstream.tar.xz" | sha256sum --check
+          tar -xJf "$tmp/upstream.tar.xz" -C "$tmp"
+          cp "$recipe" "$tmp/$source_dir/QPlayer-FFmpeg.cmake"
+          cp kmp/desktopAudio/src/main/native/FFmpeg-NOTICE.txt "$tmp/$source_dir/"
+          tar -C "$tmp" -cf - "$source_dir" | xz -1 > "$RUNNER_TEMP/$ASSET_PREFIX-ffmpeg-source.tar.xz"
+
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'workflow_dispatch' && inputs.platform != 'android'
+        with:
+          name: ${{ steps.select.outputs.asset_prefix }}-ffmpeg-source
+          path: ${{ runner.temp }}/${{ steps.select.outputs.asset_prefix }}-ffmpeg-source.tar.xz
+          if-no-files-found: error
+
+      - name: Prepare a tagged release and attach FFmpeg source
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          ASSET_PREFIX: ${{ steps.select.outputs.asset_prefix }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" --json isDraft >/dev/null; then
+            tag="refs/tags/$RELEASE_TAG"
+            previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null ||
+              git rev-list --first-parent --max-parents=0 "$tag")
+            notes="$RUNNER_TEMP/qplayer-release-notes.md"
+            if [[ "$(git cat-file -t "$tag")" == tag ]]; then
+              git cat-file tag "$tag" | sed '1,/^$/d; /^-----BEGIN .* SIGNATURE-----$/,$d' > "$notes"
+            fi
+            if [[ ! -s "$notes" ]]; then
+              git log --no-merges --format='- %s (%h)' "$previous..$tag" | awk '
+                /^- feat[(!:]/ { features = features $0 ORS; next }
+                /^- fix[(!:]/  { fixes = fixes $0 ORS; next }
+                { changes = changes $0 ORS }
+                END {
+                  printf "### 新功能\n\n%s\n", features ? features : "无。\n"
+                  printf "### 优化\n\n%s\n", changes ? changes : "无。\n"
+                  printf "### 修复\n\n%s", fixes ? fixes : "无。\n"
+                }
+              ' > "$notes"
+            fi
+            printf '\n桌面版使用 [FFmpeg](https://ffmpeg.org/) 提供的库，许可为 [LGPL 2.1 或更高版本](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)。[下载对应源码与构建参数](%s/%s/releases/download/%s/%s-ffmpeg-source.tar.xz)。\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$ASSET_PREFIX" >> "$notes"
+            printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG" >> "$notes"
+            gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease --latest=false \
+              --title "$RELEASE_TAG" --notes-file "$notes"
+          fi
+          asset="$ASSET_PREFIX-ffmpeg-source.tar.xz"
+          existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
+          if ! grep -Fxq "$asset" <<< "$existing"; then
+            gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/$asset" --clobber
+          fi
+
   build:
     name: Build ${{ matrix.artifact }}
     needs: plan
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -237,17 +315,6 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             stage deb
             stage AppImage
-            ffmpeg=desktopAudio/build/native-audio/cmake/ffmpeg
-            tmp=$(mktemp -d)
-            trap 'rm -rf -- "$tmp"' EXIT
-            archives=("$ffmpeg"/download/ffmpeg-*.tar.xz)
-            [[ ${#archives[@]} == 1 && -s "${archives[0]}" ]]
-            tar -xJf "${archives[0]}" -C "$tmp"
-            source_dir="$tmp/$(basename "${archives[0]}" .tar.xz)"
-            cp desktopAudio/src/main/native/FFmpeg.cmake "$source_dir/QPlayer-FFmpeg.cmake"
-            cp desktopAudio/src/main/native/FFmpeg-NOTICE.txt "$source_dir/"
-            cp "$ffmpeg/FFmpeg-build-args.txt" "$source_dir/FFmpeg-build-args-linux.txt"
-            tar -cJf "dist/$ASSET_PREFIX-ffmpeg-source.tar.xz" -C "$tmp" "$(basename "$source_dir")"
           else
             stage dmg
           fi
@@ -280,14 +347,44 @@ jobs:
             -Installer "dist/${env:ASSET_PREFIX}-windows-x64-setup.exe" `
             -Application 'desktopApp/build/compose/binaries/main/graalvm-app/QPlayer/qplayer.exe'
 
+      - name: Publish this platform as soon as it passes
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          assets=(dist/*)
+          if ((${#assets[@]} == 0)); then
+            echo "::error::No staged platform assets"
+            exit 1
+          fi
+          existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
+          pending=()
+          for asset in "${assets[@]}"; do
+            [[ -s "$asset" ]]
+            if ! grep -Fxq "${asset##*/}" <<< "$existing"; then
+              pending+=("$asset")
+            fi
+          done
+          if ((${#pending[@]})); then
+            # Only replace incomplete uploads; completed assets were excluded above.
+            gh release upload "$RELEASE_TAG" "${pending[@]}" --clobber
+          fi
+          if [[ $(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft) == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          fi
+
       - uses: actions/upload-artifact@v6
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: ${{ env.ASSET_PREFIX }}-${{ matrix.artifact }}
           path: kmp/dist/*
           if-no-files-found: error
 
-  publish:
-    if: github.event_name == 'push'
+  promote:
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
     needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
@@ -298,70 +395,18 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: QPlayer-*
-          path: dist
-          merge-multiple: true
-
-      - name: Publish after all assets are ready
+      - name: Promote the complete stable release
         run: |
-          assets=(
-            "dist/$ASSET_PREFIX-android-universal.apk"
-            "dist/$ASSET_PREFIX-linux-x64.deb"
-            "dist/$ASSET_PREFIX-linux-x64.AppImage"
-            "dist/$ASSET_PREFIX-macos-arm64.dmg"
-            "dist/$ASSET_PREFIX-windows-x64-portable.zip"
-            "dist/$ASSET_PREFIX-windows-x64-setup.exe"
-            "dist/$ASSET_PREFIX-ffmpeg-source.tar.xz"
-          )
-          for asset in "${assets[@]}"; do
-            if [[ ! -s "$asset" ]]; then
-              echo "::error::Missing $asset"
+          release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")
+          existing=$(jq -r '.assets[] | select(.state == "uploaded" and .size > 0) | .name' <<< "$release")
+          for suffix in android-universal.apk linux-x64.deb linux-x64.AppImage macos-arm64.dmg \
+            windows-x64-portable.zip windows-x64-setup.exe ffmpeg-source.tar.xz; do
+            if ! grep -Fxq "$ASSET_PREFIX-$suffix" <<< "$existing"; then
+              echo "::error::Missing $ASSET_PREFIX-$suffix"
               exit 1
             fi
           done
-
-          tag="refs/tags/$RELEASE_TAG"
-          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$tag^" 2>/dev/null ||
-            git rev-list --first-parent --max-parents=0 "$tag")
-          notes="$RUNNER_TEMP/qplayer-release-notes.md"
-          if [[ "$(git cat-file -t "$tag")" == tag ]]; then
-            git cat-file tag "$tag" | sed '1,/^$/d; /^-----BEGIN .* SIGNATURE-----$/,$d' > "$notes"
+          if [[ $(jq -r .prerelease <<< "$release") == true ]]; then
+            id=$(jq -r .id <<< "$release")
+            gh api -X PATCH "repos/$GH_REPO/releases/$id" -F prerelease=false -f make_latest=legacy >/dev/null
           fi
-          if [[ ! -s "$notes" ]]; then
-            git log --no-merges --format='- %s (%h)' "$previous..$tag" | awk '
-              /^- feat[(!:]/ { features = features $0 ORS; next }
-              /^- fix[(!:]/  { fixes = fixes $0 ORS; next }
-              { changes = changes $0 ORS }
-              END {
-                printf "### 新功能\n\n%s\n", features ? features : "无。\n"
-                printf "### 优化\n\n%s\n", changes ? changes : "无。\n"
-                printf "### 修复\n\n%s", fixes ? fixes : "无。\n"
-              }
-            ' > "$notes"
-          fi
-          printf '\n桌面版使用 [FFmpeg](https://ffmpeg.org/) 提供的库，许可为 [LGPL 2.1 或更高版本](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html)。[下载对应源码与构建参数](%s/%s/releases/download/%s/%s-ffmpeg-source.tar.xz)。\n' \
-            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$ASSET_PREFIX" >> "$notes"
-          printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
-            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$previous" "$RELEASE_TAG" >> "$notes"
-
-          release_state=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft || true)
-          if [[ "$release_state" == false ]]; then
-            echo "Release $RELEASE_TAG is already published."
-            exit 0
-          fi
-          if [[ -z "$release_state" ]]; then
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file "$notes"
-          fi
-          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
-          args=()
-          if [[ "$RELEASE_TAG" == *-* ]]; then
-            args+=(--prerelease --latest=false)
-          fi
-          gh release edit "$RELEASE_TAG" --draft=false --notes-file "$notes" "${args[@]}"
