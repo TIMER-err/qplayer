@@ -35,7 +35,6 @@ import com.sun.jna.platform.win32.Shell32
 import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.core.runtime.ExecutableRuntime
-import dev.nucleusframework.core.runtime.NucleusApp
 import dev.nucleusframework.window.TitleBar
 import dev.nucleusframework.window.styling.TitleBarColors
 import dev.nucleusframework.window.styling.TitleBarMetrics
@@ -436,13 +435,11 @@ private fun armExitWatchdog() {
 
 /**
  * Gives the process a stable Shell identity before the window exists, so the Windows Shell
- * surfaces its media session (SMTC) as QPlayer. The installer's AUMID when Nucleus has one,
- * else the old host's id.
+ * surfaces its media session (SMTC) as QPlayer. Match the installer shortcuts.
  */
 private fun configureWindowsAppIdentity() {
     try {
-        val aumid = runCatching { NucleusApp.aumid }.getOrNull()?.takeIf { it.isNotBlank() } ?: "dev.t1m3.qplayer"
-        val hr = Shell32.INSTANCE.SetCurrentProcessExplicitAppUserModelID(WString(aumid)).toInt()
+        val hr = Shell32.INSTANCE.SetCurrentProcessExplicitAppUserModelID(WString("dev.t1m3.qplayer")).toInt()
         if (hr < 0) Logger.warn("Windows AppUserModelID unavailable: 0x{}", Integer.toHexString(hr))
     } catch (t: Throwable) {
         Logger.warn("Windows AppUserModelID unavailable: {}", t)

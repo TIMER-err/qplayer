@@ -43,6 +43,10 @@ Run from `kmp/`:
 ./gradlew :androidApp:assembleDebug
 ```
 
+To package Windows, build the native app folder first. Compile
+[`qplayer.iss`](desktopApp/windows/qplayer.iss) with Inno Setup 6 and
+`/DAppVersion=<version>`. Linux and macOS use the Gradle packaging tasks.
+
 ## Release
 
 [Release](../.github/workflows/release.yml) runs on a version tag push or when
@@ -70,8 +74,9 @@ The updater checks the versioned filename for the release version, platform,
 architecture, and package format. It also recognizes the published legacy
 names. When no compatible asset exists, it opens the release page instead.
 
-The RC1 NSIS installer installs per user and does not reuse the legacy Inno
-Setup install location. Verify in-place migration before a stable release.
+Windows Setup keeps the `v2.x` Inno Setup application ID. It reuses the last
+installation directory, including custom paths, and keeps the application data.
+A separate RC1 NSIS installation is not removed by Setup.
 
 The Android build uses the `QPLAYER_KEYSTORE_BASE64`, `QPLAYER_STORE_PASSWORD`,
 `QPLAYER_KEY_ALIAS`, and `QPLAYER_KEY_PASSWORD` Actions secrets for signing.
@@ -84,8 +89,8 @@ The desktop app runs AWT headless. Compose uses AWT's event queue, but the app
 runs on Wayland without XWayland. The tray icon is an existing PNG/ICO under
 `desktopApp/src/main/resources/tray`.
 
-Linux packages use the [QPlayer logo](../docs/icon.png). The Windows app and
-NSIS installer use the multi-size ICO from the tray resources.
+Linux packages use the [QPlayer logo](../docs/icon.png). Windows Setup and its
+shortcuts use the multi-size ICO from the tray resources.
 
 Keep the Linux native-image `libjava.so` and `libjvm.so` link shims unchanged
 when packaging. Rewriting their ELF segments can prevent AWT from loading in

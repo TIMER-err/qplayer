@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.desktop.kmp
 
+import com.sun.jna.platform.win32.Shell32
+import com.sun.jna.platform.win32.WinUser
 import dev.nucleusframework.core.runtime.ExecutableRuntime
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.bridge.UpdateTarget
@@ -13,7 +15,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * In-app updates for the Nucleus distributions (NSIS installer, DMG, Debian package):
+ * In-app updates for desktop releases (Windows Setup, DMG, Debian package):
  * which release asset belongs to this install, downloading it into the updates folder
  * and handing it to the OS, and clearing installers left from earlier updates.
  */
@@ -114,15 +116,17 @@ object DesktopUpdates {
     }
 
     /**
-     * Windows runs the NSIS installer, which replaces the app, so QPlayer quits. macOS opens
-     * the DMG (mount and Finder window; the drag to Applications comes later). Linux opens a
-     * Debian package in the desktop's package installer; an AppImage has no installer, so its
+     * Windows starts Setup through the shell so it can request elevation. QPlayer quits
+     * only after Setup starts. macOS opens the DMG (the user still drags it to Applications).
+     * Linux opens a Debian package in the desktop's package installer; an AppImage has no installer, so its
      * folder is revealed for the user to swap the file.
      */
     private fun launchInstaller(out: File): InstallerLaunch = try {
         when {
             os.contains("win") -> {
-                ProcessBuilder(out.absolutePath).start()
+                val result = Shell32.INSTANCE.ShellExecute(null, "open", out.absolutePath, null, null, WinUser.SW_SHOWNORMAL)
+                val code = result.toLong()
+                check(code > 32) { "ShellExecute failed: $code" }
                 InstallerLaunch(started = true, requiresAppExit = true)
             }
             os.contains("mac") -> {

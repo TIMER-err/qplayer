@@ -132,7 +132,7 @@ nucleus.application {
     providers.gradleProperty("qplayer.dataDir").orNull?.let { jvmArgs += "-Dqplayer.data.dir=$it" }
 
     nativeDistributions {
-        targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Dmg, TargetFormat.Nsis)
+        targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Dmg)
         packageName = "QPlayer"
         packageVersion = appVersion.substringBefore('-')
         homepage = "https://github.com/TIMER-err/qplayer"
@@ -140,14 +140,6 @@ nucleus.application {
             packageName = "qplayer"
             debMaintainer = "TIMER-err <timer@t1m3.dev>"
             iconFile.set(rootProject.layout.projectDirectory.file("../docs/icon.png"))
-        }
-        windows {
-            val appIcon = layout.projectDirectory.file("src/main/resources/tray/qplayer.ico")
-            iconFile.set(appIcon)
-            nsis {
-                installerIcon.set(appIcon)
-                uninstallerIcon.set(appIcon)
-            }
         }
     }
 

@@ -159,7 +159,7 @@ jobs:
           native-image-job-reports: 'false'
 
       - name: Set up Node.js for native installers
-        if: matrix.platform != 'android'
+        if: matrix.platform == 'linux' || matrix.platform == 'macos'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -188,6 +188,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "WEBVIEW2_SDK=$sdkRoot\Microsoft.Web.WebView2.$version" >> $env:GITHUB_ENV
           'CMAKE_GENERATOR=Ninja' >> $env:GITHUB_ENV
+
+      - name: Set up Inno Setup
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 compiler not found' }
+          "QPLAYER_ISCC=$iscc" >> $env:GITHUB_ENV
 
       - name: Build and stage Linux or macOS packages
         if: matrix.platform == 'linux' || matrix.platform == 'macos'
@@ -228,18 +240,25 @@ jobs:
           QPLAYER_JAVA21_HOME: ${{ steps.jdk.outputs.path }}
         run: |
           .\gradlew.bat --no-daemon --console=plain '-Dorg.gradle.java.installations.fromEnv=QPLAYER_JAVA21_HOME' `
-            "-Pqplayer.version=$env:QPLAYER_VERSION" :desktopApp:packageGraalvmNsis
+            "-Pqplayer.version=$env:QPLAYER_VERSION" :desktopApp:createGraalvmNativeDistributable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $base = 'desktopApp/build/compose/binaries/main'
-          $app = "$base/graalvm-app/QPlayer"
-          $installer = @(Get-ChildItem "$base/graalvm-nsis" -Filter '*.exe' -File)
-          if (!(Test-Path "$app/qplayer.exe" -PathType Leaf) -or $installer.Count -ne 1 -or $installer[0].Length -eq 0) {
-            throw 'Expected the native app and one NSIS installer'
-          }
-          New-Item -ItemType Directory -Path dist -Force | Out-Null
-          $stem = "dist/${env:ASSET_PREFIX}-windows-x64"
-          Compress-Archive -Path $app -DestinationPath "$stem-portable.zip" -CompressionLevel Fastest
-          Copy-Item -LiteralPath $installer[0].FullName -Destination "$stem-setup.exe"
+          $app = 'desktopApp/build/compose/binaries/main/graalvm-app/QPlayer'
+          if (!(Test-Path "$app/qplayer.exe" -PathType Leaf)) { throw 'Native QPlayer executable not found' }
+          $dist = (New-Item -ItemType Directory -Path dist -Force).FullName
+          $stem = "${env:ASSET_PREFIX}-windows-x64"
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.0.0-dev' }
+          Compress-Archive -Path $app -DestinationPath "$dist/$stem-portable.zip" -CompressionLevel Fastest
+          & $env:QPLAYER_ISCC "/DAppVersion=$version" "/O$dist" "/F$stem-setup" 'desktopApp/windows/qplayer.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows upgrades the existing installation
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.0.0-dev' }
+          ./desktopApp/windows/verify-upgrade.ps1 -Version $version `
+            -Installer "dist/${env:ASSET_PREFIX}-windows-x64-setup.exe" `
+            -Application 'desktopApp/build/compose/binaries/main/graalvm-app/QPlayer/qplayer.exe'
 
       - uses: actions/upload-artifact@v6
         with:
