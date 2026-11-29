@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import dev.t1m3.qplayer.lyric.AMLLMeshGradient
 import top.yukonga.miuix.kmp.shader.RuntimeShader
@@ -46,6 +48,8 @@ internal fun LyricFluidRuntime(
         painter.prepare()
     }
     if (!active) return
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     val layer = if (staticMode) null else rememberGraphicsLayer().apply {
         compositingStrategy = CompositingStrategy.Offscreen
     }
@@ -69,7 +73,9 @@ internal fun LyricFluidRuntime(
                             time, state.bend, fraction, filter)
                     }
                 } else {
-                    layer.record(halfSize) {
+                    // The DrawScope overload in Compose 1.13.0-rc01 passes the live scope
+                    // as its own density delegate. Use the independent composition values.
+                    layer.record(density, direction, halfSize) {
                         drawIntoCanvas {
                             painter.draw(it, dw.toFloat(), dh.toFloat(), artwork.current, previous,
                                 time, state.bend, fraction, filter)

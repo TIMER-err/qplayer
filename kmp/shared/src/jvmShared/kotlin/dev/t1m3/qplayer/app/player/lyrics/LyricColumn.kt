@@ -30,9 +30,11 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toIntSize
 import dev.t1m3.qplayer.app.LyricRenderTimeline
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.lyricFontWeight
@@ -64,6 +66,7 @@ internal fun LyricColumn(
     seek: (Long) -> Unit,
 ) {
     val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val ink = remember(measurer) { LyricInk(measurer) }
     DisposableEffect(ink) { onDispose { ink.close() } }
@@ -211,9 +214,12 @@ internal fun LyricColumn(
             val fallbackBlur = if (edgeBlur) blurRadius else 0f
             player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, fallbackBlur)
         } else {
-            recorded.record { player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, 0f) }
+            val layerSize = size.toIntSize()
+            recorded.record(density, direction, layerSize) {
+                player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, 0f)
+            }
             bands.update(player.sharpTop, player.sharpBottom, size.height)
-            blurred.record { drawLayer(recorded) }
+            blurred.record(density, direction, layerSize) { drawLayer(recorded) }
             bands.draw(this, recorded, blurred)
         }
     }
