@@ -93,6 +93,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
  * @param lyricScene how this platform draws the lyric page body
  * @param lyricMotion the lyric page's per-frame motion; hosts that gate their own
  *   chrome on the lyric slide (the desktop title bar) pass theirs
+ * @param temperaScene the independent Tempera artwork, under its shared controls
  */
 @Composable
 fun QPlayerApp(
@@ -101,6 +102,7 @@ fun QPlayerApp(
     lyricScene: LyricScene = ComposeLyricScene,
     lyricMotion: LyricMotion = remember { LyricMotion() },
     modifier: Modifier = Modifier,
+    temperaScene: (@Composable (Boolean, LyricMotion) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val settings by bridge.settings.state.collectAsState()
@@ -349,6 +351,7 @@ fun QPlayerApp(
                     modifier = Modifier.fillMaxSize(),
                 )
 
+                temperaScene?.invoke(lyrics.temperaOpen, lyricMotion)
                 TemperaLayer(host = nav, motion = lyricMotion, modifier = Modifier.fillMaxSize())
 
                 QueueSheet(

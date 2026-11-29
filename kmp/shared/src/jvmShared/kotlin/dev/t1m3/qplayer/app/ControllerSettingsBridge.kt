@@ -60,6 +60,7 @@ internal class ControllerSettingsBridge(
             availableFontFamilies = fontFamilies.map(sc.availableFontFamilies.peek()),
             appVolume = sc.appVolume.peek() ?: 80,
             resolvedDark = sc.resolvedDark.peek() == true,
+            fontSelection = sc.fontSelection(),
             appearance = Appearance(
                 darkMode = when (sc.intOf("darkMode")) {
                     SettingsCatalog.MODE_LIGHT -> DarkMode.Light

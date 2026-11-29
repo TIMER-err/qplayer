@@ -2,7 +2,9 @@ package dev.t1m3.qplayer.lyric.skia;
 
 import com.ibm.icu.text.BreakIterator;
 import com.ibm.icu.util.ULocale;
+import dev.t1m3.qplayer.lyric.LyricTextLayout;
 import dev.t1m3.qplayer.lyric.Syllable;
+import dev.t1m3.qplayer.lyric.UnicodeBreaks;
 import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontEdging;
 import org.jetbrains.skia.FontHinting;
@@ -20,7 +22,7 @@ import java.util.List;
  *
  * <p>This class deliberately contains no playback or drawing state. A main lyric
  * row, translation row, or desktop-lyric surface can reuse the same shaping rules
- * without depending on {@link LyricRenderer}'s scroll and animation pipeline.
+ * without depending on any particular scroll and animation pipeline.
  */
 final class LyricTextShaper implements AutoCloseable {
 

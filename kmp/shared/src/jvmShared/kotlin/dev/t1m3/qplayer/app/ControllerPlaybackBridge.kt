@@ -1,10 +1,17 @@
 package dev.t1m3.qplayer.app
 
 import dev.t1m3.qplayer.app.bridge.LyricsBridge
+import dev.t1m3.qplayer.app.bridge.LyricRow
+import dev.t1m3.qplayer.app.bridge.LyricSyllable
+import dev.t1m3.qplayer.app.bridge.LyricVocalChannel
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackBridge
 import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.lyric.LyricLine
+import dev.t1m3.qplayer.lyric.LyricConfig
+import dev.t1m3.qplayer.lyric.LyricMotion
+import dev.t1m3.qplayer.lyric.LyricPlaybackClock
+import dev.t1m3.qplayer.lyric.LyricTimeline
 import dev.t1m3.qplayer.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,18 +67,46 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
     override fun clearQueue() = core.act { c.clearQueue() }
 }
 
+/** A render snapshot of the same grouped, preprocessed lines used by the desktop renderer. */
+internal class LyricRenderTimeline(
+    val prepared: LyricTimeline.Prepared,
+    val rows: List<LyricRow>,
+    val releaseTimes: LongArray,
+)
+
+/** Audible position and the explicit discontinuities that can move it backwards. */
+internal data class LyricRenderClock(
+    val clock: LyricPlaybackClock = LyricPlaybackClock(),
+    val observedMs: Long = 0L,
+    val running: Boolean = false,
+    val playbackRevision: Long = 0L,
+    val seekRevision: Long = 0L,
+) {
+    fun positionAt(nowNanos: Long): Long = clock.positionAt(nowNanos)
+}
+
 /** [LyricsBridge] over the controller's lyric page and Tempera state. */
 internal class ControllerLyricsBridge(private val core: ControllerBridge) : LyricsBridge {
     private val c = core.controller
     private val mutable = MutableStateFlow(LyricsState())
     override val state: StateFlow<LyricsState> = mutable.asStateFlow()
     private val lines = ListMapper(LyricLine::toRow)
+    private val mutableTimeline = MutableStateFlow<LyricRenderTimeline?>(null)
+    val renderTimeline: StateFlow<LyricRenderTimeline?> = mutableTimeline.asStateFlow()
+    private val mutableClock = MutableStateFlow(LyricRenderClock())
+    val renderClock: StateFlow<LyricRenderClock> = mutableClock.asStateFlow()
+    private var preparedSource: List<LyricLine>? = null
+    private var preparedLinear = false
+    private var wasOpen = false
 
     /** Owner thread, under the controller lock. */
     fun publish() {
+        val open = c.lyricsOpen.peek() == true
+        val raw = c.lyrics.peek()
+        publishRenderState(raw, open)
         mutable.value = LyricsState(
-            lyricsOpen = c.lyricsOpen.peek() == true,
-            lyrics = lines.map(c.lyrics.peek()),
+            lyricsOpen = open,
+            lyrics = lines.map(raw),
             lyricIndex = c.lyricIndex.peek() ?: -1,
             lyricsCoverOnly = c.lyricsCoverOnly.peek() != false,
             coverModeManual = c.coverModeManual.peek() == true,
@@ -79,6 +114,50 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
             temperaOpen = c.temperaOpen.peek() == true,
         )
+    }
+
+    private fun publishRenderState(raw: List<LyricLine>?, open: Boolean) {
+        val linear = LyricConfig.instance.linearAnimForPlainLrc.value == true
+        if (raw !== preparedSource || linear != preparedLinear) {
+            preparedSource = raw
+            preparedLinear = linear
+            mutableTimeline.value = raw?.takeIf { it.isNotEmpty() }?.let {
+                val prepared = LyricTimeline.prepare(it, linear)
+                val rows = prepared.lines.map { line ->
+                    LyricRow(
+                        startMs = line.startMs(),
+                        text = line.text(),
+                        translation = line.translation.orEmpty(),
+                        endMs = line.endMs(),
+                        romaji = line.romaji.orEmpty(),
+                        syllables = if (prepared.animatablePerToken) {
+                            line.syllables.map { word -> LyricSyllable(word.text, word.startMs, word.durationMs) }
+                        } else emptyList(),
+                        channel = LyricVocalChannel.entries[line.vocalChannel.ordinal],
+                        timed = prepared.perSyllableSource,
+                    )
+                }
+                LyricRenderTimeline(prepared, rows, LyricMotion.releaseTimes(prepared.groups))
+            }
+        }
+        if (open) {
+            val now = System.nanoTime()
+            val playbackRevision = c.playbackRevision()
+            val seekRevision = c.seekRevision()
+            val previous = mutableClock.value
+            val running = c.isLyricClockRunning()
+            val reset = !wasOpen || previous.playbackRevision != playbackRevision ||
+                previous.seekRevision != seekRevision
+            val changed = reset || previous.running != running
+            if (changed || running && now - previous.clock.sampledAtNanos() >= 75_000_000L) {
+                val position = c.lyricClockPosition()
+                if (changed || position != previous.observedMs) {
+                    val clock = previous.clock.sample(position, System.nanoTime(), running, reset)
+                    mutableClock.value = LyricRenderClock(clock, position, running, playbackRevision, seekRevision)
+                }
+            }
+        }
+        wasOpen = open
     }
 
     override fun setLyricsOpen(open: Boolean) = core.act { c.setLyricsOpen(open) }

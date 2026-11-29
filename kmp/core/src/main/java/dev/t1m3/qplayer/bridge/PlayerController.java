@@ -492,14 +492,11 @@ public final class PlayerController {
     public final Property<Boolean> lyricsCoverOnly = new Property<>(Boolean.TRUE);
     /** User-toggled cover view (LyricOverlay.qml's "switch to cover" button / tapping
      *  the cover to switch back) — independent of {@link #lyricsCoverOnly}'s automatic
-     *  no-lyrics detection. The two are OR'd together wherever the effective cover-only
-     *  state is needed (see LyricCompositor.drawLyricOverlay and LyricOverlay.qml's
-     *  own `coverOnly`), so this only ever ADDS cover time, never hides a track that
-     *  genuinely has lyrics against the user's wishes. */
+     *  no-lyrics detection. Either flag selects the cover-centered layout. */
     public final Property<Boolean> coverModeManual = new Property<>(Boolean.FALSE);
     /** Index of the current lyric line for player.positionMs, or -1. */
     public final Property<Integer> lyricIndex = new Property<>(-1);
-    /** Whether the full-screen lyric page is open (host draws it via Skija). */
+    /** Whether the full-screen lyric page is open. */
     public final Property<Boolean> lyricsOpen = new Property<>(false);
     /** True while a fullscreen route (settings, lyrics, playlist, …) covers the
      *  root tabs, so buried root search boxes cannot take focus and pop the IME. */

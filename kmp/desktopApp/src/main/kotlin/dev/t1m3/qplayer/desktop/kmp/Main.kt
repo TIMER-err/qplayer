@@ -22,7 +22,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
+import androidx.compose.ui.text.platform.SystemFont
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -39,12 +42,15 @@ import dev.nucleusframework.window.styling.TitleBarMetrics
 import dev.nucleusframework.window.styling.TitleBarStyle
 import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.app.JsonSettingsStore
+import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.player.LyricMotion
+import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
+import dev.t1m3.qplayer.app.rememberLyricFontFamily
 import dev.t1m3.qplayer.app.rememberUiFontFamily
 import dev.t1m3.qplayer.app.shell.ShellInsets
 import dev.t1m3.qplayer.app.shell.TitleBarContent
@@ -63,6 +69,7 @@ import dev.t1m3.qplayer.kmp.audio.MiniaudioAudioBackend
 import dev.t1m3.qplayer.library.CoverScaler
 import dev.t1m3.qplayer.lyric.LyricFontHost
 import dev.t1m3.qplayer.lyric.skia.BundledLyricFonts
+import dev.t1m3.qplayer.lyric.skia.ImportedFonts
 import dev.t1m3.qplayer.lyric.skia.SkiaLyricFontHost
 import dev.t1m3.qplayer.plugin.PluginCompatibility
 import dev.t1m3.qplayer.settings.SettingsCatalog
@@ -155,7 +162,7 @@ fun main(args: Array<String>) {
         hostWindow = hostWindow,
         desktopLyricHost = desktopLyricHost,
     )
-    val lyricScene = SkiaLyricScene(controller, settings)
+    val temperaScene = DesktopTemperaScene(controller, settings)
 
     // Quitting: the tray menu, MPRIS Quit and an update installer that replaces the app.
     var exitApplication: (() -> Unit)? = null
@@ -171,7 +178,7 @@ fun main(args: Array<String>) {
             // WebKitGTK uses the Tao event loop; keep it running through teardown.
             DesktopFilePickers.closeWebViews()
             bridge.close()
-            lyricScene.dispose()
+            temperaScene.dispose()
             exitApplication?.invoke()
         }
     }
@@ -251,8 +258,20 @@ fun main(args: Array<String>) {
             val baseDensity = LocalDensity.current
             val uiScale = uiScalePercent.coerceIn(SettingsCatalog.UI_SCALE_MIN, SettingsCatalog.UI_SCALE_MAX) / 100f
             val fontFamily = rememberUiFontFamily { file, weight -> Font(file, weight) }
+            val lyricSettings by bridge.settings.state.collectAsState()
+            val lyricFont = rememberLyricFontFamily(
+                lyricSettings.fontSelection,
+                lyricSettings.int("lyricFontWeight", 2),
+                lyricSettings.availableFontFamilies,
+                custom = { family, weight ->
+                    val file = ImportedFonts.instance().file(family, weight.weight)?.toFile()
+                    @OptIn(ExperimentalTextApi::class)
+                    FontFamily(if (file != null) Font(file, weight) else SystemFont(family, weight))
+                },
+            ) { file, weight -> Font(file, weight) }
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
+                LocalLyricFontFamily provides lyricFont,
             ) {
                 QPlayerTheme(bridge, fontFamily) {
                     val system by bridge.system.state.collectAsState()
@@ -294,8 +313,9 @@ fun main(args: Array<String>) {
                     QPlayerApp(
                         bridge = bridge,
                         insets = ShellInsets(top = topInset),
-                        lyricScene = lyricScene.scene,
+                        lyricScene = JvmLyricScene,
                         lyricMotion = lyricMotion,
+                        temperaScene = temperaScene.content,
                     )
                 }
             }

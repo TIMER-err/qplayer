@@ -55,6 +55,7 @@ data class SettingsState(
     val appVolume: Int = 80,
     val resolvedDark: Boolean = false,
     val appearance: Appearance = Appearance(),
+    val fontSelection: String = "",
 ) {
     /** `settings.has(key)`. */
     fun has(key: String): Boolean = key in values

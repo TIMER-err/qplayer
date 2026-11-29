@@ -1,6 +1,6 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import dev.t1m3.qplayer.lyric.skia.UnicodeBreaks;
+import dev.t1m3.qplayer.lyric.UnicodeBreaks;
 
 import java.util.ArrayList;
 import java.util.HashMap;

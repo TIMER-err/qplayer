@@ -2,12 +2,27 @@ package dev.t1m3.qplayer.app.bridge
 
 import kotlinx.coroutines.flow.StateFlow
 
-/** One lyric line as the Compose lyric list shows it (`LyricLine.startMs()/text()/translation`). */
+/** Immutable text and timing for one displayed lyric line. */
 data class LyricRow(
     val startMs: Long,
     val text: String,
     val translation: String,
+    val endMs: Long = startMs,
+    val romaji: String = "",
+    val syllables: List<LyricSyllable> = emptyList(),
+    val channel: LyricVocalChannel = LyricVocalChannel.MAIN,
+    /** False for line-only LRC, including synthesized linear timing. */
+    val timed: Boolean = false,
 )
+
+data class LyricSyllable(val text: String, val startMs: Long, val durationMs: Long)
+
+enum class LyricVocalChannel {
+    MAIN, BACKGROUND, DUET_LEFT, DUET_RIGHT, BACKGROUND_LEFT, BACKGROUND_RIGHT;
+
+    val background: Boolean
+        get() = this == BACKGROUND || this == BACKGROUND_LEFT || this == BACKGROUND_RIGHT
+}
 
 /**
  * Lyric page and Tempera state.

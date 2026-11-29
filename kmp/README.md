@@ -7,8 +7,8 @@ modules of this one Gradle build.
 | Module | Content |
 | --- | --- |
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
-| `lyrics` | Skiko renderers for the desktop lyric page: lyric rows, fluid backdrop, and Tempera. |
-| `shared` | `commonMain`: miuix UI (queue page, MiniPlayer) and the `PlayerBridge` contract. `jvmShared`: `ControllerBridge`, which exposes `PlayerController` as a `StateFlow`. Android and desktop depend on `jvmShared`; the iOS targets do not. |
+| `lyrics` | Desktop Skiko support for the floating lyrics window and Tempera. |
+| `shared` | `commonMain`: Compose UI and the `PlayerBridge` contract. `jvmShared`: the controller bridge and one lyric scene for the Android and desktop apps. |
 | `desktopApp` | Nucleus Tao window, ComposeNativeTray menu, jaudiotagger metadata reader, OS credential stores (Secret Service, Keychain, DPAPI), Skiko cover scaler and cover colour extractor, local library scan and folder watch, OS media controls (MPRIS, SMTC, MediaPlayer), single-instance guard, rolling log file, in-app updates. Ships as a GraalVM native image. |
 | `desktopAudio` | Desktop playback: the Java MP3/AAC/FLAC/WAV decoders, Vorbis through stb_vorbis, and a miniaudio output (`src/main/native`, vendored miniaudio 0.11.26) behind a small JNI library. CMake builds it for the host OS during the Gradle build. |
 | `androidApp` | Media3 ExoPlayer backend, `MediaMetadataRetriever` tags, Android Keystore credential protection, Bitmap cover scaler. The release retains `dev.t1m3.qplayer`. Local debug builds use `dev.t1m3.qplayer.kmp`. |
@@ -100,6 +100,12 @@ cover resolution on slider release. System font scaling and physical safe-area
 insets remain in effect.
 The Android release workflow also checks that the APK contains the shared
 Material Symbols font. Without it, icon ligatures appear as text.
+
+Android and desktop draw now-playing lyrics with one scene. The renderer shapes
+complete lines, then applies the sweep across the entire shaped row. Playback
+samples correct animation speed without moving the sweep backward. The scene
+prepares cover textures before opening and caches upcoming lyric textures in
+the background as the song plays.
 
 On desktop, **X** or **Esc** closes Tempera. The artwork and its controls fade
 out together, even when playback is paused.

@@ -1,6 +1,5 @@
-// Lyric page renderers (row renderer, fluid backdrop, Tempera) drawing
-// with Skiko's org.jetbrains.skia, the Skia binding Compose Desktop already ships.
-// Desktop JVM only; Android and iOS draw lyrics with their own Compose canvas later.
+// Floating lyrics and Tempera for the desktop app, using Compose Desktop's Skiko.
+// The old fullscreen lyric renderer lives in tests as a visual reference.
 //
 // The renderers are Java. Kotlin compiles only SkiaInterop.kt: Skiko's matrix types
 // are Kotlin value classes, so every API taking one is name-mangled and unreachable
@@ -34,7 +33,6 @@ val skikoRuntime = when {
 dependencies {
     api(project(":core"))
     api(libs.skiko.awt)
-    implementation(libs.icu4j)
     testImplementation(libs.junit)
     testRuntimeOnly("org.jetbrains.skiko:skiko-awt-runtime-$skikoRuntime:${libs.versions.skiko.get()}")
 }

@@ -1,6 +1,8 @@
 package dev.t1m3.qplayer.lyric.skia;
 
+import dev.t1m3.qplayer.lyric.LyricTextLayout;
 import dev.t1m3.qplayer.lyric.Syllable;
+import dev.t1m3.qplayer.lyric.UnicodeBreaks;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -15,6 +17,17 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class LyricTextLayoutTest {
+
+    @Test
+    public void measuredTimedTokenWrapKeepsHardBreaksAndOversizedFragments() {
+        var hardBreak = UnicodeBreaks.analyze("AB\nCD");
+        assertArrayEquals(new int[]{0, 3, 5}, LyricTextLayout.wrapTimedTextStarts(
+                hardBreak, new int[]{0, 5}, new float[]{10f, 10f, 0f, 10f, 10f}, 100f));
+
+        var oversized = UnicodeBreaks.analyze("ABCDEF");
+        assertArrayEquals(new int[]{0, 3, 6}, LyricTextLayout.wrapTimedTextStarts(
+                oversized, new int[]{0, 6}, new float[]{10f, 10f, 10f, 10f, 10f, 10f}, 30f));
+    }
 
     @Test
     public void cjkPunctuationDoesNotBecomeAnEmergencyRowStart() {

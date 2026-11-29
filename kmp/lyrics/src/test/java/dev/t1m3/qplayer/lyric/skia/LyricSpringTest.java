@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.lyric.skia;
 
+import dev.t1m3.qplayer.lyric.LyricSpring;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;

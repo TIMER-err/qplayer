@@ -45,9 +45,12 @@ import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
 import dev.t1m3.qplayer.android.kmp.library.AndroidLibraryScanner
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
+import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
+import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
+import dev.t1m3.qplayer.app.rememberLyricFontFamily
 import dev.t1m3.qplayer.app.rememberUiFontFamily
 import dev.t1m3.qplayer.app.shell.ShellInsets
 import dev.t1m3.qplayer.settings.SettingsCatalog
@@ -137,8 +140,12 @@ class MainActivity : ComponentActivity() {
                         Insets(insets.left.value, insets.top.value, insets.right.value, insets.bottom.value),
                     )
                 }
-                CompositionLocalProvider(LocalDensity provides density) {
-                    QPlayerApp(bridge = bridge, insets = insets)
+                val lyricFont = rememberLyricFontFamily(
+                    fontSelection, settings.int("lyricFontWeight", 2), fontRevision,
+                    custom = AndroidLyricFontHost::lyricFontFamily,
+                ) { file, weight -> Font(file, weight) }
+                CompositionLocalProvider(LocalDensity provides density, LocalLyricFontFamily provides lyricFont) {
+                    QPlayerApp(bridge = bridge, insets = insets, lyricScene = JvmLyricScene)
                 }
             }
         }

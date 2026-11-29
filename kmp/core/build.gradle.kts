@@ -25,5 +25,7 @@ dependencies {
     implementation(libs.zxing.core)
     // The bundled PingFang SC faces ship XZ-compressed.
     implementation(libs.xz)
+    // Shared strict line and extended-grapheme rules for both lyric hosts.
+    api(libs.icu4j)
     testImplementation(libs.junit)
 }

@@ -195,28 +195,31 @@ public final class ImportedFonts implements Fonts.FileIndex {
 
     @Override
     public byte[] read(String family, int weight) {
-        if (family == null || family.isEmpty()) return null;
-        ensureLoaded();
-        Path path;
-        synchronized (this) {
-            List<Entry> row = byFamily.get(family.toLowerCase(Locale.ROOT));
-            if (row == null || row.isEmpty()) return null;
-            Entry best = null;
-            int bestDistance = Integer.MAX_VALUE;
-            for (Entry entry : row) {
-                int distance = Math.abs(entry.weight - weight);
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    best = entry;
-                }
-            }
-            if (best == null) return null;
-            path = best.path;
-        }
+        Path path = file(family, weight);
+        if (path == null) return null;
         try {
             return StorageFiles.readBytes(path);
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /** Path of the nearest imported face; no bytes are copied during selection. */
+    public synchronized Path file(String family, int weight) {
+        if (family == null || family.isEmpty()) return null;
+        ensureLoaded();
+        List<Entry> row = byFamily.get(family.toLowerCase(Locale.ROOT));
+        if (row == null || row.isEmpty()) return null;
+        Entry best = row.get(0);
+        int bestDistance = Math.abs(best.weight - weight);
+        for (int i = 1; i < row.size(); i++) {
+            Entry entry = row.get(i);
+            int distance = Math.abs(entry.weight - weight);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = entry;
+            }
+        }
+        return best.path;
     }
 }

@@ -14,8 +14,7 @@ import java.util.List;
  * 「凝彩」全屏页的宿主桥：把 {@link PlayerController} 的歌词与播放时钟接到
  * {@link TemperaPageRenderer} 上。
  *
- * <p>这一层<b>完全独立</b>于原有歌词页：它自己编译歌词程序、自己外推时钟、自己决定主题色，
- * 原有的 {@code LyricCompositor} / {@code LyricRenderer} 一行都不改。
+ * <p>这一层独立编译歌词、外推时钟，并决定主题色。
  * 宿主只在「凝彩」路由打开时调用 {@link #render}（经由 {@link TemperaCompositor}）。
  */
 public final class TemperaHostPage {
@@ -36,7 +35,7 @@ public final class TemperaHostPage {
     private TemperaPalette.Theme lastTheme;
     private boolean programDirty = true;
 
-    // 墙钟外推：与 LyricCompositor 同一套判据，保证「凝彩」与别的画面同一时刻。
+    // 用墙钟外推粗粒度的播放进度。
     private long rawLast = -1;
     private boolean clockRunningLast;
     private long baseMs;

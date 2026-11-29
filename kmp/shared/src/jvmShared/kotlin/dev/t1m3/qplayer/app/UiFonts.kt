@@ -3,9 +3,11 @@ package dev.t1m3.qplayer.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import dev.t1m3.qplayer.lyric.LyricFontHost
 import dev.t1m3.qplayer.resources.BundledFonts
 import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,44 @@ fun rememberUiFontFamily(font: (File, FontWeight) -> Font): FontFamily {
                 )
             } catch (e: Exception) {
                 Logger.warn("ui font unavailable: {}", e)
+                FontFamily.Default
+            }
+        }
+    }
+    return family
+}
+
+val LocalLyricFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+
+internal fun lyricFontWeight(index: Int): FontWeight = when (index) {
+    0 -> FontWeight.Thin
+    1 -> FontWeight.Light
+    3 -> FontWeight.Medium
+    else -> FontWeight.Normal
+}
+
+/** Prepare the selected face while the lyric page is closed, not on its first draw. */
+@Composable
+fun rememberLyricFontFamily(
+    selection: String,
+    weightIndex: Int,
+    revision: Any? = null,
+    custom: (String, FontWeight) -> FontFamily?,
+    font: (File, FontWeight) -> Font,
+): FontFamily {
+    val family by produceState<FontFamily>(FontFamily.Default, selection, weightIndex, revision) {
+        value = withContext(Dispatchers.IO) {
+            val index = weightIndex.coerceIn(0, 3)
+            val weight = lyricFontWeight(index)
+            try {
+                val selected = when (selection) {
+                    "", LyricFontHost.BUNDLED -> null
+                    LyricFontHost.SYSTEM -> FontFamily.Default
+                    else -> custom(selection, weight)
+                }
+                selected ?: FontFamily(font(BundledFonts.file(BundledFonts.Weight.entries[index]).toFile(), weight))
+            } catch (e: Exception) {
+                Logger.warn("lyric font unavailable: {}", e)
                 FontFamily.Default
             }
         }

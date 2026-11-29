@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.lyric.skia;
 
 import dev.t1m3.qplayer.lyric.LyricLine;
+import dev.t1m3.qplayer.lyric.LyricScrollController;
 import dev.t1m3.qplayer.lyric.Syllable;
 import org.junit.Test;
 
@@ -32,12 +33,12 @@ public class LyricScrollControllerTest {
         float[] lineTops = {0f, 60f};
         float[] lineHeights = {40f, 40f};
 
-        assertEquals(1_000L, controller.timeAtScreenY(
-                60f, Arrays.asList(first, second), lineTops, lineHeights));
-        assertEquals(2_000L, controller.timeAtScreenY(
-                120f, Arrays.asList(first, second), lineTops, lineHeights));
-        assertEquals(-1L, controller.timeAtScreenY(
-                151f, Arrays.asList(first, second), lineTops, lineHeights));
+        var lines = Arrays.asList(first, second);
+        assertEquals(-1L, controller.timeAtScreenY(49f, lines, lineTops, lineHeights));
+        assertEquals(1_000L, controller.timeAtScreenY(50f, lines, lineTops, lineHeights));
+        assertEquals(1_000L, controller.timeAtScreenY(109f, lines, lineTops, lineHeights));
+        assertEquals(2_000L, controller.timeAtScreenY(110f, lines, lineTops, lineHeights));
+        assertEquals(-1L, controller.timeAtScreenY(150f, lines, lineTops, lineHeights));
     }
 
     @Test

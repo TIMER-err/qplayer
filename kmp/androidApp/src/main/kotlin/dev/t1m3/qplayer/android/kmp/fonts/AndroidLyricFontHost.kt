@@ -79,6 +79,9 @@ object AndroidLyricFontHost : LyricFontHost {
         return FontFamily(Font(regular, FontWeight.Normal), Font(semiBold, FontWeight.SemiBold))
     }
 
+    fun lyricFontFamily(selection: String, weight: FontWeight): FontFamily? =
+        file(selection, weight.weight)?.let { FontFamily(Font(it, weight)) }
+
     private fun file(family: String, weight: Int) =
         AndroidFontIndex.instance().file(family, weight) ?: imported.file(family, weight)
 }

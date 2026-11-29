@@ -101,6 +101,8 @@ class ControllerBridge(
 
     override val playback: PlaybackBridge get() = playbackImpl
     override val lyrics: LyricsBridge get() = lyricsImpl
+    internal val lyricRenderTimeline get() = lyricsImpl.renderTimeline
+    internal val lyricRenderClock get() = lyricsImpl.renderClock
     override val navigation: NavigationBridge get() = navigationImpl
     override val home: HomeBridge get() = homeImpl
     override val search: SearchBridge get() = searchImpl

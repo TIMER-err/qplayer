@@ -349,15 +349,18 @@ public final class SettingsCatalog {
         out.add(SettingSpec.toggle("temperaWholeLine", LYRIC, "settings.temperaWholeLine.title", false)
                 .desc("settings.temperaWholeLine.desc")
                 .group("tempera")
+                .onlyOn(DESKTOP)
                 .build());
         out.add(SettingSpec.slider("temperaGlyphSettleStretch", LYRIC, "settings.temperaGlyphSettleStretch.title", 50, 0, 100, 5)
                 .unit(" %")
                 .desc("settings.temperaGlyphSettleStretch.desc")
                 .group("tempera")
+                .onlyOn(DESKTOP)
                 .build());
         out.add(SettingSpec.toggle("temperaImages", LYRIC, "settings.temperaImages.title", false)
                 .desc("settings.temperaImages.desc")
                 .group("tempera")
+                .onlyOn(DESKTOP)
                 .build());
         // ---- 悬浮歌词 (its own tab, Android only) -----------------------------
         // Same split as 桌面歌词: a separate surface with its own typography

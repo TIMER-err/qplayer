@@ -55,20 +55,16 @@ class LyricMotion {
 }
 
 /**
- * How a platform draws the lyric page body (backdrop and lyric column) under the
- * shared [LyricOverlay] chrome.
- *
- * @param drivesMotion true when [content] animates the open/close slide itself and
- *   writes [LyricMotion] every frame (desktop). Otherwise [LyricPage] drives
- *   the slide animation and derives progress from the playback snapshot.
+ * Lyric page body and whether it interpolates transport progress on its frame clock.
+ * [LyricPage] drives the open/close slide for every body.
  */
 class LyricScene(
-    val drivesMotion: Boolean,
+    val interpolatesProgress: Boolean = false,
     val content: @Composable (playback: PlaybackState, lyrics: LyricsState, bridge: PlayerBridge, motion: LyricMotion) -> Unit,
 )
 
-/** Pure-Compose lyric body (Android, iOS): darkened cover backdrop and a line list that follows playback. */
-val ComposeLyricScene = LyricScene(drivesMotion = false) { playback, lyrics, bridge, motion ->
+/** Line-list lyric body for hosts without a JVM player. */
+val ComposeLyricScene = LyricScene { playback, lyrics, bridge, motion ->
     ComposeLyricBody(playback, lyrics, bridge, motion)
 }
 

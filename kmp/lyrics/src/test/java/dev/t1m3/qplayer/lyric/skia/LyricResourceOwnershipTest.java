@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.lyric.skia;
 
+import dev.t1m3.qplayer.lyric.AMLLMeshGradient;
 import dev.t1m3.qplayer.lyric.Syllable;
 import org.jetbrains.skia.Font;
 import org.jetbrains.skia.FontMgr;

@@ -54,6 +54,7 @@ kotlin {
             dependencies {
                 api(project(":core"))
                 implementation(libs.gson)
+                implementation(libs.miuix.shader)
                 // Preserve provider CDN queries. Ktor rewrites the compound query
                 // used by NetEase scene covers, which the CDN rejects with HTTP 400.
                 implementation(libs.coil.network.okhttp)
