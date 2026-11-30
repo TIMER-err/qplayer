@@ -82,7 +82,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.jetbrains.skiko.hostId
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -98,6 +101,7 @@ fun main(args: Array<String>) {
     // MainUIDispatcher), even under Tao. Headless AWT runs that queue without an
     // X server, so the app needs neither X11 nor XWayland. Set before any AWT use.
     System.setProperty("java.awt.headless", "true")
+    configureLinuxSkikoLibraryPath()
     val windows = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")
     // The native executable is a GUI-subsystem binary: stream to the launching terminal's
     // console, if any, before anything writes to stdout.
@@ -321,6 +325,23 @@ fun main(args: Array<String>) {
         }
 
         DesktopLyricWindow(bridge, store, desktopLyricHost)
+    }
+}
+
+private fun configureLinuxSkikoLibraryPath() {
+    if (!ExecutableRuntime.isGraalVmNativeImage || System.getProperty("os.name") != "Linux") return
+    val property = "skiko.library.path"
+    if (System.getProperty(property) != null) return
+
+    // The packaged Skiko library sits under lib/ beside the executable. Resolve
+    // it before the bundled fonts initialize Skiko, even through a symlink or AppImage.
+    val directory = try {
+        Paths.get("/proc/self/exe").toRealPath().resolveSibling("lib")
+    } catch (_: IOException) {
+        return
+    }
+    if (Files.isRegularFile(directory.resolve(System.mapLibraryName("skiko-$hostId")))) {
+        System.setProperty(property, directory.toString())
     }
 }
 
