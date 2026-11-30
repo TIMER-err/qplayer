@@ -1,6 +1,8 @@
 package dev.t1m3.qplayer.app
 
 import dev.t1m3.qplayer.app.bridge.HostWindowState
+import java.io.InputStream
+import java.util.concurrent.CompletableFuture
 import kotlinx.coroutines.flow.StateFlow
 
 /*
@@ -51,6 +53,10 @@ interface HostServices {
      * The bridge imports the font on its owner thread and selects it.
      */
     fun pickFontFile(onPicked: (bytes: ByteArray, fileName: String) -> Unit)
+
+    /** Native backup pickers. Null means cancelled; the returned file access runs on an IO worker. */
+    fun pickSettingsImport(): CompletableFuture<(() -> InputStream)?>
+    fun pickSettingsExport(name: String): CompletableFuture<((ByteArray) -> Unit)?>
 }
 
 /** A platform directory chooser. */

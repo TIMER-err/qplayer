@@ -8,10 +8,13 @@ import dev.t1m3.qplayer.store.StorageFiles;
 import dev.t1m3.qplayer.util.Logger;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -185,6 +188,20 @@ public final class LibraryCache {
         }
     }
 
+    /** Cache a lyric stored behind a content URI without losing its format suffix. */
+    public String writeLyricSidecar(String filePath, String suffix, InputStream stream) throws IOException {
+        Files.createDirectories(lyricsDir);
+        Path path = lyricsDir.resolve(hash(filePath) + suffix);
+        Path pending = StorageFiles.pendingPath(path);
+        try {
+            Files.copy(stream, pending, StandardCopyOption.REPLACE_EXISTING);
+            StorageFiles.replace(pending, path);
+            return path.toString();
+        } finally {
+            Files.deleteIfExists(pending);
+        }
+    }
+
     // ---- internals ----
 
     private Track toTrack(Entry e) {
@@ -248,6 +265,10 @@ public final class LibraryCache {
                 live.add(t.coverLocalPath);
             if (t.lyricFilePath != null && t.lyricFilePath.startsWith(lyricsDir.toString()))
                 live.add(t.lyricFilePath);
+            if (t.translationFilePath != null && t.translationFilePath.startsWith(lyricsDir.toString()))
+                live.add(t.translationFilePath);
+            if (t.romajiFilePath != null && t.romajiFilePath.startsWith(lyricsDir.toString()))
+                live.add(t.romajiFilePath);
             Resources state = resources.get(t.filePath);
             if (state != null && state.embeddedLyric != null) live.add(state.embeddedLyric);
         }

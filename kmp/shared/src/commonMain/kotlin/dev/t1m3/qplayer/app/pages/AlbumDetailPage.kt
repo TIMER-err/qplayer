@@ -11,9 +11,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.components.ButtonType
+import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.HeroHeader
+import dev.t1m3.qplayer.app.components.IconButtonType
 import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.components.VirtualSongList
 import dev.t1m3.qplayer.app.components.collectDerived
@@ -55,6 +61,7 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
 
     BoxWithConstraints(modifier.fillMaxSize().background(Ui.colors.background).swallowTaps()) {
         val width = maxWidth
+        val showActionIcons = width >= 400.dp
         val heroHeight = heroHeaderHeight(width, album.artistName, heroMeta)
         val progress = if (loading) 1f
         else titleProgress(with(density) { state.contentY.toDp() }, heroTitleBottom(width, album.artistName, heroMeta))
@@ -80,11 +87,54 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                         MiuixButton(
                             text = bridge.text("list.playAll"),
                             onClick = { bridge.artistAlbum.playAlbumTrack(0) },
-                            icon = "play_arrow",
+                            icon = if (showActionIcons) "play_arrow" else "",
                             type = ButtonType.Filled,
                             enabled = trackCount > 0,
                             cornerRadius = Ui.radiusFull,
                         )
+                        if (album.canDownload) {
+                            val label = bridge.text("album.downloadAll")
+                            val enabled = trackCount > 0 && !album.downloading
+                            if (showActionIcons) {
+                                MiuixButton(
+                                    text = label,
+                                    onClick = bridge.artistAlbum::downloadAlbum,
+                                    icon = "download",
+                                    type = ButtonType.FilledTonal,
+                                    enabled = enabled,
+                                    cornerRadius = Ui.radiusFull,
+                                )
+                            } else {
+                                GlyphIconButton(
+                                    "download", bridge.artistAlbum::downloadAlbum,
+                                    modifier = Modifier.semantics { contentDescription = label },
+                                    type = IconButtonType.FilledTonal, enabled = enabled,
+                                )
+                            }
+                        }
+                        if (album.subscriptionAvailable) {
+                            val label = bridge.text(if (album.subscribed) "album.unsubscribe" else "album.subscribe")
+                            val icon = if (album.subscribed) "bookmark" else "bookmark_border"
+                            val toggle = Modifier.semantics { toggleableState = ToggleableState(album.subscribed) }
+                            if (showActionIcons) {
+                                MiuixButton(
+                                    text = label,
+                                    onClick = bridge.artistAlbum::toggleAlbumSubscription,
+                                    modifier = toggle,
+                                    icon = icon,
+                                    type = if (album.subscribed) ButtonType.Filled else ButtonType.FilledTonal,
+                                    enabled = album.subscriptionEnabled,
+                                    cornerRadius = Ui.radiusFull,
+                                )
+                            } else {
+                                GlyphIconButton(
+                                    icon, bridge.artistAlbum::toggleAlbumSubscription,
+                                    modifier = toggle.semantics { contentDescription = label },
+                                    type = if (album.subscribed) IconButtonType.Filled else IconButtonType.FilledTonal,
+                                    enabled = album.subscriptionEnabled,
+                                )
+                            }
+                        }
                     }
                 },
                 headerHeight = heroHeight + 8.dp,

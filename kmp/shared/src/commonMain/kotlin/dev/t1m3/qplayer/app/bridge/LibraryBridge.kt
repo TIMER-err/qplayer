@@ -35,6 +35,11 @@ data class LibraryState(
     val localPlaylists: List<PlaylistItem> = emptyList(),
     val localPlaylistCount: Int = 0,
     val playlistTransferAvailable: Boolean = false,
+    val savedAlbumsProviderId: String = "",
+    val savedAlbums: List<AlbumItem> = emptyList(),
+    val savedAlbumsLoading: Boolean = false,
+    val savedAlbumsFailed: Boolean = false,
+    val savedAlbumsHasMore: Boolean = false,
 ) {
     /**
      * The "mine" tab list, as LibraryPage chose it: [sourcePlaylists] when
@@ -48,6 +53,7 @@ interface LibraryBridge {
     val state: StateFlow<LibraryState>
 
     fun loadMyPlaylists()
+    fun loadSavedAlbums(append: Boolean = false)
 
     /** Replaces the queue with a playlist (card menu "play now"). */
     fun playMediaPlaylist(mediaId: String)

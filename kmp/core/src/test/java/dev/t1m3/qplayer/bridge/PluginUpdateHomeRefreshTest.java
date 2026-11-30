@@ -1,17 +1,20 @@
 package dev.t1m3.qplayer.bridge;
 
 import com.google.gson.Gson;
+import com.sun.net.httpserver.HttpServer;
 import dev.t1m3.qplayer.audio.AudioBackend;
 import dev.t1m3.qplayer.media.Playlist;
 import dev.t1m3.qplayer.netease.NeteaseClient;
 import dev.t1m3.qplayer.plugin.PluginManifest;
 import dev.t1m3.qplayer.plugin.PluginPackageVerifier;
 import dev.t1m3.qplayer.store.AppDirs;
+import dev.t1m3.qplayer.store.SongDownload;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,10 +23,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 /** Installing a newer build of the already-primary source must republish home
@@ -85,6 +95,160 @@ public class PluginUpdateHomeRefreshTest {
             AppDirs.setBase(oldBase);
             AppDirs.setCacheBase(oldCacheBase);
         }
+    }
+
+    @Test
+    public void singleAndAlbumDownloadsShareNamesAndPinFolderAndQuality() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        Path base = temporaryFolder.newFolder("download-profile").toPath();
+        Path firstFolder = base.resolve("Music/QPlayer");
+        Path nextFolder = base.resolve("other");
+        AtomicReference<Path> selected = new AtomicReference<>(firstFolder);
+        AtomicInteger transfers = new AtomicInteger();
+        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        PlayerController controller = null;
+        try {
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            PlayerController active = new PlayerController(new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            controller = active;
+            byte[] audio = "test audio".getBytes(StandardCharsets.UTF_8);
+            http.createContext("/song.mp3", exchange -> {
+                if (transfers.incrementAndGet() == 2) {
+                    selected.set(nextFolder);
+                    active.setPlayLevel("standard");
+                }
+                try {
+                    exchange.sendResponseHeaders(200, audio.length);
+                    exchange.getResponseBody().write(audio);
+                } finally {
+                    exchange.close();
+                }
+            });
+            http.start();
+            active.setSongSave(() -> CompletableFuture.completedFuture(
+                    SongDownload.folder(selected.get(), file -> {})));
+            active.setPlayLevel("lossless");
+            String url = "http://127.0.0.1:" + http.getAddress().getPort() + "/song.mp3";
+            install(active, packageFile("download.qplug", "1.0.0", "Songs", manifest -> {
+                manifest.capabilities.addAll(List.of("resolveStream", "lyrics", "albumDetails"));
+                manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+                manifest.networkDomains = List.of("127.0.0.1");
+            }, "", """
+                resolveStream: function(args) {
+                  if (args.id !== '1' && args.quality !== 'lossless') throw new Error('changed quality');
+                  return { url: '%s', mimeType: 'audio/mpeg' };
+                },
+                lyrics: function() {
+                  return { assets: [{ format: 'lrc', text: '[00:01.00]Test lyrics' }] };
+                },
+                albumDetails: function() {
+                  return { id: '1', name: 'Fixture Album',
+                           songs: [{id:'1', title:'First'}, {id:'2', title:'Second'}, {id:'3', title:'Third'}] };
+                }
+                """.formatted(url)), "1.0.0");
+            active.openMediaAlbum("fixture:album:1");
+            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 3);
+
+            assertTrue(active.downloadMediaSongAtQuality("fixture:song:1", "standard").get(5, TimeUnit.SECONDS));
+            active.downloadOpenAlbum();
+            awaitUi(active, () -> !active.albumDownloadBusy.peek());
+
+            assertEquals(3, transfers.get()); // The album did not transfer the already saved first track.
+            for (String name : List.of("First", "Second", "Third")) {
+                assertEquals("test audio", Files.readString(firstFolder.resolve(name + ".mp3")));
+                assertEquals("[00:01.00]Test lyrics", Files.readString(firstFolder.resolve(name + ".lrc")));
+            }
+            assertFalse(Files.exists(nextFolder));
+        } finally {
+            http.stop(0);
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    @Test
+    public void savedAlbumsRetryPaginationAndRefreshAfterCollectAndRemove() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("saved-albums").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            PlayerController active = new PlayerController(new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            controller = active;
+            install(active, packageFile("albums.qplug", "1.0.0", "Albums", manifest ->
+                    manifest.capabilities.addAll(List.of("account", "albumDetails", "savedAlbums",
+                            "albumSubscription", "albumSubscribe")), """
+                    var saved = true;
+                    var failPage = true;
+                    var failRemove = true;
+                    var a = {id:'a', name:'First Album'};
+                    var b = {id:'b', name:'Second Album'};
+                    """, """
+                    account: function() { return { id:'account', loggedIn:true }; },
+                    albumDetails: function(args) { return args.id === 'a' ? a : b; },
+                    savedAlbums: function(args) {
+                      if (args.cursor === '') return saved ? {items:[a], nextCursor:'page-2'} : {items:[b], nextCursor:''};
+                      if (args.cursor !== 'page-2') throw new Error('wrong cursor');
+                      if (failPage) { failPage = false; throw new Error('temporary page failure'); }
+                      return {items:[a,b], nextCursor:''};
+                    },
+                    albumSubscription: function(args) {
+                      if (args.id !== 'a') throw new Error('not a native album id');
+                      if (args.operation === 'status') return saved;
+                      if (args.operation !== 'unsubscribe') throw new Error('wrong mutation');
+                      if (failRemove) { failRemove = false; return false; }
+                      saved = false;
+                      return true;
+                    },
+                    albumSubscribe: function(args) {
+                      if (args.id !== 'a') throw new Error('not a native album id');
+                      saved = true;
+                      return true;
+                    }
+                    """), "1.0.0");
+            awaitUi(active, () -> active.providerLoggedIn("fixture") && "fixture".equals(active.savedAlbumsProviderId.peek()));
+            active.loadSavedAlbums(false);
+            awaitUi(active, () -> !active.savedAlbumsLoading.peek());
+            assertEquals(List.of("fixture:album:a"), albumIds(active));
+            assertTrue(active.savedAlbumsHasMore.peek());
+
+            active.loadSavedAlbums(true);
+            awaitUi(active, () -> active.savedAlbumsFailed.peek());
+            assertEquals(List.of("fixture:album:a"), albumIds(active));
+            assertTrue(active.savedAlbumsHasMore.peek());
+            active.loadSavedAlbums(true);
+            awaitUi(active, () -> !active.savedAlbumsLoading.peek());
+            assertEquals(List.of("fixture:album:a", "fixture:album:b"), albumIds(active));
+            assertFalse(active.savedAlbumsHasMore.peek());
+
+            active.openMediaAlbum("fixture:album:a");
+            awaitUi(active, active::canToggleOpenAlbumSubscription);
+            assertTrue(active.albumSubscribed.peek());
+            active.toggleOpenAlbumSubscription();
+            awaitUi(active, active::canToggleOpenAlbumSubscription);
+            assertTrue(active.albumSubscribed.peek()); // A rejected mutation leaves the saved state unchanged.
+            assertEquals(List.of("fixture:album:a", "fixture:album:b"), albumIds(active));
+
+            active.toggleOpenAlbumSubscription();
+            awaitUi(active, () -> !active.albumSubscribed.peek() && albumIds(active).equals(List.of("fixture:album:b")));
+            assertFalse(active.savedAlbumsHasMore.peek());
+            active.toggleOpenAlbumSubscription();
+            awaitUi(active, () -> active.albumSubscribed.peek() && albumIds(active).equals(List.of("fixture:album:a")));
+            assertTrue(active.savedAlbumsHasMore.peek());
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    private static List<String> albumIds(PlayerController controller) {
+        return controller.savedAlbums.peek().stream().map(album -> album.id).toList();
     }
 
     @Test
@@ -184,6 +348,11 @@ public class PluginUpdateHomeRefreshTest {
     }
 
     private Path packageFile(String name, String version, String playlistName) throws Exception {
+        return packageFile(name, version, playlistName, manifest -> {}, "", "");
+    }
+
+    private Path packageFile(String name, String version, String playlistName,
+            Consumer<PluginManifest> configure, String scriptTop, String extraHandlers) throws Exception {
         PluginManifest manifest = new PluginManifest();
         manifest.schemaVersion = 1;
         manifest.id = "fixture";
@@ -191,11 +360,13 @@ public class PluginUpdateHomeRefreshTest {
         manifest.version = version;
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("home");
+        configure.accept(manifest);
         byte[] manifestBytes = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
         String home = playlistName == null ? "throw new Error('offline');"
                 : "return { songs: [], sections: [], playlists: [ { id: 'p1', name: '" + playlistName + "' } ] };";
-        byte[] scriptBytes = ("module.exports = { handlers: { home: function() { " + home + " } } };\n")
-                .getBytes(StandardCharsets.UTF_8);
+        String extras = extraHandlers.isBlank() ? "" : "," + extraHandlers;
+        byte[] scriptBytes = (scriptTop + "module.exports = { handlers: { home: function() { "
+                + home + " }" + extras + " } };\n").getBytes(StandardCharsets.UTF_8);
         Map<String, String> hashes = new LinkedHashMap<>();
         hashes.put("plugin.json", hex(MessageDigest.getInstance("SHA-256").digest(manifestBytes)));
         hashes.put("main.js", hex(MessageDigest.getInstance("SHA-256").digest(scriptBytes)));

@@ -98,6 +98,7 @@ public final class NativeMetadata {
                 "com.sun.jna.NativeLong", "com.sun.jna.platform.win32.WinCrypt$DATA_BLOB",
                 "com.sun.jna.platform.win32.WinCrypt$CRYPTPROTECT_PROMPTSTRUCT",
                 "com.sun.jna.platform.win32.WinNT$HANDLE", "com.sun.jna.platform.win32.WinNT$HRESULT",
+                "com.sun.jna.platform.win32.WinNT$TOKEN_ELEVATION",
                 "com.sun.jna.platform.win32.WinReg$HKEY", "com.sun.jna.platform.mac.CoreFoundation$CFTypeRef",
                 "com.sun.jna.platform.mac.CoreFoundation$CFTypeID",
                 // WindowsMediaControls passes these to raw COM vtable calls (Function.invoke),

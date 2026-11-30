@@ -4,6 +4,7 @@ import com.sun.jna.platform.win32.Shell32
 import com.sun.jna.platform.win32.WinUser
 import dev.nucleusframework.core.runtime.ExecutableRuntime
 import dev.t1m3.qplayer.bridge.PlayerController
+import dev.t1m3.qplayer.bridge.ReleaseUpdateChecker.VerifiedWindowsInstaller
 import dev.t1m3.qplayer.bridge.UpdateTarget
 import dev.t1m3.qplayer.store.AppDirs
 import dev.t1m3.qplayer.util.Logger
@@ -11,6 +12,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -24,6 +27,8 @@ object DesktopUpdates {
     val packaged: Boolean = !ExecutableRuntime.isDev()
 
     private val os = System.getProperty("os.name", "").lowercase(Locale.ROOT)
+    private val stagingLock = Any()
+    private var activeStage: File? = null
 
     /**
      * Installs the controller's update target and installer.
@@ -32,14 +37,25 @@ object DesktopUpdates {
      * replaces the running app has started
      */
     fun install(controller: PlayerController, requestQuit: () -> Unit) {
-        controller.setUpdateTarget(UpdateTarget.desktop(os, System.getProperty("os.arch", ""), ExecutableRuntime.isAppImage()))
+        val arch = System.getProperty("os.arch", "").lowercase(Locale.ROOT)
+        controller.setUpdateTarget(UpdateTarget.desktop(os, arch, ExecutableRuntime.isAppImage()))
         controller.setInstaller { urls -> downloadAndInstall(controller, urls, requestQuit) }
+        WindowsSilentUpdate.installedExecutable(packaged && ExecutableRuntime.isGraalVmNativeImage, os, arch)?.let { app ->
+            controller.setWindowsSilentInstaller { asset, urls ->
+                downloadAndInstallSilently(controller, asset, urls, app, requestQuit)
+            }
+        }
     }
 
     /** Deletes the updates folder (installers of earlier updates) on a daemon thread. */
     fun cleanupStale() {
         thread(name = "qplayer-update-cleanup", isDaemon = true) {
-            deleteRecursive(AppDirs.updatesDir().toFile())
+            synchronized(stagingLock) {
+                val dir = AppDirs.updatesDir().toFile()
+                val staged = activeStage
+                if (staged == null) deleteRecursive(dir)
+                else dir.listFiles()?.forEach { if (it != staged) deleteRecursive(it) }
+            }
         }
     }
 
@@ -71,6 +87,51 @@ object DesktopUpdates {
                 Logger.warn("update source failed, trying next: {}", url)
             }
             controller.setUpdateProgress(-2)
+        }
+    }
+
+    private fun downloadAndInstallSilently(
+        controller: PlayerController,
+        asset: VerifiedWindowsInstaller,
+        urls: Array<String>,
+        app: Path,
+        requestQuit: () -> Unit,
+    ) {
+        thread(name = "qplayer-windows-update") {
+            try {
+                val staged = synchronized(stagingLock) {
+                    Files.createTempDirectory(Files.createDirectories(AppDirs.updatesDir()), "silent-")
+                        .toFile().also { activeStage = it }
+                }
+                val out = File(staged, fileNameOf(asset.url()))
+                var handoff = WindowsSilentUpdate.Handoff.BAD_DIGEST
+                try {
+                    for (url in urls) {
+                        if (!downloadOne(url, out, controller)) continue
+                        controller.setUpdateProgress(100)
+                        handoff = WindowsSilentUpdate.handOff(out.toPath(), asset.sha256(), app)
+                        if (handoff != WindowsSilentUpdate.Handoff.BAD_DIGEST) break
+                        Logger.warn("Windows installer SHA-256 mismatch: {}", url)
+                        out.delete()
+                    }
+                } finally {
+                    if (handoff != WindowsSilentUpdate.Handoff.READY) synchronized(stagingLock) {
+                        deleteRecursive(staged)
+                        activeStage = null
+                    }
+                }
+                when (handoff) {
+                    WindowsSilentUpdate.Handoff.READY -> requestQuit()
+                    WindowsSilentUpdate.Handoff.BAD_DIGEST -> controller.setUpdateProgress(-2)
+                    WindowsSilentUpdate.Handoff.FAILED -> controller.windowsSilentUpdateFailed()
+                }
+            } catch (error: Exception) {
+                Logger.warn("Windows silent setup failed: {}", error.toString())
+                controller.windowsSilentUpdateFailed()
+            } catch (error: LinkageError) {
+                Logger.warn("Windows silent setup failed: {}", error.toString())
+                controller.windowsSilentUpdateFailed()
+            }
         }
     }
 

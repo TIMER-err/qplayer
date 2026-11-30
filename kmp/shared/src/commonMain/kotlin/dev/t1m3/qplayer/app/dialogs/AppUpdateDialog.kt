@@ -32,15 +32,20 @@ internal fun AppUpdateDialog(host: PageHost) {
     }
 
     val notes = update.notes
+    val canInstallSilently = update.windowsSilentAvailable && update.progress < 0
     MiuixDialog(
         show = shown,
         onDismissRequest = { shown = false },
         title = bridge.text("update.app.title"),
         icon = "system_update",
-        text = bridge.text("update.app.body", update.version),
+        text = bridge.text("update.app.body", update.version) +
+            if (canInstallSilently) "\n\n" + bridge.text("update.windows.silentConsent") else "",
         acceptText = bridge.text("update.now"),
         rejectText = bridge.text("update.later"),
+        neutralText = if (canInstallSilently) bridge.text("update.windows.silentInstall") else "",
+        showNeutralButton = canInstallSilently,
         onAccept = { bridge.system.startUpdateDownload() },
+        onNeutral = { bridge.system.startWindowsSilentUpdate() },
         onClosed = { bridge.system.appUpdatePromptClosed() },
         content = if (notes.isEmpty()) null else {
             {

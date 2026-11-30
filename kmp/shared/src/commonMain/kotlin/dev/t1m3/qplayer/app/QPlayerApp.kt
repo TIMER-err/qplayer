@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -54,6 +55,8 @@ import dev.t1m3.qplayer.app.player.ComposeLyricScene
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricPage
 import dev.t1m3.qplayer.app.player.LyricScene
+import dev.t1m3.qplayer.app.player.LyricTransition
+import dev.t1m3.qplayer.app.player.LocalLyricTransition
 import dev.t1m3.qplayer.app.player.MiniPlayer
 import dev.t1m3.qplayer.app.player.TemperaLayer
 import dev.t1m3.qplayer.app.player.miniPlayerHeight
@@ -112,6 +115,8 @@ fun QPlayerApp(
     val plugins by bridge.plugins.state.collectAsState()
     val nav = remember(bridge) { ShellNavigator(bridge, scope, settings.bool("showLocalTab")) }
     val registry = remember { ShellBackRegistry() }
+    val miniCoverLayer = rememberGraphicsLayer()
+    val lyricTransition = remember(lyricMotion, miniCoverLayer) { LyricTransition(lyricMotion, miniCoverLayer) }
     val actions = rememberAppActions(bridge)
 
     val focusManager = LocalFocusManager.current
@@ -186,7 +191,7 @@ fun QPlayerApp(
     }
 
     val colors = Ui.colors
-    CompositionLocalProvider(LocalShellBack provides registry) {
+    CompositionLocalProvider(LocalShellBack provides registry, LocalLyricTransition provides lyricTransition) {
         Scaffold(modifier = modifier, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
             BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
                 val width = maxWidth
@@ -341,7 +346,7 @@ fun QPlayerApp(
                     )
                 }
 
-                // The lyric page keeps its own bottom-sheet motion, not the page preset.
+                // Now playing grows from the placed MiniPlayer, independently of the page preset.
                 LyricPage(
                     bridge = nav.bridge,
                     scene = lyricScene,

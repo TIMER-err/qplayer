@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -170,6 +171,7 @@ fun MiniPlayer(
     var volumeAnchorX by remember { mutableFloatStateOf(0f) }
     var barTop by remember { mutableFloatStateOf(0f) }
     var barWidthPx by remember { mutableStateOf(0) }
+    val transition = LocalLyricTransition.current
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val w = maxWidth
@@ -178,6 +180,7 @@ fun MiniPlayer(
         val h = miniPlayerHeight(w, liquidGlass)
         val radius = if (liquidGlass) h / 2 else Ui.radiusLg
         val shape = remember(radius) { RoundedCornerShape(radius) }
+        if (transition != null) SideEffect { transition.barRadius = radius }
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
@@ -196,6 +199,7 @@ fun MiniPlayer(
                 .onGloballyPositioned {
                     barTop = it.positionInWindow().y
                     barWidthPx = it.size.width
+                    transition?.bar?.place(it)
                 }
                 .then(surface)
                 // The whole bar opens the lyric page; controls above consume their own taps.
@@ -208,7 +212,7 @@ fun MiniPlayer(
             val coverX = if (liquidGlass) coverY else 12.dp
             CoverImage(
                 source = playback.coverPath.ifEmpty { playback.coverUrl },
-                modifier = Modifier.offset(coverX, coverY).size(coverSize),
+                modifier = Modifier.offset(coverX, coverY).size(coverSize).lyricSource(LyricPart.Cover),
                 radius = if (liquidGlass) coverSize / 2 else Ui.radiusSm,
                 crop = liquidGlass,
             )
@@ -255,6 +259,7 @@ fun MiniPlayer(
                         },
                         modifier = Modifier
                             .offset(clusterX + if (desktopVolume) 40.dp else 0.dp, clusterY + 2.dp)
+                            .lyricSource(LyricPart.Like)
                             .swallowPresses(!playback.currentLikeable)
                             .pop(compactLikePop),
                         enabled = playback.currentLikeable,
@@ -267,7 +272,8 @@ fun MiniPlayer(
                         compactPlayPop.play(0.86f)
                         bridge.playback.toggle()
                     },
-                    modifier = Modifier.offset(clusterX + clusterW - 92.dp, clusterY).pop(compactPlayPop),
+                    modifier = Modifier.offset(clusterX + clusterW - 92.dp, clusterY)
+                        .lyricSource(LyricPart.Play).pop(compactPlayPop),
                     type = IconButtonType.Filled,
                     width = 44.dp,
                     height = 44.dp,
@@ -275,7 +281,7 @@ fun MiniPlayer(
                 GlyphIconButton(
                     icon = "skip_next",
                     onClick = bridge.playback::next,
-                    modifier = Modifier.offset(clusterX + clusterW - 44.dp, clusterY + 2.dp),
+                    modifier = Modifier.offset(clusterX + clusterW - 44.dp, clusterY + 2.dp).lyricSource(LyricPart.Next),
                 )
                 if (!liquidGlass) {
                     SeekBar(
@@ -406,13 +412,13 @@ private fun WideTransport(
                 else -> "repeat"
             },
             onClick = bridge.playback::cyclePlayMode,
-            modifier = Modifier.offset(rowX, 8.dp),
+            modifier = Modifier.offset(rowX, 8.dp).lyricSource(LyricPart.Mode),
             contentColor = onSurfaceVariantColor,
         )
         GlyphIconButton(
             icon = "skip_previous",
             onClick = bridge.playback::prev,
-            modifier = Modifier.offset(rowX + 46.dp, 8.dp),
+            modifier = Modifier.offset(rowX + 46.dp, 8.dp).lyricSource(LyricPart.Previous),
         )
         GlyphIconButton(
             icon = if (playback.playing) "pause" else "play_arrow",
@@ -420,7 +426,7 @@ private fun WideTransport(
                 playPop.play(0.86f)
                 bridge.playback.toggle()
             },
-            modifier = Modifier.offset(rowX + 92.dp, 6.dp).pop(playPop),
+            modifier = Modifier.offset(rowX + 92.dp, 6.dp).lyricSource(LyricPart.Play).pop(playPop),
             type = IconButtonType.Filled,
             width = 44.dp,
             height = 44.dp,
@@ -428,7 +434,7 @@ private fun WideTransport(
         GlyphIconButton(
             icon = "skip_next",
             onClick = bridge.playback::next,
-            modifier = Modifier.offset(rowX + 142.dp, 8.dp),
+            modifier = Modifier.offset(rowX + 142.dp, 8.dp).lyricSource(LyricPart.Next),
         )
         GlyphIconButton(
             icon = if (playback.currentLiked) "favorite" else "favorite_border",
@@ -438,6 +444,7 @@ private fun WideTransport(
             },
             modifier = Modifier
                 .offset(rowX + 188.dp, 8.dp)
+                .lyricSource(LyricPart.Like)
                 .swallowPresses(!playback.currentLikeable)
                 .pop(likePop),
             enabled = playback.currentLikeable,

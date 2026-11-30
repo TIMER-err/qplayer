@@ -70,8 +70,18 @@ data class SettingsState(
     fun string(key: String): String = (values[key] as? SettingValue.Text)?.value.orEmpty()
 }
 
+enum class SettingsTransferState { Idle, Busy, PasswordRequired, IncorrectPassword }
+
 interface SettingsBridge {
     val state: StateFlow<SettingsState>
+
+    val transferState: StateFlow<SettingsTransferState>
+    val maxTransferPasswordLength: Int
+    /** Password arrays are consumed and cleared by the bridge. Empty means plaintext export. */
+    fun exportSettings(password: CharArray)
+    fun importSettings()
+    fun unlockSettings(password: CharArray)
+    fun cancelSettingsImport()
 
     /** Writes a setting; the core clamps, persists and applies it. */
     fun setValue(key: String, value: Boolean)

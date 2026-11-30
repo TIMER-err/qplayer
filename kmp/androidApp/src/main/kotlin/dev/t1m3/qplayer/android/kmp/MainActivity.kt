@@ -47,7 +47,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
-import dev.t1m3.qplayer.android.kmp.library.AndroidLibraryScanner
 import dev.t1m3.qplayer.android.kmp.lyrics.AndroidTemperaGraphics
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
@@ -87,7 +86,7 @@ class MainActivity : ComponentActivity() {
 
     /** Audio-read (library scan) and notification (media controls) permissions, asked together. */
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-        if (grants[audioPermission] == true) scanMusic()
+        if (grants[app.audioPermission] == true) app.scanLocalMusic()
     }
 
     private var debugReceiver: BroadcastReceiver? = null
@@ -308,16 +307,13 @@ class MainActivity : ComponentActivity() {
         if (on) bars.hide(WindowInsetsCompat.Type.statusBars()) else bars.show(WindowInsetsCompat.Type.statusBars())
     }
 
-    private val audioPermission: String
-        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-
     /**
      * The library scan needs the audio-read permission; Android 13+ also needs
      * POST_NOTIFICATIONS for the media notification (best-effort: playback works without).
      */
     private fun requestStartupPermissions() {
         val missing = buildList {
-            if (granted(audioPermission)) scanMusic() else add(audioPermission)
+            if (granted(app.audioPermission)) app.scanLocalMusic() else add(app.audioPermission)
             if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
                 add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -327,20 +323,6 @@ class MainActivity : ComponentActivity() {
 
     private fun granted(permission: String) =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
-    /**
-     * Scoped storage: walking external storage does not work on Android 11+, so the
-     * library comes from MediaStore, off the main thread for large libraries.
-     */
-    private fun scanMusic() {
-        val app = app
-        val controller = app.bridge.controller
-        val scanner = AndroidLibraryScanner(applicationContext.contentResolver, AndroidMetadataReader(applicationContext))
-        Thread({
-            val tracks = scanner.scan()
-            app.ownerTasks.execute { controller.scanTracks(tracks) }
-        }, "qplayer-scan").start()
-    }
 
     private fun isDebuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 

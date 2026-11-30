@@ -1,5 +1,8 @@
 package dev.t1m3.qplayer.settings;
 
+import java.io.IOException;
+import java.util.Map;
+
 /**
  * Where setting values are persisted. The only part of settings that has to
  * differ per platform: desktop writes a JSON file, Android writes
@@ -22,4 +25,8 @@ public interface SettingsStore {
     void putInt(String key, int value);
 
     void putString(String key, String value);
+
+    /** Publish a complete batch of Boolean, Integer and String values, or throw without
+     *  changing the visible values. Used only for a validated settings import. */
+    void putBatch(Map<String, Object> values) throws IOException;
 }

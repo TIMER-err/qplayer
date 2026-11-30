@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
@@ -98,6 +99,12 @@ internal fun LyricColumn(
     val reveal = remember { LyricColumnReveal() }
     val current = prepared ?: return
     if (!visible || current.timeline !== timeline || current.width != textWidth || height <= 0.dp) return
+    LaunchedEffect(reveal, current.timeline) {
+        reveal.step(current.timeline, System.nanoTime(), motion.slide)
+        while (reveal.opacity < 1f) {
+            withFrameNanos { reveal.step(current.timeline, System.nanoTime(), motion.slide) }
+        }
+    }
     val player = current.playback
     DisposableEffect(player) {
         onDispose { player.resetViewport() }
@@ -209,7 +216,6 @@ internal fun LyricColumn(
         val yScale = density.density
         if (now == 0L || size.height <= 0f) return@Canvas
         player.step(now, frame.positionMs - lyricOffsetMs, frame.seekRevision, size.height / yScale, spring, edgeBlur)
-        reveal.step(current.timeline, now, motion.slide)
         if (recorded == null || blurred == null) {
             val fallbackBlur = if (edgeBlur) blurRadius else 0f
             player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, fallbackBlur)

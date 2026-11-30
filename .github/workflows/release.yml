@@ -345,7 +345,7 @@ jobs:
           if (!(Test-Path "$app/qplayer.exe" -PathType Leaf)) { throw 'Native QPlayer executable not found' }
           $dist = (New-Item -ItemType Directory -Path dist -Force).FullName
           $stem = "${env:ASSET_PREFIX}-windows-x64"
-          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.0.0-dev' }
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.0-dev' }
           Compress-Archive -Path $app -DestinationPath "$dist/$stem-portable.zip" -CompressionLevel Fastest
           & $env:QPLAYER_ISCC "/DAppVersion=$version" "/O$dist" "/F$stem-setup" 'desktopApp/windows/qplayer.iss'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -354,7 +354,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.0.0-dev' }
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.0-dev' }
           ./desktopApp/windows/verify-upgrade.ps1 -Version $version `
             -Installer "dist/${env:ASSET_PREFIX}-windows-x64-setup.exe" `
             -Application 'desktopApp/build/compose/binaries/main/graalvm-app/QPlayer/qplayer.exe'

@@ -44,6 +44,7 @@ private fun lyricButtonSize(width: Dp): Dp {
 @Composable
 fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: Dp = 18.dp) {
     val playback by bridge.playback.state.collectAsState()
+    val interactive = LocalLyricInteractive.current
     val pausePop = rememberPop()
     val likePop = rememberPop()
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -65,7 +66,8 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                     pausePop.play(0.88f)
                     bridge.playback.toggle()
                 },
-                modifier = Modifier.offset(playX, 0.dp).pop(pausePop),
+                modifier = Modifier.offset(playX, 0.dp).lyricTarget(LyricPart.Play).pop(pausePop),
+                enabled = interactive,
                 type = IconButtonType.Filled,
                 width = play,
                 height = play,
@@ -75,7 +77,8 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
             GlyphIconButton(
                 icon = "skip_previous",
                 onClick = bridge.playback::prev,
-                modifier = Modifier.offset(prevX, sideY),
+                modifier = Modifier.offset(prevX, sideY).lyricTarget(LyricPart.Previous),
+                enabled = interactive,
                 width = btn,
                 height = btn,
                 contentColor = Fg,
@@ -83,7 +86,8 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
             GlyphIconButton(
                 icon = "skip_next",
                 onClick = bridge.playback::next,
-                modifier = Modifier.offset(nextX, sideY),
+                modifier = Modifier.offset(nextX, sideY).lyricTarget(LyricPart.Next),
+                enabled = interactive,
                 width = btn,
                 height = btn,
                 contentColor = Fg,
@@ -96,7 +100,8 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                     else -> "repeat"
                 },
                 onClick = bridge.playback::cyclePlayMode,
-                modifier = Modifier.offset(prevX - fitGap - btn, sideY),
+                modifier = Modifier.offset(prevX - fitGap - btn, sideY).lyricTarget(LyricPart.Mode),
+                enabled = interactive,
                 width = btn,
                 height = btn,
                 contentColor = if (playback.playMode == PlayMode.LIST_LOOP) FgMuted else Fg,
@@ -109,9 +114,10 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 },
                 modifier = Modifier
                     .offset(nextX + btn + fitGap, sideY)
-                    .swallowPresses(!playback.currentLikeable)
+                    .lyricTarget(LyricPart.Like)
+                    .swallowPresses(interactive && !playback.currentLikeable)
                     .pop(likePop),
-                enabled = playback.currentLikeable,
+                enabled = interactive && playback.currentLikeable,
                 width = btn,
                 height = btn,
                 contentColor = when {

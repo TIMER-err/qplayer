@@ -28,11 +28,23 @@ public final class LrcParser {
 
     private LrcParser() {}
 
+    static String trimLine(String line) {
+        int start = 0;
+        while (start < line.length()) {
+            char c = line.charAt(start);
+            if (c != '\uFEFF' && !Character.isWhitespace(c)) break;
+            start++;
+        }
+        int end = line.length();
+        while (end > start && Character.isWhitespace(line.charAt(end - 1))) end--;
+        return line.substring(start, end);
+    }
+
     public static List<LyricLine> parse(String content) {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
-        for (String raw : content.split("\\r?\\n")) {
-            String line = raw.trim();
+        for (String raw : content.split("\\r\\n|\\r|\\n")) {
+            String line = trimLine(raw);
             if (line.isEmpty()) continue;
             Matcher m = LINE_TS.matcher(line);
             List<Long> stamps = new ArrayList<>();

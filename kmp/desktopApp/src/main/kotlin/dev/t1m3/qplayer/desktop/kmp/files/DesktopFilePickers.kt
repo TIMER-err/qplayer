@@ -7,6 +7,9 @@ import dev.t1m3.qplayer.store.StorageFiles
 import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.future.await
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
@@ -47,6 +50,29 @@ object DesktopFilePickers {
             onPicked(bytes, File(selected).name)
         }
     }
+
+    fun pickSettingsImport(): CompletableFuture<(() -> InputStream)?> =
+        show(
+            I18n.tr("settings.transfer.import"), initialDirectory(homeSubdirectory("Documents")),
+            description = I18n.tr("settings.transfer.title"), extensions = arrayOf("json"),
+        ).thenApply { selected ->
+            selected?.let {
+                {
+                    val path = Paths.get(it)
+                    if (!Files.isRegularFile(path)) throw IOException("Not a regular file")
+                    Files.newInputStream(path)
+                }
+            }
+        }
+
+    fun pickSettingsExport(name: String): CompletableFuture<((ByteArray) -> Unit)?> =
+        show(
+            I18n.tr("settings.transfer.export"), initialDirectory(homeSubdirectory("Documents")),
+            description = I18n.tr("settings.transfer.title"), extensions = arrayOf("json"),
+            suggestedName = name, saveSuffix = ".json",
+        ).thenApply { selected ->
+            selected?.let { { bytes -> StorageFiles.writeBytesAtomic(Paths.get(it), bytes) } }
+        }
 
     fun pickPlaylistCover(onPicked: (String) -> Unit) {
         show(

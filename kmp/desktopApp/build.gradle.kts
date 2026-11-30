@@ -9,7 +9,7 @@ plugins {
     alias(libs.plugins.nucleus)
 }
 
-val appVersion = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.0.0-dev").get()
+val appVersion = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.1.0-dev").get()
 val macOs = System.getProperty("os.name").startsWith("Mac")
 
 kotlin {
@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.jna.platform)
     // The standalone WebView bridge parses its JavaScript envelopes.
     implementation(libs.gson)
+    testImplementation(libs.junit)
 }
 
 // Build-only generator for the GraalVM metadata of our own dynamic interop (Gson

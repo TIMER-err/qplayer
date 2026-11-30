@@ -6,6 +6,8 @@ import dev.t1m3.qplayer.lyric.LyricConfig;
 import dev.t1m3.qplayer.lyric.LyricFontHost;
 import dev.t1m3.qplayer.lyric.LyricSettings;
 import dev.t1m3.qplayer.reactive.Property;
+import java.io.IOException;
+import java.util.Objects;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,7 +37,7 @@ import java.util.function.Supplier;
  * player-controller wiring — happens here.
  */
 public final class SettingsCore implements LyricSettings {
-    private static final String APP_VOLUME_KEY = "volume";
+    static final String APP_VOLUME_KEY = "volume";
 
     /** Resolved dark flag (mode + system state), read by the theme. Derived,
      *  never persisted. */
@@ -278,6 +280,49 @@ public final class SettingsCore implements LyricSettings {
         appVolume.set(clamped);
         if (store != null) store.putInt(APP_VOLUME_KEY, clamped);
         if (controller != null) controller.setVolume(clamped / 100f);
+    }
+
+    /** Owner thread only. Persist the validated, changed values as one batch before publishing
+     *  properties or notifying any consumer. Host-specific preferences are skipped on other hosts. */
+    public void applyTransfer(SettingsTransfer.Values backup) throws IOException {
+        Map<String, Object> changed = new LinkedHashMap<>();
+        backup.entries().forEach((key, value) -> {
+            Object old;
+            if (APP_VOLUME_KEY.equals(key)) old = appVolume.peek();
+            else if (FONT_KEY.equals(key)) old = fontSelection();
+            else if (DESKTOP_LYRIC_FONT_KEY.equals(key) && SettingsCatalog.DESKTOP.equals(platform)) {
+                old = fontSelectionOf(key);
+            } else if (has(key)) {
+                old = peek(key);
+            } else {
+                return;
+            }
+            if (!Objects.equals(old, value)) changed.put(key, value);
+        });
+        if (changed.isEmpty()) return;
+        store.putBatch(changed);
+        changed.forEach((key, value) -> {
+            Property<Object> property = values.get(key);
+            if (property != null) property.set(value);
+        });
+        if (changed.containsKey(SettingsCatalog.LANGUAGE_KEY)) applyLanguage();
+        if (changed.containsKey("darkMode")) recomputeDark();
+        if (changed.containsKey(FONT_KEY)) {
+            LyricFontHost.current().setSelection((String) changed.get(FONT_KEY));
+        }
+        if (changed.keySet().stream().anyMatch(SettingsCore::affectsLyricConfig)) applyLyricConfig();
+        else if (changed.containsKey(FONT_KEY)) LyricFontHost.current().warmupFromConfig();
+        if (changed.containsKey(FONT_KEY) || changed.containsKey(DESKTOP_LYRIC_FONT_KEY)) {
+            fontFamilyChanged.set(fontFamilyChanged.peek() + 1);
+        }
+        if (changed.get(APP_VOLUME_KEY) instanceof Integer volume) {
+            appVolume.set(volume);
+            if (controller != null) controller.setVolume(volume / 100f);
+        }
+        changed.forEach((key, value) -> {
+            if (has(key)) applyControllerSetting(key);
+            if (has(key) || DESKTOP_LYRIC_FONT_KEY.equals(key)) fireHooks(key, value);
+        });
     }
 
     /** Stepper -/+ , clamped. Keeps the arithmetic out of every generated row. */
@@ -528,7 +573,7 @@ public final class SettingsCore implements LyricSettings {
     private void apply(SettingSpec spec, Object v) {
         if (SettingsCatalog.LANGUAGE_KEY.equals(spec.key)) {
             applyLanguage();
-        } else if (spec.key.startsWith("lyric") && !SettingsCatalog.BG_MODE_KEY.equals(spec.key)) {
+        } else if (affectsLyricConfig(spec.key)) {
             applyLyricConfig();
         } else if ("darkMode".equals(spec.key)) {
             recomputeDark();
@@ -536,6 +581,10 @@ public final class SettingsCore implements LyricSettings {
             applyControllerSetting(spec.key);
         }
         fireHooks(spec.key, v);
+    }
+
+    private static boolean affectsLyricConfig(String key) {
+        return key.startsWith("lyric") && !SettingsCatalog.BG_MODE_KEY.equals(key);
     }
 
     private void fireHooks(String key, Object v) {

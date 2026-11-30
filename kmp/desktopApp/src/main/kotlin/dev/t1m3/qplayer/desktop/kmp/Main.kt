@@ -143,7 +143,7 @@ fun main(args: Array<String>) {
     val hideToTray = { windowVisible = false }
     val hostServices = DesktopHostServices(hideToTray)
     val hostWindow = DesktopHostWindow(hideToTray)
-    hostServices.installControllerHooks(controller)
+    hostServices.installControllerHooks(controller, settings)
     // One store instance: the floating lyric window persists its position next to the settings.
     val store = JsonSettingsStore()
     // Before the bridge loads the settings: the persisted cache folder applies at once.

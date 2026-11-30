@@ -27,6 +27,8 @@ public final class PluginManifest {
     public String publisher = "";
     public String icon = "";
     public List<String> capabilities = new ArrayList<>();
+    /** Handlers exposed only by hosts that recognize their capability names. */
+    public List<String> optionalCapabilities = new ArrayList<>();
     public List<String> permissions = new ArrayList<>();
     public List<String> networkDomains = new ArrayList<>();
     public List<String> networkMethods = new ArrayList<>();
@@ -60,9 +62,11 @@ public final class PluginManifest {
 
         Set<String> capabilitySet = unique("capability", capabilities);
         for (String capability : capabilitySet) ProviderCapability.fromWireName(capability);
+        Set<String> optional = unique("optional capability", optionalCapabilities);
         Set<String> permissionSet = unique("permission", permissions);
         for (String permission : permissionSet) PluginPermission.fromWireName(permission);
-        if (capabilitySet.contains(ProviderCapability.LOGIN.wireName())
+        String login = ProviderCapability.LOGIN.wireName();
+        if ((capabilitySet.contains(login) || optional.contains(login))
                 && !permissionSet.contains(PluginPermission.CREDENTIALS.wireName())) {
             throw new IllegalArgumentException("login capability requires credentials permission");
         }
@@ -116,6 +120,11 @@ public final class PluginManifest {
     public Set<ProviderCapability> capabilitySet() {
         Set<ProviderCapability> out = new LinkedHashSet<>();
         for (String value : capabilities) out.add(ProviderCapability.fromWireName(value));
+        if (!optionalCapabilities.isEmpty()) {
+            for (ProviderCapability capability : ProviderCapability.values()) {
+                if (optionalCapabilities.contains(capability.wireName())) out.add(capability);
+            }
+        }
         return Collections.unmodifiableSet(out);
     }
 

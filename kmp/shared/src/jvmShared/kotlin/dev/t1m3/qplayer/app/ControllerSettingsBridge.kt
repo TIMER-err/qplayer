@@ -7,10 +7,20 @@ import dev.t1m3.qplayer.app.bridge.SettingGroup
 import dev.t1m3.qplayer.app.bridge.SettingValue
 import dev.t1m3.qplayer.app.bridge.SettingsBridge
 import dev.t1m3.qplayer.app.bridge.SettingsState
+import dev.t1m3.qplayer.app.bridge.SettingsTransferState
 import dev.t1m3.qplayer.settings.SettingsCatalog
+import dev.t1m3.qplayer.settings.SettingsTransfer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 /**
  * [SettingsBridge] over [dev.t1m3.qplayer.settings.SettingsCore]: the catalog, every value,
@@ -21,11 +31,17 @@ import kotlinx.coroutines.flow.asStateFlow
 internal class ControllerSettingsBridge(
     private val core: ControllerBridge,
     private val platform: String,
+    private val host: HostServices,
+    private val scope: CoroutineScope,
 ) : SettingsBridge {
     private val c = core.controller
     private val sc = core.settingsCore
     private val mutable = MutableStateFlow(SettingsState())
     override val state: StateFlow<SettingsState> = mutable.asStateFlow()
+    private val transfer = MutableStateFlow(SettingsTransferState.Idle)
+    override val transferState: StateFlow<SettingsTransferState> = transfer.asStateFlow()
+    override val maxTransferPasswordLength: Int get() = SettingsTransfer.MAX_PASSWORD_LENGTH
+    private var lockedDocument: SettingsTransfer.Document? = null // Owner thread only.
     private val fontFamilies = ListMapper<String, String> { it }
 
     // Owner thread only. The catalog is fixed once SettingsCore has loaded, which the
@@ -127,4 +143,97 @@ internal class ControllerSettingsBridge(
     override fun closeColorPicker() = core.act { sc.colorPickerKey.set("") }
     override fun setAppVolume(percent: Int) = core.act { sc.setAppVolume(percent) }
     override fun setSystemDark(dark: Boolean) = core.act { sc.setSystemDark(dark) }
+
+    override fun exportSettings(password: CharArray) {
+        scope.launch {
+            if (transfer.value != SettingsTransferState.Idle) return@launch
+            runTransfer {
+                val values = core.query { SettingsTransfer.snapshot(sc) }
+                // Destroy the password before opening the file dialog.
+                val bytes = try {
+                    withContext(Dispatchers.Default) { SettingsTransfer.encode(values, password) }
+                } finally {
+                    password.fill('\u0000')
+                }
+                val write = host.pickSettingsExport("qplayer-settings.json").await() ?: return@runTransfer
+                withContext(Dispatchers.IO) { write(bytes) }
+                toast("exported")
+            }
+        }.invokeOnCompletion { password.fill('\u0000') }
+    }
+
+    override fun importSettings() {
+        scope.launch {
+            if (transfer.value != SettingsTransferState.Idle) return@launch
+            runTransfer {
+                val open = host.pickSettingsImport().await() ?: return@runTransfer
+                val document = withContext(Dispatchers.IO) { open().use(SettingsTransfer::read) }
+                if (document.encrypted()) {
+                    lockedDocument = document
+                    transfer.value = SettingsTransferState.PasswordRequired
+                } else {
+                    applyBackup(document.unlock(CharArray(0)))
+                }
+            }
+        }
+    }
+
+    override fun unlockSettings(password: CharArray) {
+        scope.launch {
+            val document = lockedDocument ?: return@launch
+            if (transfer.value == SettingsTransferState.Busy) return@launch
+            runTransfer {
+                val values = try {
+                    withContext(Dispatchers.Default) { document.unlock(password) }
+                } finally {
+                    password.fill('\u0000')
+                }
+                lockedDocument = null
+                applyBackup(values)
+            }
+        }.invokeOnCompletion { password.fill('\u0000') }
+    }
+
+    override fun cancelSettingsImport() {
+        scope.launch {
+            if (transfer.value != SettingsTransferState.Busy) {
+                lockedDocument = null
+                transfer.value = SettingsTransferState.Idle
+            }
+        }
+    }
+
+    private suspend fun runTransfer(block: suspend () -> Unit) {
+        transfer.value = SettingsTransferState.Busy
+        try {
+            block()
+        } catch (_: SettingsTransfer.IncorrectPassword) {
+            if (lockedDocument == null) toast("ioError")
+            else transfer.value = SettingsTransferState.IncorrectPassword
+        } catch (_: SettingsTransfer.InvalidDocument) {
+            toast("invalid")
+        } catch (_: IOException) {
+            toast("ioError")
+        } catch (_: GeneralSecurityException) {
+            toast("ioError")
+        } catch (_: SecurityException) {
+            toast("ioError")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IllegalStateException) {
+            toast("ioError")
+        } finally {
+            if (transfer.value == SettingsTransferState.Busy) {
+                lockedDocument = null
+                transfer.value = SettingsTransferState.Idle
+            }
+        }
+    }
+
+    private suspend fun applyBackup(values: SettingsTransfer.Values) {
+        core.query { sc.applyTransfer(values) }
+        toast("imported")
+    }
+
+    private fun toast(key: String) = core.act { c.toast.set(core.text("settings.transfer.$key")) }
 }

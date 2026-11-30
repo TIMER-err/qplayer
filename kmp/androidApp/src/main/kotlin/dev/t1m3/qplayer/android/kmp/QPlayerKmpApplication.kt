@@ -1,14 +1,17 @@
 package dev.t1m3.qplayer.android.kmp
 
+import android.Manifest
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Process
 import androidx.core.content.ContextCompat
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
 import dev.t1m3.qplayer.android.kmp.graphics.AndroidColorExtractor
+import dev.t1m3.qplayer.android.kmp.library.AndroidLibraryScanner
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
 import dev.t1m3.qplayer.android.kmp.playback.PlaybackService
 import dev.t1m3.qplayer.android.kmp.settings.PrefsSettingsStore
@@ -25,19 +28,42 @@ import dev.t1m3.qplayer.store.AppDirs
 import dev.t1m3.qplayer.store.CredentialKeyProtection
 import dev.t1m3.qplayer.util.Logger
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.exitProcess
 
 /** Owns the player for the process, so Activity recreation keeps playback state. */
 class QPlayerKmpApplication : Application() {
 
     /** Platform services; the shown activity attaches itself for window-bound work. */
-    val hostServices: AndroidHostServices by lazy { AndroidHostServices(this) }
+    val hostServices: AndroidHostServices by lazy { AndroidHostServices(this, ::scanLocalMusic) }
 
     /** The settings the bridge loads; host hooks register on it before the bridge starts. */
     val settingsCore = SettingsCore()
 
     /** Host work for the bridge owner thread. */
     val ownerTasks = OwnerTasks()
+
+    @Suppress("DEPRECATION")
+    val audioPermission: String
+        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+            else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private val scanGeneration = AtomicInteger()
+    private val libraryWorker = Executors.newSingleThreadExecutor { task -> Thread(task, "qplayer-scan") }
+
+    fun scanLocalMusic() {
+        if (ContextCompat.checkSelfPermission(this, audioPermission) != PackageManager.PERMISSION_GRANTED) return
+        val generation = scanGeneration.incrementAndGet()
+        libraryWorker.execute {
+            if (generation != scanGeneration.get()) return@execute
+            val scanner = AndroidLibraryScanner(contentResolver, AndroidMetadataReader(this))
+            val tracks = scanner.scan()
+            ownerTasks.execute {
+                if (generation == scanGeneration.get()) bridge.controller.scanTracks(tracks)
+            }
+        }
+    }
 
     val bridge: ControllerBridge by lazy {
         // Before the controller reads any stored state, as the old engine start did.

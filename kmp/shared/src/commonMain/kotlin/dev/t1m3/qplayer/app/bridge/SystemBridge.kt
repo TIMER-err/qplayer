@@ -41,6 +41,7 @@ data class AppUpdateState(
     val version: String = "",
     val notes: String = "",
     val progress: Int = -1,
+    val windowsSilentAvailable: Boolean = false,
 )
 
 /** Safe-area insets in dp (`SettingsCore.leftInset/topInset/rightInset/bottomInset`). */
@@ -105,6 +106,7 @@ interface SystemBridge {
     fun reenableSystemCredentialProtection()
 
     fun startUpdateDownload()
+    fun startWindowsSilentUpdate()
     fun appUpdatePromptClosed()
 
     /** Acknowledges the graphics fallback dialog (`graphicsFallbackNotice = false`). */

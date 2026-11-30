@@ -5,6 +5,9 @@ import android.content.SharedPreferences;
 
 import dev.t1m3.qplayer.settings.SettingsStore;
 
+import java.io.IOException;
+import java.util.Map;
+
 /**
  * Android half of the settings framework: SharedPreferences under the same keys
  * the desktop writes into its JSON file. Everything else about settings — which
@@ -52,5 +55,26 @@ public final class PrefsSettingsStore implements SettingsStore {
     @Override
     public void putString(String key, String value) {
         prefs.edit().putString(key, value).apply();
+    }
+
+    @Override
+    public void putBatch(Map<String, Object> values) throws IOException {
+        // SharedPreferences commit publishes to memory before checking the disk result.
+        // Keep the previous values so a failed write leaves this process unchanged.
+        Map<String, ?> previous = prefs.getAll();
+        SharedPreferences.Editor editor = prefs.edit();
+        values.forEach((key, value) -> put(editor, key, value));
+        if (editor.commit()) return;
+        SharedPreferences.Editor restore = prefs.edit();
+        values.keySet().forEach(key -> put(restore, key, previous.get(key)));
+        restore.apply();
+        throw new IOException("Could not commit settings");
+    }
+
+    private static void put(SharedPreferences.Editor editor, String key, Object value) {
+        if (value == null) editor.remove(key);
+        else if (value instanceof Boolean b) editor.putBoolean(key, b);
+        else if (value instanceof Integer n) editor.putInt(key, n);
+        else editor.putString(key, (String) value);
     }
 }

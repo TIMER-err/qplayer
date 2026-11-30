@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +97,8 @@ fun LyricOverlay(
     val wavy = wavyProgress(settings.values)
     val vinyl = vinylCover(settings.values)
     val bottomInset = system.insets.bottom.dp
+    val interactive = LocalLyricInteractive.current
+    val still by remember(motion) { derivedStateOf { motion.slide >= 0.999f } }
 
     var offsetPanelOpen by remember { mutableStateOf(false) }
     var panelSynced by remember { mutableStateOf(false) }
@@ -105,7 +108,7 @@ fun LyricOverlay(
     }
     // Host actions can close the page too; drop the local panel with it.
     LaunchedEffect(lyrics.lyricsOpen) { if (!lyrics.lyricsOpen) offsetPanelOpen = false }
-    ShellBackHandler(BackPriority.LyricOverlay, enabled = offsetPanelOpen) { offsetPanelOpen = false }
+    ShellBackHandler(BackPriority.LyricOverlay, enabled = offsetPanelOpen && interactive) { offsetPanelOpen = false }
 
     fun seekRatio(ratio: Float) {
         if (playback.durationMs > 0) bridge.playback.seek((ratio * playback.durationMs).roundToLong())
@@ -116,14 +119,20 @@ fun LyricOverlay(
         val h = maxHeight
         val landscape = w > h
         val fullWidthK = motion.fullWidth
-        val slide = motion.slide
 
-        // ---- portrait cover (cover mode) ------------------------------------------
-        val coverShown = coverOnly && slide > 0.25f
-        val pCoverAlpha by animateFloatAsState(if (coverShown) 1f else 0f, tween(260, easing = Ui.easeEnter))
-        val pCoverScale by animateFloatAsState(if (coverShown) 1f else 0.95f, tween(260, easing = Ui.easePop))
-        if (!landscape && (coverOnly || pCoverAlpha > 0.01f)) {
-            val coverSize = maxOf(160.dp, minOf(w - 96.dp, h - 360.dp, 420.dp))
+        // Portrait only has a cover endpoint in cover mode. Otherwise the small
+        // MiniPlayer art flies toward the centre and fades on its own.
+        val pCoverAlpha = animateFloatAsState(if (coverOnly) 1f else 0f, tween(260, easing = Ui.easeEnter))
+        val pCoverScale = animateFloatAsState(if (coverOnly) 1f else 0.95f, tween(260, easing = Ui.easePop))
+        val coverFading by remember(pCoverAlpha) { derivedStateOf { pCoverAlpha.value > 0.01f } }
+        val coverSettled by remember(pCoverAlpha, pCoverScale) {
+            derivedStateOf { pCoverAlpha.value >= 0.999f && pCoverScale.value >= 0.999f }
+        }
+        if (!landscape && (coverOnly || coverFading)) {
+            val coverSize = minOf(w, h, maxOf(160.dp, minOf(w - 96.dp, h - 360.dp, 420.dp)))
+            val coverTap = if (interactive) Modifier.clickable(interactionSource = null, indication = null) {
+                bridge.lyrics.setCoverMode(false)
+            } else Modifier
             PlaybackCoverImage(
                 source = playback.coverPath,
                 playing = playback.playing,
@@ -131,14 +140,14 @@ fun LyricOverlay(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(coverSize)
-                    .graphicsLayer { alpha = pCoverAlpha }
-                    .clickable(interactionSource = null, indication = null) { bridge.lyrics.setCoverMode(false) },
+                    .lyricTarget(LyricPart.Cover, motion)
+                    .graphicsLayer { alpha = pCoverAlpha.value }
+                    .then(coverTap),
                 radius = coverSize * 0.06f,
                 iconSize = 72.dp,
                 fadeIn = true,
-                animationActive = slide > 0.001f,
-                baseScale = pCoverScale,
-                shadow = pCoverAlpha >= 0.999f && pCoverScale >= 0.999f,
+                baseScale = pCoverScale.value,
+                shadow = still && coverSettled,
             )
         }
 
@@ -146,7 +155,8 @@ fun LyricOverlay(
         GlyphIconButton(
             icon = "expand_more",
             onClick = onCloseRequested,
-            modifier = Modifier.offset(6.dp, topPad),
+            modifier = Modifier.offset(6.dp, topPad).lyricChrome(motion),
+            enabled = interactive,
             contentColor = ChromeFg,
         )
         if (settings.has(KeepAwakeKey)) {
@@ -156,7 +166,8 @@ fun LyricOverlay(
                 awake = awake,
                 foreground = ChromeFg,
                 activeColor = Color(0xFFFFDA92),
-                modifier = Modifier.offset(52.dp, topPad),
+                modifier = Modifier.offset(52.dp, topPad).lyricChrome(motion),
+                enabled = interactive,
                 onChanged = { next ->
                     toasts.show(bridge.text(if (next) "lyric.keepAwake.on" else "lyric.keepAwake.off"))
                 },
@@ -165,7 +176,8 @@ fun LyricOverlay(
         GlyphIconButton(
             icon = "sync",
             onClick = { offsetPanelOpen = !offsetPanelOpen },
-            modifier = Modifier.offset(w - 46.dp, topPad),
+            modifier = Modifier.offset(w - 46.dp, topPad).lyricChrome(motion),
+            enabled = interactive,
             containerColor = if (offsetPanelOpen || lyrics.lyricOffsetMs != 0) ChromeActiveFill else Color.Transparent,
             contentColor = ChromeFg,
         )
@@ -173,7 +185,8 @@ fun LyricOverlay(
             GlyphIconButton(
                 icon = "image",
                 onClick = { bridge.lyrics.setCoverMode(true) },
-                modifier = Modifier.offset(w - 92.dp, topPad),
+                modifier = Modifier.offset(w - 92.dp, topPad).lyricChrome(motion),
+                enabled = interactive,
                 contentColor = ChromeFg,
             )
         }
@@ -182,7 +195,8 @@ fun LyricOverlay(
             GlyphIconButton(
                 icon = if (wide) "fullscreen_exit" else "fullscreen",
                 onClick = { bridge.settings.setValue(FullWidthKey, !wide) },
-                modifier = Modifier.offset(w - 138.dp, topPad),
+                modifier = Modifier.offset(w - 138.dp, topPad).lyricChrome(motion),
+                enabled = interactive,
                 containerColor = if (wide) ChromeActiveFill else Color.Transparent,
                 contentColor = ChromeFg,
             )
@@ -190,7 +204,7 @@ fun LyricOverlay(
 
         if (!landscape) {
             // ---- portrait title / artist ----------------------------------------------
-            Column(Modifier.offset(0.dp, topPad + 42.dp).fillMaxWidth().padding(horizontal = 28.dp)) {
+            Column(Modifier.offset(0.dp, topPad + 42.dp).fillMaxWidth().padding(horizontal = 28.dp).lyricChrome(motion)) {
                 MarqueeText(
                     text = playback.title,
                     style = uiText(Ui.textTitle1, bold = true, color = ChromeFg),
@@ -204,7 +218,7 @@ fun LyricOverlay(
                 playback = playback,
                 motion = motion,
                 wavy = wavy,
-                onSeek = ::seekRatio,
+                onSeek = if (interactive) ::seekRatio else null,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 28.dp, end = 28.dp, bottom = bottomInset + 12.dp)
@@ -221,7 +235,8 @@ fun LyricOverlay(
                 vinyl = vinyl,
                 pageWidth = w,
                 pageHeight = h,
-                onSeek = ::seekRatio,
+                onSeek = if (interactive) ::seekRatio else null,
+                still = still,
             )
             if (fullWidthK > 0.005f) {
                 WideChrome(
@@ -230,31 +245,33 @@ fun LyricOverlay(
                     motion = motion,
                     wavy = wavy,
                     pageWidth = w,
-                    onSeek = ::seekRatio,
+                    onSeek = if (interactive) ::seekRatio else null,
                     modifier = Modifier.offset(0.dp, h - 152.dp * fullWidthK),
                 )
             }
         }
 
         // ---- offset panel ------------------------------------------------------------
-        if (offsetPanelOpen) {
+        if (offsetPanelOpen && interactive) {
             Box(
                 Modifier
                     .fillMaxSize()
                     .clickable(interactionSource = null, indication = null) { offsetPanelOpen = false },
             )
         }
-        LyricOffsetPanel(
-            bridge = bridge,
-            open = offsetPanelOpen,
-            offsetMs = lyrics.lyricOffsetMs,
-            parentWidth = w,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = topPad + 48.dp, end = 6.dp),
-        )
+        if (interactive) {
+            LyricOffsetPanel(
+                bridge = bridge,
+                open = offsetPanelOpen,
+                offsetMs = lyrics.lyricOffsetMs,
+                parentWidth = w,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = topPad + 48.dp, end = 6.dp),
+            )
+        }
 
-        NoticeStack(toasts, Modifier.fillMaxSize(), bottomInset = 24.dp)
+        NoticeStack(toasts, Modifier.fillMaxSize().lyricChrome(motion), bottomInset = 24.dp)
     }
 }
 
@@ -267,7 +284,7 @@ private fun ArtistLine(
     centered: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val link = canOpenArtist(playback)
+    val link = LocalLyricInteractive.current && canOpenArtist(playback)
     MarqueeText(
         text = playback.artist,
         style = style,
@@ -295,20 +312,20 @@ private fun PortraitTransport(
     playback: PlaybackState,
     motion: LyricMotion,
     wavy: Boolean,
-    onSeek: (Float) -> Unit,
+    onSeek: ((Float) -> Unit)?,
     modifier: Modifier,
 ) {
     val barH = if (wavy) 16.dp else 4.dp
     Box(modifier) {
-        LyricProgress(
-            value = motion.progress,
+        PlayerProgress(
+            motion = motion,
             indeterminate = playback.loading,
             wavy = wavy,
-            modifier = Modifier.offset(0.dp, 18.dp - 10.dp).fillMaxWidth(),
+            modifier = Modifier.offset(0.dp, 18.dp - 10.dp).fillMaxWidth().lyricChrome(motion),
             seekSlop = 10.dp,
             onSeek = onSeek,
         )
-        TimeLabels(playback, Modifier.offset(0.dp, 18.dp + barH + 6.dp))
+        TimeLabels(playback, Modifier.offset(0.dp, 18.dp + barH + 6.dp).lyricChrome(motion))
         LyricTransportRow(
             bridge = bridge,
             modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 8.dp),
@@ -332,17 +349,22 @@ private fun LandscapeChrome(
     vinyl: Boolean,
     pageWidth: Dp,
     pageHeight: Dp,
-    onSeek: (Float) -> Unit,
+    onSeek: ((Float) -> Unit)?,
+    still: Boolean,
 ) {
     val k = motion.fullWidth
     val targetWidth = if (coverOnly) pageWidth else pageWidth / 2
     val width by animateDpAsState(targetWidth, tween(Ui.motionEmphasized, easing = Ui.easePop))
-    val targetCover = maxOf(120.dp, minOf(width - 96.dp, pageHeight - 248.dp, 360.dp))
+    val targetCover = minOf(width, pageHeight, maxOf(120.dp, minOf(width - 96.dp, pageHeight - 248.dp, 360.dp)))
     val cover by animateDpAsState(targetCover, tween(Ui.motionEmphasized, easing = Ui.easePop))
     if (k >= 0.995f) return
     val colW = maxOf(cover, minOf(width - 48.dp, 280.dp))
     val colH = cover + 196.dp
     val settled = kotlin.math.abs((width - targetWidth).value) < 0.5f && kotlin.math.abs((cover - targetCover).value) < 0.5f
+    val interactive = LocalLyricInteractive.current
+    val coverTap = if (interactive) Modifier.clickable(interactionSource = null, indication = null) {
+        bridge.lyrics.setCoverMode(false)
+    } else Modifier
     Box(
         Modifier
             .offset(-width * k, 0.dp)
@@ -357,35 +379,35 @@ private fun LandscapeChrome(
                     vinyl = vinyl,
                     modifier = Modifier
                         .size(cover)
-                        .clickable(interactionSource = null, indication = null) { bridge.lyrics.setCoverMode(false) },
+                        .lyricTarget(LyricPart.Cover, motion)
+                        .then(coverTap),
                     radius = cover * 0.06f,
                     iconSize = 64.dp,
                     fadeIn = true,
-                    animationActive = motion.slide > 0.001f && k < 0.995f,
-                    shadow = settled,
+                    shadow = settled && still,
                 )
                 Spacer(Modifier.height(20.dp))
                 MarqueeText(
                     text = playback.title,
                     style = uiText(Ui.textTitle2, bold = true, color = ChromeFg).copy(fontSize = (Ui.textTitle2.value + 2f).sp),
                     centered = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().lyricChrome(motion),
                 )
                 Spacer(Modifier.height(4.dp))
                 ArtistLine(
                     bridge, playback, uiText(Ui.textCallout, color = ChromeFgSecondary), centered = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().lyricChrome(motion),
                 )
                 Spacer(Modifier.height(22.dp - 10.dp))
-                LyricProgress(
-                    value = motion.progress,
+                PlayerProgress(
+                    motion = motion,
                     indeterminate = playback.loading,
                     wavy = wavy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().lyricChrome(motion),
                     seekSlop = 10.dp,
                     onSeek = onSeek,
                 )
-                TimeLabels(playback, Modifier.offset(0.dp, 6.dp - 10.dp))
+                TimeLabels(playback, Modifier.offset(0.dp, 6.dp - 10.dp).lyricChrome(motion))
             }
             LyricTransportRow(
                 bridge = bridge,
@@ -404,12 +426,12 @@ private fun WideChrome(
     motion: LyricMotion,
     wavy: Boolean,
     pageWidth: Dp,
-    onSeek: (Float) -> Unit,
+    onSeek: ((Float) -> Unit)?,
     modifier: Modifier,
 ) {
     val titleW = maxOf(140.dp, pageWidth * 0.24f)
     Box(modifier.fillMaxWidth().height(152.dp)) {
-        Column(Modifier.offset(28.dp, 18.dp).width(titleW)) {
+        Column(Modifier.offset(28.dp, 18.dp).width(titleW).lyricChrome(motion)) {
             MarqueeText(
                 text = playback.title,
                 style = uiText(Ui.textTitle2, bold = true, color = ChromeFg),
@@ -431,7 +453,8 @@ private fun WideChrome(
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 16.dp, end = 28.dp)
-                .height(rowH),
+                .height(rowH)
+                .lyricChrome(motion),
             contentAlignment = Alignment.CenterEnd,
         ) {
             BasicText(
@@ -439,16 +462,28 @@ private fun WideChrome(
                 style = uiText(Ui.textCaption, color = ChromeFgTertiary).copy(textAlign = TextAlign.End),
             )
         }
-        LyricProgress(
-            value = motion.progress,
+        PlayerProgress(
+            motion = motion,
             indeterminate = playback.loading,
             wavy = wavy,
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 28.dp, end = 28.dp, bottom = 30.dp - 12.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .lyricChrome(motion),
             seekSlop = 12.dp,
             onSeek = onSeek,
         )
     }
 }
+
+// Playback advances on its own frame clock. Only the progress widget observes it.
+@Composable
+private fun PlayerProgress(
+    motion: LyricMotion,
+    indeterminate: Boolean,
+    wavy: Boolean,
+    modifier: Modifier,
+    seekSlop: Dp,
+    onSeek: ((Float) -> Unit)?,
+) = LyricProgress(motion.progress, indeterminate, wavy, modifier, seekSlop, onSeek)

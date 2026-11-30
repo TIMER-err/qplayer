@@ -1,16 +1,24 @@
 package dev.t1m3.qplayer.android.kmp.files
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.t1m3.qplayer.bridge.PlayerController
@@ -43,6 +51,15 @@ object AndroidFilePickers {
     private var pluginLauncher: ActivityResultLauncher<Intent>? = null
     private var audioSaveLauncher: ActivityResultLauncher<Intent>? = null
     private var webLoginLauncher: ActivityResultLauncher<Intent>? = null
+    private var downloadFolderLauncher: ActivityResultLauncher<Intent>? = null
+    private var storagePermissionLauncher: ActivityResultLauncher<String>? = null
+    private var onDownloadFolderPicked: ((Uri) -> Unit)? = null
+    private var pendingStoragePermission: CompletableFuture<Boolean>? = null
+    private var storagePermissionRationale: AlertDialog? = null
+    private var settingsImportLauncher: ActivityResultLauncher<Intent>? = null
+    private var settingsExportLauncher: ActivityResultLauncher<Intent>? = null
+    private var pendingSettingsImport: CompletableFuture<(() -> InputStream)?>? = null
+    private var pendingSettingsExport: CompletableFuture<((ByteArray) -> Unit)?>? = null
     private var onCoverPicked: ((ByteArray, String) -> Unit)? = null
     private var onFontPicked: ((ByteArray, String) -> Unit)? = null
     private var onPluginPicked: ((String) -> Unit)? = null
@@ -66,6 +83,40 @@ object AndroidFilePickers {
         pluginLauncher = activity.registerForActivityResult(contract, ::onPluginResult)
         audioSaveLauncher = activity.registerForActivityResult(contract, ::onAudioSaveResult)
         webLoginLauncher = activity.registerForActivityResult(contract, ::onWebLoginResult)
+        settingsImportLauncher = activity.registerForActivityResult(contract, ::onSettingsImportResult)
+        settingsExportLauncher = activity.registerForActivityResult(contract, ::onSettingsExportResult)
+        downloadFolderLauncher = activity.registerForActivityResult(contract) { result ->
+            val callback = onDownloadFolderPicked
+            onDownloadFolderPicked = null
+            try {
+                pickedUri(result)?.let { uri ->
+                    if (uri.scheme != ContentResolver.SCHEME_CONTENT || !DocumentsContract.isTreeUri(uri)) {
+                        throw SecurityException("Invalid download folder URI")
+                    }
+                    callback?.invoke(uri)
+                }
+            } catch (error: SecurityException) {
+                Logger.warn("cannot retain download folder access: {}", error.toString())
+                Toast.makeText(activity, I18n.tr("settings.downloadFolder.accessFailed"), Toast.LENGTH_LONG).show()
+            }
+        }
+        storagePermissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val pending = pendingStoragePermission
+            pendingStoragePermission = null
+            if (pending != null && !granted &&
+                !activity.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            ) {
+                AlertDialog.Builder(activity)
+                    .setMessage(I18n.tr("toast.download.storagePermission"))
+                    .setPositiveButton(I18n.tr("settings.downloadFolder.openAppSettings")) { _, _ ->
+                        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", activity.packageName, null)))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+            pending?.complete(granted)
+        }
         resolver = activity.applicationContext.contentResolver
         webAuthScript?.shutdown()
         webAuthScript = AndroidWebAuthScript(activity)
@@ -79,9 +130,24 @@ object AndroidFilePickers {
 
     private fun unregister(destroyed: ComponentActivity) {
         if (activity?.get() !== destroyed) return
+        if (storagePermissionRationale != null) {
+            storagePermissionRationale?.dismiss()
+            storagePermissionRationale = null
+            pendingStoragePermission?.complete(false)
+            pendingStoragePermission = null
+        }
         if (!destroyed.isChangingConfigurations) {
             for (request in audioSaves) request.cancel()
             pendingAudioSave = null
+            onDownloadFolderPicked = null
+            pendingStoragePermission?.complete(false)
+            pendingStoragePermission = null
+        }
+        if (!destroyed.isChangingConfigurations) {
+            pendingSettingsImport?.complete(null)
+            pendingSettingsExport?.complete(null)
+            pendingSettingsImport = null
+            pendingSettingsExport = null
         }
         webAuthScript?.shutdown()
         webAuthScript = null
@@ -90,6 +156,10 @@ object AndroidFilePickers {
         pluginLauncher = null
         audioSaveLauncher = null
         webLoginLauncher = null
+        downloadFolderLauncher = null
+        storagePermissionLauncher = null
+        settingsImportLauncher = null
+        settingsExportLauncher = null
         activity = null
     }
 
@@ -121,6 +191,143 @@ object AndroidFilePickers {
             onFontPicked = onPicked
             launch(fontLauncher, intent, "no document provider to pick a font")
         }
+    }
+
+    fun pickDownloadFolder(onPicked: (Uri) -> Unit) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
+        main.post {
+            if (onDownloadFolderPicked != null) return@post
+            val launcher = downloadFolderLauncher ?: return@post
+            onDownloadFolderPicked = onPicked
+            try {
+                launcher.launch(intent)
+            } catch (error: RuntimeException) {
+                onDownloadFolderPicked = null
+                Logger.warn("no document provider to pick a download folder: {}", error.toString())
+                activity?.get()?.let {
+                    Toast.makeText(it, I18n.tr("settings.downloadFolder.accessFailed"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun requestLegacyDownloadPermission(context: Context): CompletableFuture<Boolean> {
+        val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+            return CompletableFuture.completedFuture(true)
+        }
+        val result = CompletableFuture<Boolean>()
+        main.post {
+            val shown = activity?.get()
+            val launcher = storagePermissionLauncher
+            val pending = pendingStoragePermission
+            when {
+                ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED ->
+                    result.complete(true)
+                pending != null -> pending.thenAccept { result.complete(it) }
+                shown == null || launcher == null -> result.complete(false)
+                else -> {
+                    pendingStoragePermission = result
+                    val request = {
+                        storagePermissionRationale = null
+                        try {
+                            launcher.launch(permission)
+                        } catch (error: RuntimeException) {
+                            pendingStoragePermission = null
+                            result.completeExceptionally(error)
+                        }
+                    }
+                    if (shown.shouldShowRequestPermissionRationale(permission)) {
+                        val decline = {
+                            storagePermissionRationale = null
+                            pendingStoragePermission = null
+                            result.complete(false)
+                        }
+                        storagePermissionRationale = AlertDialog.Builder(shown)
+                            .setMessage(I18n.tr("toast.download.storagePermission"))
+                            .setPositiveButton(android.R.string.ok) { _, _ -> request() }
+                            .setNegativeButton(android.R.string.cancel) { _, _ -> decline() }
+                            .setOnCancelListener { decline() }
+                            .show()
+                    } else request()
+                }
+            }
+        }
+        return result
+    }
+
+    fun pickSettingsImport(): CompletableFuture<(() -> InputStream)?> {
+        val result = CompletableFuture<(() -> InputStream)?>()
+        main.post {
+            try {
+                check(pendingSettingsImport == null)
+                val launcher = checkNotNull(settingsImportLauncher)
+                pendingSettingsImport = result
+                launcher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+            } catch (error: RuntimeException) {
+                if (pendingSettingsImport === result) pendingSettingsImport = null
+                result.completeExceptionally(error)
+            }
+        }
+        return result
+    }
+
+    fun pickSettingsExport(name: String): CompletableFuture<((ByteArray) -> Unit)?> {
+        val result = CompletableFuture<((ByteArray) -> Unit)?>()
+        main.post {
+            try {
+                check(pendingSettingsExport == null)
+                val launcher = checkNotNull(settingsExportLauncher)
+                pendingSettingsExport = result
+                launcher.launch(
+                    Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, name),
+                )
+            } catch (error: RuntimeException) {
+                if (pendingSettingsExport === result) pendingSettingsExport = null
+                result.completeExceptionally(error)
+            }
+        }
+        return result
+    }
+
+    private fun onSettingsImportResult(result: ActivityResult) {
+        val pending = pendingSettingsImport ?: return
+        pendingSettingsImport = null
+        completeSettingsSelection(pending, result) { content, uri ->
+            { content.openInputStream(uri) ?: throw java.io.IOException("Cannot open settings backup") }
+        }
+    }
+
+    private fun onSettingsExportResult(result: ActivityResult) {
+        val pending = pendingSettingsExport ?: return
+        pendingSettingsExport = null
+        completeSettingsSelection(pending, result) { content, uri ->
+            { bytes ->
+                val out = content.openOutputStream(uri, "wt") ?: throw java.io.IOException("Cannot write settings backup")
+                out.use { it.write(bytes) }
+            }
+        }
+    }
+
+    private fun <T> completeSettingsSelection(
+        pending: CompletableFuture<T?>,
+        result: ActivityResult,
+        selected: (ContentResolver, Uri) -> T,
+    ) {
+        if (result.resultCode != Activity.RESULT_OK) {
+            pending.complete(null)
+            return
+        }
+        val uri = result.data?.data
+        if (uri == null || uri.scheme != ContentResolver.SCHEME_CONTENT) {
+            pending.completeExceptionally(java.io.IOException("No document selected"))
+            return
+        }
+        pending.complete(selected(checkNotNull(resolver), uri))
     }
 
     /** The document picker for a `.qplug`; delivers a private copy under `plugin-imports`. */

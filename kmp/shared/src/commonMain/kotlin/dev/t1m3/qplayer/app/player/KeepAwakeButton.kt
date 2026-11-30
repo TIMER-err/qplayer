@@ -28,11 +28,13 @@ internal fun KeepAwakeButton(
     activeColor: Color,
     modifier: Modifier = Modifier,
     onChanged: (Boolean) -> Unit = {},
+    enabled: Boolean = true,
 ) {
     val label = bridge.text("settings.keepScreenOn.title")
     Box(modifier) {
         GlyphIconButton(
             icon = "light_mode",
+            enabled = enabled,
             onClick = {
                 val next = !awake
                 bridge.settings.setValue(KeepAwakeKey, next)

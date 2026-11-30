@@ -37,6 +37,7 @@ internal class ControllerSystemBridge(private val core: ControllerBridge) : Syst
                 version = c.updateVersion.peek().orEmpty(),
                 notes = c.updateNotes.peek().orEmpty(),
                 progress = c.updateProgress.peek() ?: -1,
+                windowsSilentAvailable = c.windowsSilentUpdateAvailable.peek() == true,
             ),
             graphicsFallbackNotice = sc.graphicsFallbackNotice.peek() == true,
             logText = c.logText.peek().orEmpty(),
@@ -59,6 +60,7 @@ internal class ControllerSystemBridge(private val core: ControllerBridge) : Syst
     override suspend fun fallbackCredentialsToOwnerOnly(): Boolean = core.query { c.fallbackCredentialsToOwnerOnly() }
     override fun reenableSystemCredentialProtection() = core.act { c.reenableSystemCredentialProtection() }
     override fun startUpdateDownload() = core.act { c.startUpdateDownload() }
+    override fun startWindowsSilentUpdate() = core.act { c.startWindowsSilentUpdate() }
     override fun appUpdatePromptClosed() = core.act { c.appUpdatePromptClosed() }
     override fun dismissGraphicsFallbackNotice() = core.act { sc.graphicsFallbackNotice.set(false) }
     override fun setLogVisible(visible: Boolean) = core.act { c.setLogVisible(visible) }

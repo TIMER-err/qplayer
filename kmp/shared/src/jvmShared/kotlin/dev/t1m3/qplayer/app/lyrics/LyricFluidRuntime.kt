@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Canvas
@@ -41,12 +44,12 @@ internal fun LyricFluidRuntime(
 ) {
     val painter = remember(style) { FluidRuntimePainter(style) }
     DisposableEffect(painter) { onDispose { painter.close() } }
-    LaunchedEffect(painter) {
-        // Compile the active style while the page is still closed. The builder is
-        // mutable and belongs to this painter; publish it only on the UI thread.
-        withContext(Dispatchers.Default) { LyricFluidShaders.source(style, false) }
-        painter.prepare()
+    LaunchedEffect(painter) { painter.prepareProgram(fading = false) }
+    if (!staticMode && style != FLUID_MESH) {
+        LaunchedEffect(painter) { painter.prepareProgram(fading = true) }
     }
+    val artwork = state.artwork
+    LaunchedEffect(painter, artwork) { painter.prepareTextures(artwork) }
     if (!active) return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -90,62 +93,87 @@ internal fun LyricFluidRuntime(
 
 private class FluidRuntimePainter(private val style: Int) {
     private val paint = Paint()
-    private var normal: Program? = null
-    private var fade: Program? = null
-    private var current: Texture? = null
-    private var previous: Texture? = null
+    private var normal by mutableStateOf<Program?>(null)
+    private var fade by mutableStateOf<Program?>(null)
+    private var textures by mutableStateOf(Textures(null, null))
 
-    fun prepare() {
-        if (normal == null) normal = Program(style, false)
+    suspend fun prepareProgram(fading: Boolean) {
+        if ((if (fading) fade else normal) != null) return
+        var prepared: Program? = null
+        try {
+            withContext(Dispatchers.Default) { prepared = Program(style, fading) }
+            if (fading) fade = prepared else normal = prepared
+            prepared = null
+        } finally {
+            prepared?.close()
+        }
+    }
+
+    suspend fun prepareTextures(artwork: FluidArtwork) {
+        val before = textures
+        val current = before.find(artwork.current)
+        val previous = before.find(artwork.previous)
+        var newCurrent: Texture? = null
+        var newPrevious: Texture? = null
+        try {
+            if (current == null && artwork.current != null || previous == null && artwork.previous != null) {
+                withContext(Dispatchers.Default) {
+                    if (current == null) newCurrent = artwork.current?.let(::createTexture)
+                    if (previous == null) newPrevious = artwork.previous?.let(::createTexture)
+                }
+            }
+            val ready = Textures(current ?: newCurrent, previous ?: newPrevious)
+            textures = ready
+            newCurrent = null
+            newPrevious = null
+            before.closeExcept(ready)
+        } finally {
+            // A newer track or disposal can cancel while native preparation completes.
+            newCurrent?.close()
+            newPrevious?.close()
+        }
     }
 
     fun draw(canvas: Canvas, w: Float, h: Float, cover: FluidCover?, oldCover: FluidCover?,
              time: Float, bend: Float, fraction: Float, filter: ColorFilter?) {
-        updateTextures(cover, oldCover)
-        val next = current
-        val old = previous
-        if (next == null) {
+        val program = normal
+        if (program == null) {
+            solid(canvas, w, h, 1f)
+            return
+        }
+        val ready = textures
+        val next = ready.find(cover)
+        val old = ready.find(oldCover)
+        if (cover != null && next == null && old != null) {
+            if (style == FLUID_MESH) solid(canvas, w, h, 1f)
+            shaderLayer(program, canvas, w, h, old, null, time, bend, 1f, filter)
+        } else if (next == null) {
             if (old != null) {
                 if (style == FLUID_MESH) solid(canvas, w, h, 1f)
-                shaderLayer(canvas, w, h, old, null, time, bend, 1f, filter)
+                shaderLayer(program, canvas, w, h, old, null, time, bend, 1f, filter)
             }
             solid(canvas, w, h, if (old == null) 1f else fraction)
         } else if (style == FLUID_MESH) {
             // Mesh patches can extend beyond the clip and multiple states are composited in order.
             solid(canvas, w, h, 1f)
-            if (old != null) shaderLayer(canvas, w, h, old, null, time, bend, 1f, filter)
-            if (fraction > 0f) shaderLayer(canvas, w, h, next, null, time, bend, fraction, filter)
+            if (old != null) shaderLayer(program, canvas, w, h, old, null, time, bend, 1f, filter)
+            if (fraction > 0f) shaderLayer(program, canvas, w, h, next, null, time, bend, fraction, filter)
         } else {
-            shaderLayer(canvas, w, h, next, old, time, bend, fraction, filter)
+            val fadeProgram = if (old == null) null else fade
+            if (fadeProgram != null) {
+                shaderLayer(fadeProgram, canvas, w, h, next, old, time, bend, fraction, filter)
+            } else {
+                shaderLayer(program, canvas, w, h, if (fraction < 1f) old ?: next else next, null,
+                    time, bend, 1f, filter)
+            }
         }
     }
 
-    private fun updateTextures(nextCover: FluidCover?, oldCover: FluidCover?) {
-        val cur = current
-        val prev = previous
-        if (cur?.cover === nextCover && prev?.cover === oldCover) return
-        val next = texture(nextCover, cur, prev)
-        val old = texture(oldCover, cur, prev)
-        if (cur !== next && cur !== old) cur?.close()
-        if (prev !== next && prev !== old) prev?.close()
-        current = next
-        previous = old
-    }
+    private fun createTexture(cover: FluidCover): Texture =
+        Texture(cover, createFluidTextureShader(if (style == FLUID_PIXI) cover.raw else cover.adjusted))
 
-    private fun texture(cover: FluidCover?, cur: Texture?, prev: Texture?): Texture? = when {
-        cover == null -> null
-        cur?.cover === cover -> cur
-        prev?.cover === cover -> prev
-        else -> Texture(cover, createFluidTextureShader(if (style == FLUID_PIXI) cover.raw else cover.adjusted))
-    }
-
-    private fun shaderLayer(canvas: Canvas, w: Float, h: Float, texture: Texture, old: Texture?,
+    private fun shaderLayer(program: Program, canvas: Canvas, w: Float, h: Float, texture: Texture, old: Texture?,
                             time: Float, bend: Float, fraction: Float, filter: ColorFilter?) {
-        val program = if (old == null) {
-            normal ?: Program(style, false).also { normal = it }
-        } else {
-            fade ?: Program(style, true).also { fade = it }
-        }
         val shader = program.shader
         program.bind(texture, old)
         shader.setFloatUniform("time", time)
@@ -178,10 +206,23 @@ private class FluidRuntimePainter(private val style: Int) {
     }
 
     fun close() {
-        normal?.let { closeFluidRuntime(it.shader) }
-        fade?.let { closeFluidRuntime(it.shader) }
-        current?.close()
-        previous?.close()
+        normal?.close()
+        fade?.close()
+        textures.closeExcept(null)
+    }
+
+    private data class Textures(val current: Texture?, val previous: Texture?) {
+        fun find(cover: FluidCover?): Texture? = when {
+            cover == null -> null
+            current?.cover === cover -> current
+            previous?.cover === cover -> previous
+            else -> null
+        }
+
+        fun closeExcept(keep: Textures?) {
+            if (current !== keep?.current && current !== keep?.previous) current?.close()
+            if (previous !== keep?.current && previous !== keep?.previous) previous?.close()
+        }
     }
 
     private class Texture(val cover: FluidCover, val shader: Shader) {
@@ -190,6 +231,7 @@ private class FluidRuntimePainter(private val style: Int) {
 
     private class Program(private val style: Int, fade: Boolean) {
         val shader = RuntimeShader(LyricFluidShaders.source(style, fade))
+        fun close() = closeFluidRuntime(shader)
         private var current: Shader? = null
         private var previous: Shader? = null
 

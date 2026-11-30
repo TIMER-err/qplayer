@@ -117,6 +117,61 @@ public class ReleaseUpdateCheckerTest {
     }
 
     @Test
+    public void windowsSilentInstallAuthenticatesExactAssetUsingDirectGitHubMetadata() throws Exception {
+        String name = "QPlayer-3.1.1-windows-x64-setup.exe";
+        String url = "https://github.com/TIMER-err/qplayer/releases/download/v3.1.1/" + name;
+        String sha256 = "a1".repeat(32);
+        var asset = windowsAsset(name, url);
+        asset.addProperty("digest", "sha256:" + sha256);
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(requestUrl -> {
+            assertEquals(RELEASE_API, requestUrl);
+            return windowsRelease("v3.1.1", asset);
+        });
+
+        assertEquals(new ReleaseUpdateChecker.VerifiedWindowsInstaller(url, sha256),
+                checker.verifyWindowsInstaller("3.1.1", url).orElseThrow());
+        assertFalse(checker.verifyWindowsInstaller("3.1.0", url).isPresent());
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url.replace("setup.exe", "portable.zip")).isPresent());
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url.replace("x64", "arm64")).isPresent());
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url.replace("github.com", "example.invalid")).isPresent());
+        assertFalse(ReleaseUpdateChecker.offersWindowsSilentInstall("3.0.0", url.replace("3.1.1", "3.0.0")));
+    }
+
+    @Test
+    public void absentOrUntrustedWindowsDigestLeavesTheManualInstallerAvailable() throws Exception {
+        String name = "QPlayer-3.1.1-windows-x64-setup.exe";
+        String url = "https://github.com/TIMER-err/qplayer/releases/download/v3.1.1/" + name;
+        var asset = windowsAsset(name, url);
+        ReleaseUpdateChecker checker = new ReleaseUpdateChecker(requestUrl -> windowsRelease("v3.1.1", asset));
+        var target = UpdateTarget.desktop("Windows 11", "amd64", false);
+
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url).isPresent());
+        assertEquals(url, checker.check("3.1.0", true, target).orElseThrow().assetUrl());
+        asset.addProperty("digest", "md5:" + "a1".repeat(32));
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url).isPresent());
+        asset.addProperty("digest", "sha256:" + "a1".repeat(32));
+        asset.addProperty("browser_download_url", url + "?changed");
+        assertFalse(checker.verifyWindowsInstaller("3.1.1", url).isPresent());
+
+        asset.addProperty("browser_download_url", url);
+        ReleaseUpdateChecker changed = new ReleaseUpdateChecker(
+                requestUrl -> windowsRelease("v3.1.2", asset));
+        assertFalse(changed.verifyWindowsInstaller("3.1.1", url).isPresent());
+    }
+
+    private static JsonObject windowsAsset(String name, String url) {
+        var asset = new JsonObject();
+        asset.addProperty("name", name);
+        asset.addProperty("browser_download_url", url);
+        asset.addProperty("state", "uploaded");
+        return asset;
+    }
+
+    private static String windowsRelease(String tag, JsonObject asset) {
+        return "{\"tag_name\":\"" + tag + "\",\"assets\":[" + asset + "]}";
+    }
+
+    @Test
     public void desktopUsesTheReleaseVersionAndExactPlatformArchitectureAndFormat() throws Exception {
         ReleaseUpdateChecker checker = new ReleaseUpdateChecker(url -> release(assets(
                 "QPlayer-1.9.2-linux-x64.AppImage",

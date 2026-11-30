@@ -36,6 +36,15 @@ Install-QPlayer $legacy " /DIR=`"$location`""
 Assert-InstalledQPlayer '2.3.1'
 $installed = Join-Path $location 'qplayer.exe'
 $legacyHash = (Get-FileHash -LiteralPath $installed).Hash
+
+# Silent app-update flags must not install anything without the running, registered app.
+$invalidHandoff = "/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /NOCLOSEAPPLICATIONS /QPLAYERUPDATEPID=$PID /QPLAYERUPDATETICKET=00000000000000000000000000000000"
+$result = Start-Process -FilePath (Resolve-Path -LiteralPath $Installer).Path -ArgumentList $invalidHandoff -Wait -PassThru
+if ($result.ExitCode -ne 7 -or (Get-FileHash -LiteralPath $installed).Hash -ne $legacyHash) {
+    throw "Setup did not reject the unrelated handoff process: $($result.ExitCode)"
+}
+Assert-InstalledQPlayer '2.3.1'
+
 # Do not pass /DIR here: Setup must recover the previous location itself.
 Install-QPlayer (Resolve-Path -LiteralPath $Installer).Path
 Assert-InstalledQPlayer $Version

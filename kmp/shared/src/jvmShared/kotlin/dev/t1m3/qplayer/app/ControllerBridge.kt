@@ -96,7 +96,7 @@ class ControllerBridge(
     private val accountImpl = ControllerAccountBridge(this)
     private val pluginsImpl = ControllerPluginsBridge(this)
     private val systemImpl = ControllerSystemBridge(this)
-    private val settingsImpl = ControllerSettingsBridge(this, platform)
+    private val settingsImpl = ControllerSettingsBridge(this, platform, host, hostScope)
     private val desktopLyricImpl = desktopLyricHost?.let { ControllerDesktopLyricBridge(this, it) }
 
     override val playback: PlaybackBridge get() = playbackImpl

@@ -23,9 +23,11 @@ import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -87,12 +89,9 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
     val topPad = if (system.hostWindow.available) 6.dp else insets.top.dp + 6.dp
     val coverOnly = lyrics.lyricsCoverOnly || lyrics.coverModeManual
     val lyricsAlpha by animateFloatAsState(if (coverOnly) 0f else 1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+    val interactive by remember(motion) { derivedStateOf { motion.slide >= 0.99f } }
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().graphicsLayer {
-            translationY = (1f - lyricEase(motion.slide)) * size.height
-        },
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         // Dark, cover-tinted backdrop: the chrome above is white in both themes.
         Box(Modifier.fillMaxSize().background(Color(0xFF101010)))
         CoverImage(
@@ -131,7 +130,11 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
             itemsIndexed(lyrics.lyrics) { index, row ->
                 val current = index == lyrics.lyricIndex
                 Column(
-                    Modifier.fillMaxWidth().clickable(interactionSource = null, indication = null) {
+                    Modifier.fillMaxWidth().clickable(
+                        enabled = interactive && lyrics.lyricsOpen && !lyrics.lyricOffsetPanelOpen,
+                        interactionSource = null,
+                        indication = null,
+                    ) {
                         // The core shows a line at startMs + offset; seek to where it is shown.
                         bridge.playback.seek(row.startMs + lyrics.lyricOffsetMs)
                     },

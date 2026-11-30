@@ -14,7 +14,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.app.bridge.LyricsState
@@ -22,7 +21,6 @@ import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.app.lyrics.LyricFluidBackdrop
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricScene
-import dev.t1m3.qplayer.app.player.lyricEase
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import kotlin.math.abs
 import kotlin.math.exp
@@ -52,12 +50,7 @@ private fun JvmLyricBody(
     val duration by rememberUpdatedState(playback.durationMs)
     val visual = remember { LyricVisualFrame() }
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().then(if (active) Modifier.graphicsLayer {
-            clip = true
-            translationY = (1f - lyricEase(motion.slide)) * size.height
-        } else Modifier),
-    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val inWindow = system.hostWindow.available
         val landscape = maxWidth > maxHeight
         val targetWide = !coverOnly && landscape && settings.bool("lyricFullWidth")
@@ -69,6 +62,9 @@ private fun JvmLyricBody(
                 visual.show = if (latestCover) 0f else 1f
                 return@LaunchedEffect
             }
+            // The first warm batch must start at this track's position, not zero
+            // (or the position where the previous visit left the viewport).
+            visual.warmPositionMs = bridge.lyricRenderClock.value.positionAt(System.nanoTime()) / 1_000L * 1_000L
             var previous = 0L
             while (true) {
                 withFrameNanos {

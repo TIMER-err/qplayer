@@ -18,13 +18,21 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** Blocking release lookup; the caller owns scheduling, UI projection and host callbacks. */
 public final class ReleaseUpdateChecker {
     private static final String RELEASE_API =
             "https://api.github.com/repos/TIMER-err/qplayer/releases/latest";
+    private static final String RELEASE_DOWNLOAD = "https://github.com/TIMER-err/qplayer/releases/download/";
+    // Older installers have no safe shutdown handoff. Do not run them with silent flags.
+    private static final String FIRST_WINDOWS_SILENT_RELEASE = "3.1.0";
+    private static final Pattern RELEASE_VERSION =
+            Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9-]+(?:\\.[a-zA-Z0-9-]+)*)?");
+    private static final Pattern SHA256 = Pattern.compile("sha256:[0-9a-fA-F]{64}");
 
     private final Transport transport;
+    private final Transport trustedTransport;
     private final Set<Call> activeCalls = new HashSet<>();
     private boolean cancelled;
 
@@ -35,6 +43,10 @@ public final class ReleaseUpdateChecker {
                         .readTimeout(15, TimeUnit.SECONDS)
                         .writeTimeout(0, TimeUnit.MILLISECONDS)
                         .build();
+    }
+
+    private static final class TrustedClient {
+        static final OkHttpClient INSTANCE = DefaultClient.INSTANCE.newBuilder().followRedirects(false).build();
     }
 
     /** Asset URLs remain unmirrored so the host can apply its download candidate policy. */
@@ -68,6 +80,9 @@ public final class ReleaseUpdateChecker {
         }
     }
 
+    /** Exact official setup asset and the SHA-256 reported for it by GitHub. */
+    public record VerifiedWindowsInstaller(String url, String sha256) {}
+
     @FunctionalInterface
     interface Transport {
         String get(String url) throws IOException;
@@ -75,15 +90,19 @@ public final class ReleaseUpdateChecker {
 
     public ReleaseUpdateChecker() {
         this.transport = url -> httpGet(DefaultClient.INSTANCE, url);
+        this.trustedTransport = url -> httpGet(TrustedClient.INSTANCE, url);
     }
 
     ReleaseUpdateChecker(Transport transport) {
         this.transport = Objects.requireNonNull(transport);
+        this.trustedTransport = this.transport;
     }
 
     ReleaseUpdateChecker(OkHttpClient client) {
         Objects.requireNonNull(client);
         this.transport = url -> httpGet(client, url);
+        OkHttpClient trustedClient = client.newBuilder().followRedirects(false).build();
+        this.trustedTransport = url -> httpGet(trustedClient, url);
     }
 
     /** Stop admission and abort live sockets; the caller still awaits its worker. */
@@ -131,6 +150,49 @@ public final class ReleaseUpdateChecker {
         }
         String browserUrl = assetUrl.isEmpty() ? optString(release, "html_url") : assetUrl;
         return Optional.of(new Update(latest, optString(release, "body"), assetUrl, browserUrl));
+    }
+
+    static boolean offersWindowsSilentInstall(String version, String url) {
+        return RELEASE_VERSION.matcher(version).matches()
+                && !isNewer(FIRST_WINDOWS_SILENT_RELEASE, version)
+                && windowsInstallerUrl(version).equals(url);
+    }
+
+    /** The ordinary (possibly mirrored) check never supplies silent-install integrity data. */
+    Optional<VerifiedWindowsInstaller> verifyWindowsInstaller(String version, String url)
+            throws IOException {
+        if (!offersWindowsSilentInstall(version, url)) return Optional.empty();
+        checkCancelled();
+        JsonObject release = parseReleaseObject(trustedTransport.get(RELEASE_API));
+        if (!optString(release, "tag_name").equals("v" + version)
+                || !release.has("assets") || !release.get("assets").isJsonArray()) {
+            return Optional.empty();
+        }
+        String name = windowsInstallerName(version);
+        for (JsonElement element : release.getAsJsonArray("assets")) {
+            if (!element.isJsonObject()) continue;
+            JsonObject asset = element.getAsJsonObject();
+            if (!name.equals(optString(asset, "name"))) continue;
+            JsonElement digest = asset.get("digest");
+            if ("uploaded".equals(optString(asset, "state"))
+                    && url.equals(optString(asset, "browser_download_url"))
+                    && digest != null && digest.isJsonPrimitive()) {
+                String checksum = digest.getAsString();
+                if (SHA256.matcher(checksum).matches()) {
+                    return Optional.of(new VerifiedWindowsInstaller(url, checksum.substring(7)));
+                }
+            }
+            break;
+        }
+        return Optional.empty();
+    }
+
+    private static String windowsInstallerName(String version) {
+        return "QPlayer-" + version + "-windows-x64-setup.exe";
+    }
+
+    private static String windowsInstallerUrl(String version) {
+        return RELEASE_DOWNLOAD + "v" + version + "/" + windowsInstallerName(version);
     }
 
     /** An invalid successful response must fall back just like a failed request. */

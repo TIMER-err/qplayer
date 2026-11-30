@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
+import dev.t1m3.qplayer.android.kmp.files.AndroidSongDownloads
 import dev.t1m3.qplayer.android.kmp.update.UpdateInstaller
 import dev.t1m3.qplayer.app.HostDirectoryPicker
 import dev.t1m3.qplayer.app.HostServices
@@ -25,8 +26,10 @@ import java.util.concurrent.Executor
  * Android platform services for the bridge. It lives with the process-wide bridge, so
  * everything that needs a window goes to the activity currently shown ([attach]).
  */
-class AndroidHostServices(private val context: Context) : HostServices {
+class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : HostServices {
+    private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
+    private val songDownloads = AndroidSongDownloads(this.context, onLibraryChanged)
 
     @Volatile
     private var activity: WeakReference<Activity>? = null
@@ -68,6 +71,10 @@ class AndroidHostServices(private val context: Context) : HostServices {
         AndroidFilePickers.pickFontFile(onPicked)
     }
 
+    override fun pickSettingsImport() = AndroidFilePickers.pickSettingsImport()
+
+    override fun pickSettingsExport(name: String) = AndroidFilePickers.pickSettingsExport(name)
+
     /**
      * Installs the controller's own host hooks: clipboard, playlist cover, plugin import,
      * audio save, the web login launchers, the login-app launcher and the update installer.
@@ -92,6 +99,7 @@ class AndroidHostServices(private val context: Context) : HostServices {
         controller.setFileSavePicker { suggestedFileName, mimeType, writer ->
             AndroidFilePickers.saveAudioFile(suggestedFileName, mimeType, writer)
         }
+        controller.setSongSave(songDownloads::open)
         controller.setWebLoginLauncher { loginUrl, cookieUrl, credentialCookieName, providerName ->
             AndroidFilePickers.launchWebLogin(controller, loginUrl, cookieUrl, credentialCookieName, providerName)
         }
@@ -118,6 +126,11 @@ class AndroidHostServices(private val context: Context) : HostServices {
      */
     fun bindSettings(settings: SettingsCore, ownerTasks: Executor) {
         ownerTasks.execute {
+            settings.registerInfo("downloadFolder", songDownloads::folderLabel)
+            settings.registerAction("chooseDownloadFolder") {
+                AndroidFilePickers.pickDownloadFolder(songDownloads::chooseFolder)
+            }
+            settings.registerAction("resetDownloadFolder", songDownloads::resetFolder)
             settings.onChange(SettingsCatalog.OVERLAY_LYRIC_KEY) { value ->
                 if (value == true) main.post { requestOverlayPermission() }
             }

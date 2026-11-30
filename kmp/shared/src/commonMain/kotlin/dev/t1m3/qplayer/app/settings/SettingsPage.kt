@@ -185,4 +185,5 @@ fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
             },
         )
     }
+    SettingsBackupUnlockDialog(bridge)
 }

@@ -16,7 +16,7 @@ import java.nio.file.Path
  */
 class JsonSettingsStore(private val file: Path = AppDirs.configFile("settings.json")) : SettingsStore {
 
-    private val values: JsonObject = read(file)
+    private var values: JsonObject = read(file)
 
     @Synchronized
     override fun getBool(key: String, def: Boolean): Boolean =
@@ -49,6 +49,20 @@ class JsonSettingsStore(private val file: Path = AppDirs.configFile("settings.js
     override fun putString(key: String, value: String?) {
         values.addProperty(key, value)
         persist()
+    }
+
+    @Synchronized
+    override fun putBatch(values: Map<String, Any>) {
+        val next = JsonObject()
+        for ((key, value) in this.values.entrySet()) next.add(key, value)
+        for ((key, value) in values) when (value) {
+            is Boolean -> next.addProperty(key, value)
+            is Int -> next.addProperty(key, value)
+            is String -> next.addProperty(key, value)
+            else -> error("Unsupported settings value")
+        }
+        StorageFiles.writeUtf8Atomic(file, GSON.toJson(next))
+        this.values = next
     }
 
     // Called with this instance's monitor held through serialization and replacement.

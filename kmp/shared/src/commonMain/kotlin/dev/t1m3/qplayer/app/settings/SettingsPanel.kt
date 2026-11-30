@@ -55,6 +55,8 @@ fun SettingsPanel(
             )
         }
 
+        if (category == "about") SettingsBackupCard(bridge)
+
         if (category == "about" && credentials.ownerOnlyFallback) {
             SettingCard {
                 val busy = credentials.protectionBusy

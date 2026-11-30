@@ -22,15 +22,13 @@ public final class WordTimeLrcParser {
 
     private WordTimeLrcParser() {}
 
-    /** Cheap heuristic so callers can pick this parser over plain LRC: true if
-     *  `content` has at least one char-then-bracket token anywhere. Plain LRC's
-     *  bracket only ever opens a line, immediately after a newline/start, so a
-     *  bracket preceded by non-empty non-newline text is a strong tell. */
+    /** An inline timestamp has actual lyric text between it and the previous timestamp. */
     public static boolean looksLikeWordTimeLrc(String content) {
         if (content == null) return false;
         Matcher m = TOKEN.matcher(content);
         while (m.find()) {
-            if (!m.group(1).isEmpty()) return true;
+            if (m.start() > 0 && content.charAt(m.start() - 1) == ']'
+                    && !LrcParser.trimLine(m.group(1)).isEmpty()) return true;
         }
         return false;
     }
@@ -38,8 +36,8 @@ public final class WordTimeLrcParser {
     public static List<LyricLine> parse(String content) {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
-        for (String raw : content.split("\\r?\\n")) {
-            String line = raw.trim();
+        for (String raw : content.split("\\r\\n|\\r|\\n")) {
+            String line = LrcParser.trimLine(raw);
             if (line.isEmpty()) continue;
             List<String> texts = new ArrayList<>();
             List<Long> times = new ArrayList<>();

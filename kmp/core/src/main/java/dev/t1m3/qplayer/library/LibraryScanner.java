@@ -153,7 +153,7 @@ public final class LibraryScanner {
                 track.coverLocalPath = null;
             }
         }
-        track.lyricFilePath = pickSidecar(parent, base, ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".lrc");
+        track.lyricFilePath = pickSidecar(parent, base, ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".wordtime.lrc", ".lrc");
         if (track.lyricFilePath == null) track.lyricFilePath = resources.embeddedLyric;
         track.translationFilePath = pickSidecar(parent, base, ".tlrc", ".translation.lrc");
         track.romajiFilePath = pickSidecar(parent, base, ".romaji.lrc", ".romaji.lys");
@@ -166,7 +166,7 @@ public final class LibraryScanner {
         String base = baseName(audio);
         Path parent = audio.getParent();
         track.lyricFilePath = discoveredOrExisting(track.lyricFilePath, pickSidecar(parent, base,
-                ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".lrc"));
+                ".ttml", ".lys", ".qrc", ".yrc", ".eslrc", ".wordtime.lrc", ".lrc"));
         track.translationFilePath = discoveredOrExisting(track.translationFilePath,
                 pickSidecar(parent, base, ".tlrc", ".translation.lrc"));
         track.romajiFilePath = discoveredOrExisting(track.romajiFilePath,
