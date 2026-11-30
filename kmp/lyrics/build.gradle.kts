@@ -32,6 +32,7 @@ val skikoRuntime = when {
 
 dependencies {
     api(project(":core"))
+    api(project(":tempera"))
     api(libs.skiko.awt)
     testImplementation(libs.junit)
     testRuntimeOnly("org.jetbrains.skiko:skiko-awt-runtime-$skikoRuntime:${libs.versions.skiko.get()}")

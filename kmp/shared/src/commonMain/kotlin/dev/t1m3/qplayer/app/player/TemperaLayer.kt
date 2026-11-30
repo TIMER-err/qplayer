@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -35,9 +34,6 @@ internal fun Modifier.blockPointerInputBelow(active: Boolean = true): Modifier =
         while (true) awaitPointerEvent()
     }
 }
-
-/** `keepScreenOnPlayerPage` setting key (Android only; absent on desktop). */
-internal const val KeepAwakeKey = "keepScreenOnPlayerPage"
 
 /**
  * Chrome of the host-rendered Tempera page (`TemperaLayer.qml`): a capsule at the
@@ -73,12 +69,11 @@ fun TemperaLayer(host: PageHost, motion: LyricMotion, modifier: Modifier = Modif
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (settings.has(KeepAwakeKey)) {
-                val awake = settings.bool(KeepAwakeKey)
-                GlyphIconButton(
-                    icon = "light_mode",
-                    onClick = { bridge.settings.setValue(KeepAwakeKey, !awake) },
-                    containerColor = if (awake) Ui.colors.accentSoft else Color.Transparent,
-                    contentColor = if (awake) Ui.colors.accent else Ui.colors.textPrimary,
+                KeepAwakeButton(
+                    bridge = bridge,
+                    awake = settings.bool(KeepAwakeKey),
+                    foreground = Ui.colors.textPrimary,
+                    activeColor = Ui.colors.accent,
                 )
             }
             GlyphIconButton(

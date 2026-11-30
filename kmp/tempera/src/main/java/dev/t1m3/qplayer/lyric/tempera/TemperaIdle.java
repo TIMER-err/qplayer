@@ -1,7 +1,5 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import org.jetbrains.skia.Canvas;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,27 +16,27 @@ import java.util.List;
  * <p>全部由绝对时间决定，seek 到同一时刻得到同一帧，不持有任何随机状态。
  */
 public final class TemperaIdle {
-    private TemperaIdle() {
+    private final TemperaTextView textView;
+
+    TemperaIdle(TemperaTextView textView) {
+        this.textView = textView;
     }
 
     /** 网点场只有平移在变，所以按尺寸 + 颜色缓存整块图形（{@code Discs} 只建一次 Path）。 */
-    private static float cacheW = -1f;
-    private static float cacheH = -1f;
-    private static String cacheColor;
-    private static float cacheAlpha = -1f;
-    private static TemperaDraw.Graphic cacheDots;
+    private float cacheW = -1f;
+    private float cacheH = -1f;
+    private String cacheColor;
+    private TemperaDraw.Graphic cacheDots;
 
-    static void dispose() {
+    void dispose() {
         if (cacheDots != null) cacheDots.close();
         cacheDots = null;
     }
 
     private static final int FONT_WEIGHT = 700;
 
-    public static void paint(Canvas canvas, TemperaPalette.Palette palette,
-                             float width, float height, double time,
-                             String title, String artist,
-                             boolean inversion) {
+    void paint(TemperaGraphics canvas, TemperaPalette.Palette palette,
+               float width, float height, double time, String title, String artist, boolean inversion) {
         if (palette == null || width < 1f || height < 1f) return;
         int save = canvas.save();
         // 极慢的整体呼吸：静止的几何也需要一点生命感，否则等待看起来像卡住了。
@@ -55,7 +53,7 @@ public final class TemperaIdle {
     }
 
     /** 两块缓慢横移的色板：给空画面一个方向感，也给文字一个可反色的底。 */
-    private static void paintDriftingPanels(Canvas canvas, TemperaPalette.Palette palette,
+    private static void paintDriftingPanels(TemperaGraphics canvas, TemperaPalette.Palette palette,
                                             float width, float height, double time) {
         float drift = (float) Math.sin(time * 0.11) * width * 0.06f;
         float drift2 = (float) Math.cos(time * 0.07) * width * 0.05f;
@@ -64,24 +62,20 @@ public final class TemperaIdle {
         float lowerY = height * 0.74f;
         float bandH = height * 0.09f;
 
-        TemperaDraw.Graphic upper = TemperaShapes.drawPolygonFill(
-                TemperaHatch.rectPolygon(-width * 0.1f + drift, upperY,
-                        width * 1.2f, bandH), palette.tone1, 0.85f);
-        try { upper.paint(canvas); } finally { upper.close(); }
-
-        TemperaDraw.Graphic lower = TemperaShapes.drawPolygonFill(
-                TemperaHatch.rectPolygon(-width * 0.1f + drift2, lowerY,
-                        width * 1.2f, bandH * 0.7f), palette.tone2, 0.7f);
-        try { lower.paint(canvas); } finally { lower.close(); }
+        float upperX = -width * 0.1f + drift;
+        float lowerX = -width * 0.1f + drift2;
+        canvas.drawRect(upperX, upperY, upperX + width * 1.2f, upperY + bandH,
+                TemperaColor.withAlpha(palette.tone1, 1f), 1f);
+        canvas.drawRect(lowerX, lowerY, lowerX + width * 1.2f, lowerY + bandH * 0.7f,
+                TemperaColor.withAlpha(palette.tone2, 1f), 1f);
     }
 
     /** 缓慢滚动的网点场：它是「凝彩」的底噪，静止时也一直在流动。 */
-    private static void paintDotField(Canvas canvas, TemperaPalette.Palette palette,
+    private void paintDotField(TemperaGraphics canvas, TemperaPalette.Palette palette,
                                       float width, float height, double time) {
         float spacing = Math.max(20f, Math.min(46f, Math.min(width, height) * 0.05f));
-        float alpha = 0.5f;
         if (cacheDots == null || Math.abs(cacheW - width) > 0.5f || Math.abs(cacheH - height) > 0.5f
-                || cacheAlpha != alpha || !palette.tone3.equals(cacheColor)) {
+                || !palette.tone3.equals(cacheColor)) {
             List<TemperaCurves.Disc> dots = new ArrayList<>();
             for (float y = -spacing; y <= height + spacing; y += spacing) {
                 for (float x = -spacing; x <= width + spacing; x += spacing) {
@@ -91,9 +85,8 @@ public final class TemperaIdle {
             cacheW = width;
             cacheH = height;
             cacheColor = palette.tone3;
-            cacheAlpha = alpha;
             if (cacheDots != null) cacheDots.close();
-            cacheDots = TemperaShapes.drawDiscs(dots, palette.tone3, alpha);
+            cacheDots = TemperaShapes.drawDiscs(dots, palette.tone3, 0.5f);
         }
         float period = spacing * 4f;
         float offset = (float) ((time * 9.0) % period);
@@ -101,7 +94,7 @@ public final class TemperaIdle {
     }
 
     /** 曲名 / 歌手。曲名与歌词字形一样走差分反色，所以始终读得出来。 */
-    private static void paintTitle(Canvas canvas, TemperaPalette.Palette palette,
+    private void paintTitle(TemperaGraphics canvas, TemperaPalette.Palette palette,
                                    float width, float height, double time,
                                    String title, String artist,
                                    boolean inversion) {
@@ -113,7 +106,7 @@ public final class TemperaIdle {
         String text = title == null ? "" : title.trim();
         float used = 0f;
         if (!text.isEmpty()) {
-            used = TemperaTextView.drawFittedLine(canvas, text, FONT_WEIGHT,
+            used = textView.drawFittedLine(canvas, text, FONT_WEIGHT,
                     Math.min(height * 0.26f, width * 0.16f), width * 0.72f,
                     inversion ? palette.paper : palette.ink, 1f,
                     centerX, centerY, inversion);
@@ -123,7 +116,7 @@ public final class TemperaIdle {
         String artistText = artist == null ? "" : artist.trim();
         if (!artistText.isEmpty()) {
             float subSize = used > 0f ? Math.max(15f, used * 0.24f) : height * 0.035f;
-            TemperaTextView.drawFittedLine(canvas, artistText, 500, subSize, width * 0.6f,
+            textView.drawFittedLine(canvas, artistText, 500, subSize, width * 0.6f,
                     palette.tone4, 0.78f, centerX, cursor + subSize, false);
         }
     }

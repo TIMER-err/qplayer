@@ -220,7 +220,7 @@ fun PlaylistCard(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 onOpen = { click() },
-                offset = menuOffset,
+                point = menuOffset,
                 onDelete = onDelete,
                 onUnsubscribe = onUnsubscribe,
             )

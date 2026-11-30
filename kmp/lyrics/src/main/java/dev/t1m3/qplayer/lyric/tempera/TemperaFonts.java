@@ -46,7 +46,11 @@ final class TemperaFonts {
     /** Shared faces are borrowed at one fixed template size only. Every exact
      *  floating-point size belongs to this bounded, render-thread-owned pool. */
     static Font template(int weight) {
-        if (weight <= 550) return Fonts.get(TemperaMeasure.weightOf(weight), 64f);
+        if (weight <= 550) {
+            Fonts.Weight w = weight <= 150 ? Fonts.Weight.THIN : weight <= 350 ? Fonts.Weight.LIGHT
+                    : weight <= 450 ? Fonts.Weight.REGULAR : Fonts.Weight.MEDIUM;
+            return Fonts.get(w, 64f);
+        }
         boolean useHeavy = weight > 800;
         if (useHeavy && heavy == null) heavy = load("SFPro-Heavy.otf");
         if (!useHeavy && bold == null) bold = load("SFPro-Bold.ttf");
@@ -65,8 +69,29 @@ final class TemperaFonts {
         return template;
     }
 
-    static Font get(int weight, float size) {
-        return scaled(template(weight), size);
+    static Font forText(int weight, float size, String text) {
+        Font base = template(weight);
+        if (base == null) return null;
+        if (needsKorean(text)) {
+            Font face = Fonts.korean(base);
+            if (face != null) return scaled(face, size);
+        }
+        if (needsThai(text)) {
+            Font face = Fonts.thai(base);
+            if (face != null) return scaled(face, size);
+        }
+        if (needsJapanese(text)) {
+            Font face = Fonts.japanese(base);
+            if (face != null) return scaled(face, size);
+        }
+        if (needsHan(text)) {
+            try (Typeface face = base.getTypeface()) {
+                if (face == null || face.getUTF32Glyph('汉') == 0) {
+                    return scaled(Fonts.get(Fonts.Weight.MEDIUM, 64f), size);
+                }
+            }
+        }
+        return scaled(base, size);
     }
 
     static Font scaled(Font template, float size) {
@@ -90,8 +115,6 @@ final class TemperaFonts {
     }
 
     private static void release(Font font) {
-        TemperaMeasure.releaseFont(font);
-        TemperaTextView.releaseFont(font);
         font.close();
     }
 
@@ -122,5 +145,53 @@ final class TemperaFonts {
         if (heavy != null) heavy.close();
         bold = null;
         heavy = null;
+    }
+
+    private static boolean needsHan(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char value = text.charAt(i);
+            if ((value >= 0x4E00 && value <= 0x9FFF)
+                    || (value >= 0x3400 && value <= 0x4DBF)
+                    || (value >= 0x3000 && value <= 0x303F)
+                    || (value >= 0xFF00 && value <= 0xFFEF)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean needsKorean(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char value = text.charAt(i);
+            if ((value >= 0xAC00 && value <= 0xD7FF) || (value >= 0x1100 && value <= 0x11FF)
+                    || (value >= 0x3130 && value <= 0x318F)
+                    || (value >= 0xA960 && value <= 0xA97F)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean needsThai(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char value = text.charAt(i);
+            if (value >= 0x0E00 && value <= 0x0E7F) return true;
+        }
+        return false;
+    }
+
+    private static boolean needsJapanese(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char value = text.charAt(i);
+            if ((value >= 0x3040 && value <= 0x30FF) || (value >= 0x31F0 && value <= 0x31FF)
+                    || (value >= 0xFF65 && value <= 0xFF9F)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.android.kmp.fonts
 
+import android.graphics.Typeface
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +82,17 @@ object AndroidLyricFontHost : LyricFontHost {
 
     fun lyricFontFamily(selection: String, weight: FontWeight): FontFamily? =
         file(selection, weight.weight)?.let { FontFamily(Font(it, weight)) }
+
+    /** Tempera's ordinary-weight labels follow the Android font selection. */
+    fun temperaTypeface(): Typeface {
+        val family = selection.value
+        if (family.isNotEmpty() && family != LyricFontHost.BUNDLED && family != LyricFontHost.SYSTEM) {
+            file(family, 500)?.let {
+                Typeface.Builder(it).setFallback("sans-serif-medium").build()?.let { face -> return face }
+            }
+        }
+        return Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
 
     private fun file(family: String, weight: Int) =
         AndroidFontIndex.instance().file(family, weight) ?: imported.file(family, weight)

@@ -33,6 +33,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
@@ -46,15 +48,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
 import dev.t1m3.qplayer.android.kmp.library.AndroidLibraryScanner
+import dev.t1m3.qplayer.android.kmp.lyrics.AndroidTemperaGraphics
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
 import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
+import dev.t1m3.qplayer.app.player.lyrics.JvmTemperaScene
 import dev.t1m3.qplayer.app.rememberLyricFontFamily
 import dev.t1m3.qplayer.app.rememberUiFontFamily
 import dev.t1m3.qplayer.app.shell.ShellInsets
+import dev.t1m3.qplayer.lyric.tempera.TemperaCompositor
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +68,22 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private val app get() = application as QPlayerKmpApplication
+
+    private val temperaScene by lazy {
+        JvmTemperaScene(app.bridge, { AndroidTemperaGraphics(assets, AndroidLyricFontHost.temperaTypeface()) }) {
+                graphics, page, frame, dark, now ->
+            drawIntoCanvas { canvas ->
+                val width = size.width.toInt()
+                val height = size.height.toInt()
+                graphics.bind(canvas.nativeCanvas, width, height)
+                try {
+                    TemperaCompositor.composite(graphics, page, frame, density, width, height, dark, now) { }
+                } finally {
+                    graphics.unbind()
+                }
+            }
+        }
+    }
 
     /** Audio-read (library scan) and notification (media controls) permissions, asked together. */
     private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -102,12 +123,12 @@ class MainActivity : ComponentActivity() {
                     val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
                     enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 }
-                // Fullscreen in landscape, and on the portrait lyric page (a dedicated
-                // immersive surface); the insets below collapse with the bar.
+                // Fullscreen in landscape and on the two dedicated lyric surfaces.
+                // The navigation bar and cutout insets still protect their controls.
                 val lyrics by bridge.lyrics.state.collectAsState()
                 val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val wantImmersive = landscape || lyrics.lyricsOpen
-                LaunchedEffect(wantImmersive) { applyImmersive(wantImmersive) }
+                val wantImmersive = landscape || lyrics.lyricsOpen || lyrics.temperaOpen
+                LaunchedEffect(wantImmersive, dark) { applyImmersive(wantImmersive) }
                 // Every system back press goes through the shell's back order; with
                 // nothing left to close it asks the host to move the task back.
                 BackHandler { bridge.navigation.pressBack() }
@@ -142,11 +163,22 @@ class MainActivity : ComponentActivity() {
                     custom = AndroidLyricFontHost::lyricFontFamily,
                 ) { file, weight -> Font(file, weight) }
                 CompositionLocalProvider(LocalDensity provides density, LocalLyricFontFamily provides lyricFont) {
-                    QPlayerApp(bridge = bridge, insets = insets, lyricScene = JvmLyricScene)
+                    QPlayerApp(bridge = bridge, insets = insets, lyricScene = JvmLyricScene,
+                        temperaScene = temperaScene.content)
                 }
             }
         }
         if (!startupDone) startupFrame = StartupFrame(window.decorView)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        temperaScene.setActive(true)
+    }
+
+    override fun onStop() {
+        temperaScene.setActive(false)
+        super.onStop()
     }
 
     override fun onResume() {

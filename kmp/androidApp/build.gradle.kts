@@ -29,6 +29,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets.getByName("main").assets.srcDir("../lyrics/src/main/resources/tempera/fonts")
     packaging {
         resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/*.kotlin_module")
         jniLibs.useLegacyPackaging = true
@@ -41,6 +42,7 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":tempera"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.media3.exoplayer)
     // Android-only host services, pinned here rather than in the shared catalog.

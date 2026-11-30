@@ -26,7 +26,7 @@ public class TemperaImagePoolTest {
             AppDirs.setBase(base.toString());
             Path directory = Files.createDirectories(base.resolve("tempera/images"));
             Path bad = Files.write(directory.resolve("bad.png"), new byte[]{1});
-            pool = new TemperaImagePool();
+            pool = new TemperaImagePool(SkiaTemperaGraphics::decodeImage);
             awaitRevision(pool, 0);
             assertEquals(1, pool.size());
             Object first = entry(pool, "bad.png");

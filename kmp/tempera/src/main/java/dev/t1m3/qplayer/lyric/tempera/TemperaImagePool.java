@@ -1,9 +1,8 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
 import dev.t1m3.qplayer.store.AppDirs;
-import dev.t1m3.qplayer.store.StorageFiles;
-import org.jetbrains.skia.Bitmap;
-import org.jetbrains.skia.Image;
+import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics.Image;
+import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics.ImageDecoder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +22,7 @@ import java.util.concurrent.Executors;
 public final class TemperaImagePool {
     private static final long SCAN_INTERVAL_NS = 1_000_000_000L;
     private final Path dir;
+    private final ImageDecoder decoder;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "qplayer-tempera-images");
         thread.setDaemon(true);
@@ -59,7 +59,8 @@ public final class TemperaImagePool {
         }
     }
 
-    public TemperaImagePool() {
+    public TemperaImagePool(ImageDecoder decoder) {
+        this.decoder = decoder;
         String base = AppDirs.base();
         dir = base == null || base.trim().isEmpty() ? null
                 : java.nio.file.Paths.get(base).resolve("tempera").resolve("images");
@@ -158,14 +159,8 @@ public final class TemperaImagePool {
 
     private void decode(String id, Entry entry) {
         Image decoded = null;
-        try (Image encoded = Image.Companion.makeFromEncoded(StorageFiles.readBytes(entry.path));
-             Bitmap pixels = new Bitmap()) {
-            // Encoded Images can be lazy: force the actual codec work here,
-            // then share immutable CPU pixels with the render-owned image.
-            if (encoded != null && pixels.allocPixels(encoded.getImageInfo()) && encoded.readPixels(pixels)) {
-                pixels.setImmutable();
-                decoded = Image.Companion.makeFromBitmap(pixels);
-            }
+        try {
+            decoded = decoder.decode(entry.path);
         } catch (java.io.IOException | RuntimeException e) {
             // attempted remains true for this exact material version.
         }

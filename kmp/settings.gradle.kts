@@ -30,6 +30,7 @@ dependencyResolutionManagement {
 
 include(":core")
 include(":lyrics")
+include(":tempera")
 include(":shared")
 include(":desktopApp")
 include(":desktopAudio")

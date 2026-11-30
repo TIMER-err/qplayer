@@ -59,7 +59,7 @@
 ## 功能
 
 - 本地音乐库、播放队列、循环播放、随机播放和睡眠定时。
-- 沉浸式歌词、逐字高亮、译文、罗马音和流体背景。Android 支持[词幕](https://github.com/tomakino/lyricon)。
+- 歌词支持逐字高亮、译文、罗马音和流体背景。桌面与 Android 支持独立的凝彩（Tempera）模式；Android 另支持[词幕](https://github.com/tomakino/lyricon)。
 - 深浅主题、动态配色、界面缩放和可选的液态玻璃效果。
 - 桌面托盘与系统媒体控制。Android 支持锁屏、通知栏和蓝牙控制。
 - 通过插件添加在线音源、搜索、歌单和账号功能。

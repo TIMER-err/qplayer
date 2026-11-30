@@ -26,7 +26,7 @@ import dev.t1m3.qplayer.app.bridge.SongKind
  *
  * [inOwnedPlaylist] unlocks "remove from playlist", [inCacheList] turns cache into
  * "remove cache", [inQueue] + [queueIndex] add move to top / bottom. [onDownloadChosen]
- * fires after a download entry. Place inside the anchor's layout; [offset] from its top-left.
+ * fires after a download entry. Place inside the anchor's layout; [point] is local to it.
  */
 @Composable
 fun SongContextMenu(
@@ -34,7 +34,7 @@ fun SongContextMenu(
     song: SongItem?,
     expanded: Boolean,
     onDismissRequest: () -> Unit,
-    offset: DpOffset = DpOffset.Zero,
+    point: DpOffset? = null,
     inOwnedPlaylist: Boolean = false,
     inCacheList: Boolean = false,
     inQueue: Boolean = false,
@@ -42,22 +42,19 @@ fun SongContextMenu(
     onDownloadChosen: () -> Unit = {},
 ) {
     val downloadChosen by rememberUpdatedState(onDownloadChosen)
-    var entries by remember { mutableStateOf<List<MenuEntry>?>(null) }
+    var entries by remember(expanded, song) { mutableStateOf<List<MenuEntry>>(emptyList()) }
     LaunchedEffect(expanded, song) {
-        // Rebuilt on every open; kept while closing so the exit animation shows the same rows.
         if (expanded && song != null) {
-            entries = null
             entries = buildSongMenu(
                 bridge, song, inOwnedPlaylist, inCacheList, inQueue, queueIndex,
             ) { downloadChosen() }
         }
     }
-    val model = entries
     MiuixMenu(
-        expanded = expanded && model != null,
+        expanded = expanded,
         onDismissRequest = onDismissRequest,
-        entries = model.orEmpty(),
-        offset = offset,
+        entries = entries,
+        point = point,
     )
 }
 
@@ -70,6 +67,7 @@ private suspend fun buildSongMenu(
     queueIndex: Int,
     downloadChosen: () -> Unit,
 ): List<MenuEntry> {
+    val backLabel = bridge.text("common.back")
     val items = mutableListOf<MenuEntry>()
     val actions = bridge.songActions
     fun pushQueueMoves() {
@@ -94,7 +92,7 @@ private suspend fun buildSongMenu(
             pushQueueMoves()
             items += MenuEntry.Item(
                 bridge.text("playlist.local.addTo"), "playlist_add",
-                subItems = localSubItems(bridge, LocalKey.File(path)),
+                submenu = MenuEntry.Submenu(backLabel, localSubItems(bridge, LocalKey.File(path))),
             )
             items += MenuEntry.Item(bridge.text("menu.downloadSong"), "download") {
                 actions.downloadLocalFile(path)
@@ -118,7 +116,10 @@ private suspend fun buildSongMenu(
             items += MenuEntry.Item(bridge.text("menu.playNext"), "playlist_play") { actions.playNextMedia(songId) }
             pushQueueMoves()
             if (sourceSubs.isNotEmpty()) {
-                items += MenuEntry.Item(bridge.text("menu.addToPlaylist"), "playlist_add", subItems = sourceSubs)
+                items += MenuEntry.Item(
+                    bridge.text("menu.addToPlaylist"), "playlist_add",
+                    submenu = MenuEntry.Submenu(backLabel, sourceSubs),
+                )
             }
             val openSource = bridge.navigation.state.value.openSourcePlaylistId
             if (inOwnedPlaylist && openSource.isNotEmpty() && openSource.startsWith(prefix)) {
@@ -128,7 +129,7 @@ private suspend fun buildSongMenu(
             }
             items += MenuEntry.Item(
                 bridge.text("playlist.local.addTo"), "playlist_add",
-                subItems = localSubItems(bridge, LocalKey.Media(songId)),
+                submenu = MenuEntry.Submenu(backLabel, localSubItems(bridge, LocalKey.Media(songId))),
             )
             items += if (inCacheList) {
                 MenuEntry.Item(bridge.text("menu.removeCache"), "delete") { actions.removeMediaCache(songId) }
@@ -159,7 +160,10 @@ private suspend fun buildSongMenu(
                         MenuEntry.Item(pl.name, "queue_music") { actions.addToPlaylist(pid, songId) }
                     }
                 if (subs.isNotEmpty()) {
-                    items += MenuEntry.Item(bridge.text("menu.addToPlaylist"), "playlist_add", subItems = subs)
+                    items += MenuEntry.Item(
+                        bridge.text("menu.addToPlaylist"), "playlist_add",
+                        submenu = MenuEntry.Submenu(backLabel, subs),
+                    )
                 }
                 if (inOwnedPlaylist) {
                     items += MenuEntry.Item(bridge.text("menu.removeFromPlaylist"), "playlist_remove") {
@@ -169,7 +173,7 @@ private suspend fun buildSongMenu(
             }
             items += MenuEntry.Item(
                 bridge.text("playlist.local.addTo"), "playlist_add",
-                subItems = localSubItems(bridge, LocalKey.Song(songId)),
+                submenu = MenuEntry.Submenu(backLabel, localSubItems(bridge, LocalKey.Song(songId))),
             )
             items += if (inCacheList) {
                 MenuEntry.Item(bridge.text("menu.removeCache"), "delete") { actions.deleteCachedSong(songId) }
@@ -206,7 +210,7 @@ private suspend fun localSubItems(bridge: PlayerBridge, key: LocalKey): List<Men
             is LocalKey.Song -> a.isSongInLocalPlaylist(pid, key.id)
             is LocalKey.File -> a.isLocalFileInLocalPlaylist(pid, key.path)
         }
-        subs += MenuEntry.Item(pl.name, if (has) "check" else "queue_music") {
+        subs += MenuEntry.Item(pl.name, "queue_music", selected = has) {
             when (key) {
                 is LocalKey.Media -> if (has) a.removeMediaFromLocalPlaylist(pid, key.id) else a.addMediaToLocalPlaylist(pid, key.id)
                 is LocalKey.Song -> if (has) a.removeSongFromLocalPlaylist(pid, key.id) else a.addSongToLocalPlaylist(pid, key.id)

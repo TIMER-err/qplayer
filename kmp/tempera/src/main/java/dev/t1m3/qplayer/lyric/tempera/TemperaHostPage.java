@@ -1,18 +1,13 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import dev.t1m3.qplayer.bridge.PlayerController;
-import dev.t1m3.qplayer.lyric.LyricConfig;
 import dev.t1m3.qplayer.lyric.LyricLine;
 import dev.t1m3.qplayer.lyric.Syllable;
-
-import org.jetbrains.skia.Canvas;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 「凝彩」全屏页的宿主桥：把 {@link PlayerController} 的歌词与播放时钟接到
- * {@link TemperaPageRenderer} 上。
+ * 「凝彩」全屏页的宿主桥：把宿主已发布的歌词与播放时钟接到 {@link TemperaPageRenderer} 上。
  *
  * <p>这一层独立编译歌词、外推时钟，并决定主题色。
  * 宿主只在「凝彩」路由打开时调用 {@link #render}（经由 {@link TemperaCompositor}）。
@@ -43,10 +38,13 @@ public final class TemperaHostPage {
     private long playbackRevision = -1L;
     private long clockSeekRevision = -1L;
 
-    public void dispose() {
+    /** Lifecycle stop cancels the fade too; a later start enters from a clean page. */
+    public void reset() {
         releaseResources();
+        fade = 0f;
+        lastFadeNanos = Long.MIN_VALUE;
+        rawLast = -1L;
     }
-
     /** Drop scene/font/image caches on close or background; rebuild lazily on resume. */
     public void releaseResources() {
         if (renderer == null) return;
@@ -92,8 +90,7 @@ public final class TemperaHostPage {
      *
      * @return 程序是否被替换（调用方据此重新装配渲染器）
      */
-    private boolean ensureProgram(PlayerController controller) {
-        List<LyricLine> lyrics = controller.lyrics.peek();
+    private boolean ensureProgram(List<LyricLine> lyrics, String coverSeed) {
         if (lyrics == lastLyrics && !programDirty) return false;
         programDirty = false;
         lastLyrics = lyrics;
@@ -126,8 +123,7 @@ public final class TemperaHostPage {
             program = null;
             return true;
         }
-        String seed = controller.coverSeed.peek();
-        if (seed == null || seed.isEmpty()) seed = "tempera";
+        String seed = coverSeed.isEmpty() ? "tempera" : coverSeed;
         program = TemperaProgram.compile(source, seed, tuning);
         return true;
     }
@@ -136,19 +132,16 @@ public final class TemperaHostPage {
      * 画一帧「凝彩」。{@code w}/{@code h} 是逻辑像素，{@code uiScale} 由画布换算，
      * {@code nowNanos} 是本帧的墙钟，用于平滑外推播放位置。
      */
-    public void render(Canvas canvas, PlayerController controller, float uiScale,
-                       float w, float h, long nowNanos, boolean dark) {
-        if (controller == null) return;
+    void render(TemperaGraphics canvas, TemperaFrame frame, float uiScale,
+                float w, float h, long nowNanos, boolean dark) {
         if (renderer == null) {
-            renderer = new TemperaPageRenderer();
+            renderer = new TemperaPageRenderer(canvas);
             renderer.setTuning(tuning);
             renderer.setLyricsFontScale(fontScale);
             renderer.setStaticMode(staticMode);
         }
-        boolean programChanged = ensureProgram(controller);
-
-        String coverSeed = controller.coverSeed.peek();
-        if (coverSeed == null) coverSeed = "";
+        String coverSeed = frame.coverSeed();
+        boolean programChanged = ensureProgram(frame.lyrics(), coverSeed);
         boolean themeChanged = !coverSeed.equals(lastCoverSeed) || dark != lastDark;
         if (themeChanged) {
             lastCoverSeed = coverSeed;
@@ -162,22 +155,17 @@ public final class TemperaHostPage {
             renderer.setProgram(program, lastTheme, null);
         }
 
-        double timeSec = extrapolatedSeconds(controller, nowNanos);
-        renderer.render(canvas, timeSec, uiScale, w, h,
-                text(controller.title.peek()), text(controller.artist.peek()));
-    }
-
-    private static String text(Object value) {
-        return value == null ? null : value.toString();
+        double timeSec = extrapolatedSeconds(frame, nowNanos);
+        renderer.render(canvas, timeSec, uiScale, w, h, frame.title(), frame.artist());
     }
 
     /** 与歌词页完全一致的位置外推。 */
-    private double extrapolatedSeconds(PlayerController controller, long nowNanos) {
-        long durationMs = controller.durationMs.peek();
-        boolean clockRunning = controller.isLyricClockRunning();
-        long raw = controller.lyricClockPosition();
-        long currentPlaybackRevision = controller.playbackRevision();
-        long currentClockSeekRevision = controller.seekRevision();
+    private double extrapolatedSeconds(TemperaFrame frame, long nowNanos) {
+        long durationMs = frame.durationMs();
+        boolean clockRunning = frame.running();
+        long raw = frame.positionMs();
+        long currentPlaybackRevision = frame.playbackRevision();
+        long currentClockSeekRevision = frame.seekRevision();
         boolean discontinuity = currentPlaybackRevision != playbackRevision
                 || currentClockSeekRevision != clockSeekRevision;
         if (discontinuity || raw != rawLast || clockRunning != clockRunningLast) {
@@ -190,7 +178,7 @@ public final class TemperaHostPage {
         }
         long predicted = clockRunning ? baseMs + (nowNanos - baseNanos) / 1_000_000L : baseMs;
         if (durationMs > 0 && predicted > durationMs) predicted = durationMs;
-        long relative = predicted - LyricConfig.instance.offsetMs.getValue();
+        long relative = predicted - frame.offsetMs();
         return relative / 1000.0;
     }
 

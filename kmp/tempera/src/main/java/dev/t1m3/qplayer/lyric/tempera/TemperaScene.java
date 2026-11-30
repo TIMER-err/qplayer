@@ -1,9 +1,5 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import org.jetbrains.skia.Canvas;
-import org.jetbrains.skia.Paint;
-import org.jetbrains.skia.Rect;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -115,6 +111,7 @@ public final class TemperaScene {
     /** 段落过渡模糊强度（0 = 不挂）。 */
     public float transitionBlur;
     /** 本段场景用的插图池（绘制时按 id 解码原生贴图）；由 build 写入。 */
+    private TemperaTextView textView;
     private TemperaImagePool imagePool;
 
     private TemperaScene(float width, float height) {
@@ -123,7 +120,6 @@ public final class TemperaScene {
     }
 
     private static final int FONT_WEIGHT = 600;
-    private static final Paint LAYER_PAINT = new Paint();
 
     /**
      * 组装一个段落场景。这是整条运行时里最贵的一次调用：它对每个字素跑一遍排版适配循环，
@@ -133,14 +129,15 @@ public final class TemperaScene {
      * 放置器 UI）与主题关键字着色（{@code theme.wordColors}，qplayer 的主题没有这项配置），
      * 故 {@code segmentColors} 传 null、imageLayer 整体省略。其余算法与常量逐字一致。
      */
-    public static TemperaScene build(String programSeed, TemperaTypes.Paragraph paragraph,
-                                     TemperaPalette.Palette palette,
-                                     TemperaTuning tuning, float lyricsFontScale,
-                                     boolean staticMode, float width, float height,
-                                     TemperaImagePool imagePool) {
+    static TemperaScene build(String programSeed, TemperaTypes.Paragraph paragraph,
+                              TemperaPalette.Palette palette, TemperaTuning tuning,
+                              float lyricsFontScale, boolean staticMode, float width, float height,
+                              TemperaImagePool imagePool, TemperaMeasure measure,
+                              TemperaTextView textView) {
         TemperaScene scene = new TemperaScene(width, height);
         scene.paragraph = paragraph;
         scene.palette = palette;
+        scene.textView = textView;
         scene.imagePool = imagePool;
         scene.echoCount = tuning.showDecor && !staticMode ? 2 : 0;
         int sceneSeed = TemperaRandom.hashSeed(programSeed + ":" + paragraph.id);
@@ -245,11 +242,10 @@ public final class TemperaScene {
             options.seed = shotSeed;
             options.segmentColors = null; // qplayer 主题没有 wordColors，关键字色整体省略。
             options.settleStretch = tuning.glyphSettleStretch;
-            List<TemperaLayout.GlyphPlacement> placements = TemperaLayout.resolve(options);
+            List<TemperaLayout.GlyphPlacement> placements = TemperaLayout.resolve(options, measure);
             view.glyphs = TemperaTextView.build(placements, palette, FONT_WEIGHT,
                     tuning.showDecor, tuning.showDecor && !staticMode ? 2 : 0);
 
-            // 桥段镜头没有字要亮相，所以相机呼吸可以立刻开始——一段器乐空档不该撑着一个僵硬的画面。
             double revealDone = shot.startTime;
             for (TemperaTextView.View glyph : view.glyphs) {
                 revealDone = Math.max(revealDone, glyph.motion.settleTime);
@@ -407,7 +403,7 @@ public final class TemperaScene {
     }
 
     /** 把整个场景画到画布上；调用方负责已应用（或不应用）外层变换。 */
-    public void paint(Canvas canvas, double time, TemperaTuning tuning, boolean inversion) {
+    public void paint(TemperaGraphics canvas, double time, TemperaTuning tuning, boolean inversion) {
         int save = canvas.save();
         canvas.translate(sceneX, sceneY);
         if (sceneRotation != 0f) canvas.rotate((float) Math.toDegrees(sceneRotation));
@@ -415,8 +411,7 @@ public final class TemperaScene {
         canvas.translate(-scenePivotX, -scenePivotY);
         int layer = -1;
         if (sceneAlpha < 0.999f) {
-            LAYER_PAINT.setAlphaf(Math.max(0f, sceneAlpha));
-            layer = canvas.saveLayer(Rect.makeLTRB(-width, -height, width * 2f, height * 2f), LAYER_PAINT);
+            layer = canvas.saveAlpha(-width, -height, width * 2f, height * 2f, Math.max(0f, sceneAlpha));
         }
 
         for (TemperaDraw.Graphic graphic : baseGraphics) graphic.paint(canvas);
@@ -430,7 +425,7 @@ public final class TemperaScene {
         canvas.restoreToCount(save);
     }
 
-    private void paintShot(Canvas canvas, ShotView view, double time, TemperaTuning tuning,
+    private void paintShot(TemperaGraphics canvas, ShotView view, double time, TemperaTuning tuning,
                            float motion, boolean inversion) {
         int save = canvas.save();
         canvas.translate(view.x, view.y);
@@ -439,8 +434,7 @@ public final class TemperaScene {
         canvas.translate(-view.baseX, -view.baseY);
         int layer = -1;
         if (view.alpha < 0.999f) {
-            LAYER_PAINT.setAlphaf(view.alpha);
-            layer = canvas.saveLayer(Rect.makeLTRB(-width, -height, width * 2f, height * 2f), LAYER_PAINT);
+            layer = canvas.saveAlpha(-width, -height, width * 2f, height * 2f, view.alpha);
         }
 
         // 顺序即语义：所有反色滤镜应当读到的内容都必须先于文字层渲染——包括装饰水印，
@@ -455,20 +449,20 @@ public final class TemperaScene {
         // 中灰——也就是你看到的「worldwide」读不清的根因。
         if (view.paintText && tuning.showDecor && view.shot.decor != null
                 && view.shot.decor.watermark != null) {
-            TemperaTextView.drawWatermark(canvas, view.shot.decor.watermark, palette,
+            textView.drawWatermark(canvas, view.shot.decor.watermark, palette,
                     FONT_WEIGHT, view.baseFontSize, width, height);
         }
         // 边角散字属于 textLayer，所以它们与普通字形一样参与反色——同样只在当前镜头画。
         if (view.paintText && tuning.showDecor && view.shot.decor != null
                 && view.shot.decor.fragments != null) {
             for (TemperaTypes.DecorFragment fragment : view.shot.decor.fragments) {
-                TemperaTextView.drawFragment(canvas, fragment, palette,
+                textView.drawFragment(canvas, fragment, palette,
                         FONT_WEIGHT, view.baseFontSize, width, height, inversion);
             }
         }
         // 文字（影子 + 普通字形走反色；残影与关键字在其上、不反色）。
         if (view.paintText) {
-            TemperaTextView.paint(canvas, view.glyphs, time, motion, echoCount,
+            textView.paint(canvas, view.glyphs, time, motion, echoCount,
                     tuning.showDecor, inversion);
         }
         // front 插图在文字之上：不参与反色，像贴在玻璃上的照片。退场时也不画，避免抢戏。
@@ -479,14 +473,14 @@ public final class TemperaScene {
     }
 
     /** 画一张插图；{@code frontPass} 为 true 时只画 depth=front 的，false 时只画 depth=back 的。 */
-    private void drawShotImage(Canvas canvas, ShotImage img, boolean frontPass) {
+    private void drawShotImage(TemperaGraphics canvas, ShotImage img, boolean frontPass) {
         if (img == null || !img.visible || img.alpha <= 0.002f) return;
         if (img.front != frontPass) return;
         if (imagePool == null) return;
-        org.jetbrains.skia.Image texture = imagePool.imageFor(img.imageId);
+        TemperaGraphics.Image texture = imagePool.imageFor(img.imageId);
         if (texture == null) return;
-        int iw = texture.getWidth();
-        int ih = texture.getHeight();
+        int iw = texture.width();
+        int ih = texture.height();
         if (iw <= 0 || ih <= 0) return;
         // 高度驱动缩放，保持比例：与视口高度成比例，所以任何显示上图都不变形。
         float uniform = height * img.placementScale / ih;
@@ -494,8 +488,7 @@ public final class TemperaScene {
         canvas.translate(img.x, img.y);
         if (img.placementRotation != 0f) canvas.rotate((float) Math.toDegrees(img.placementRotation));
         canvas.scale(img.flip ? -uniform : uniform, uniform);
-        LAYER_PAINT.setAlphaf(Math.max(0f, Math.min(1f, img.alpha)));
-        canvas.drawImage(texture, -iw / 2f, -ih / 2f, LAYER_PAINT);
+        canvas.drawImage(texture, -iw / 2f, -ih / 2f, Math.max(0f, Math.min(1f, img.alpha)));
         canvas.restoreToCount(save);
     }
 }

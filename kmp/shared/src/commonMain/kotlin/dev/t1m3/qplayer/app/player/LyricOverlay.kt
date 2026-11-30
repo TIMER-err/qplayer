@@ -151,16 +151,15 @@ fun LyricOverlay(
         )
         if (settings.has(KeepAwakeKey)) {
             val awake = settings.bool(KeepAwakeKey)
-            GlyphIconButton(
-                icon = "light_mode",
-                onClick = {
-                    val next = !awake
-                    bridge.settings.setValue(KeepAwakeKey, next)
+            KeepAwakeButton(
+                bridge = bridge,
+                awake = awake,
+                foreground = ChromeFg,
+                activeColor = Color(0xFFFFDA92),
+                modifier = Modifier.offset(52.dp, topPad),
+                onChanged = { next ->
                     toasts.show(bridge.text(if (next) "lyric.keepAwake.on" else "lyric.keepAwake.off"))
                 },
-                modifier = Modifier.offset(52.dp, topPad),
-                containerColor = if (awake) ChromeActiveFill else Color.Transparent,
-                contentColor = ChromeFg,
             )
         }
         GlyphIconButton(

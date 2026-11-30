@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.desktop.kmp
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.rememberWindowState
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.sun.jna.WString
 import com.sun.jna.platform.win32.Shell32
 import dev.nucleusframework.application.DecoratedWindow
@@ -46,6 +49,7 @@ import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
+import dev.t1m3.qplayer.app.components.LocalMiuixMenuVisibility
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
@@ -165,7 +169,7 @@ fun main(args: Array<String>) {
         hostWindow = hostWindow,
         desktopLyricHost = desktopLyricHost,
     )
-    val temperaScene = DesktopTemperaScene(controller, settings)
+    val temperaScene = DesktopTemperaScene(bridge)
 
     // Quitting: the tray menu, MPRIS Quit and an update installer that replaces the app.
     var exitApplication: (() -> Unit)? = null
@@ -229,6 +233,18 @@ fun main(args: Array<String>) {
             onKeyEvent = keys::onKeyEvent,
         ) {
             val window = nucleusWindow
+            val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+            DisposableEffect(dispatcher, keys) {
+                // Tao gives us the unhandled key but does not feed it to NavigationEvent.
+                val input = dispatcher?.let { owner ->
+                    DirectNavigationEventInput().also { owner.addInput(it) }
+                }
+                keys.menuBackInput = input
+                onDispose {
+                    keys.menuBackInput = null
+                    if (input != null) dispatcher.removeInput(input)
+                }
+            }
             SideEffect { hostWindow.window = window }
             LaunchedEffect(window) {
                 launch { window.focusFlow.collect { f -> hostWindow.update { it.copy(focused = f) } } }
@@ -275,6 +291,7 @@ fun main(args: Array<String>) {
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
                 LocalLyricFontFamily provides lyricFont,
+                LocalMiuixMenuVisibility provides keys.onMenuVisibilityChanged,
             ) {
                 QPlayerTheme(bridge, fontFamily) {
                     val system by bridge.system.state.collectAsState()
@@ -359,6 +376,12 @@ private class WindowKeys(
 ) {
     private var escapeHold: Job? = null
     private var escapePressedInFullscreen = false
+    var menuBackInput: DirectNavigationEventInput? = null
+    private var openMenus = 0
+    private var escapePressedInMenu = false
+    val onMenuVisibilityChanged: (Boolean) -> Unit = { visible ->
+        openMenus += if (visible) 1 else -1
+    }
 
     fun onKeyEvent(event: KeyEvent): Boolean {
         val down = event.type == KeyEventType.KeyDown
@@ -372,15 +395,22 @@ private class WindowKeys(
                 true
             }
             Key.Escape -> {
-                if (up && escapePressedInFullscreen) {
-                    cancelEscapeHold()
-                } else if (down && escapeHold == null && !escapePressedInFullscreen) {
-                    if (hostWindow.state.value.fullscreen &&
-                        !bridge.lyrics.state.value.temperaOpen && !lyricMotion.temperaVisible
-                    ) {
-                        startEscapeHold()
-                    } else {
-                        bridge.navigation.pressBack()
+                val input = menuBackInput
+                when {
+                    escapePressedInMenu -> if (up) escapePressedInMenu = false
+                    up && escapePressedInFullscreen -> cancelEscapeHold()
+                    down && input != null && openMenus > 0 -> {
+                        escapePressedInMenu = true
+                        input.backCompleted()
+                    }
+                    down && escapeHold == null && !escapePressedInFullscreen -> {
+                        if (hostWindow.state.value.fullscreen &&
+                            !bridge.lyrics.state.value.temperaOpen && !lyricMotion.temperaVisible
+                        ) {
+                            startEscapeHold()
+                        } else {
+                            bridge.navigation.pressBack()
+                        }
                     }
                 }
                 true

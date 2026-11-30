@@ -412,20 +412,18 @@ fun SongRow(
         }
 
         if (hasMenu) {
-            Box(Modifier) {
-                SongContextMenu(
-                    bridge = bridge,
-                    song = song,
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                    offset = menuOffset,
-                    inOwnedPlaylist = inOwnedPlaylist,
-                    inCacheList = inCacheList,
-                    inQueue = inQueue,
-                    queueIndex = queueIndex,
-                    onDownloadChosen = onMenuDownload,
-                )
-            }
+            SongContextMenu(
+                bridge = bridge,
+                song = song,
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                point = menuOffset,
+                inOwnedPlaylist = inOwnedPlaylist,
+                inCacheList = inCacheList,
+                inQueue = inQueue,
+                queueIndex = queueIndex,
+                onDownloadChosen = onMenuDownload,
+            )
         }
     }
 }

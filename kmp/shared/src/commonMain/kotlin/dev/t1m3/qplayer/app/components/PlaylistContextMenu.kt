@@ -12,7 +12,7 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.PlaylistItem
 
 /**
- * The QML `PlaylistContextMenu` (an outlined [MiuixMenu]) for playlist cards and rows:
+ * The [MiuixMenu] for playlist cards and rows:
  * play now, open, the "add playlist to local playlist" follow submenu (source playlists
  * only: an id with `:` that is not `local:playlist:`), a separator, copy link, and
  * unsubscribe / delete when the playlist is [subscribed][PlaylistItem.subscribed] /
@@ -20,7 +20,7 @@ import dev.t1m3.qplayer.app.bridge.PlaylistItem
  * live local playlists and their follow state.
  *
  * [onOpen], [onDelete] and [onUnsubscribe] are raised for the page (delete needs its
- * confirmation dialog). Place inside the anchor's layout; [offset] from its top-left.
+ * confirmation dialog). Place inside the anchor's layout; [point] is local to it.
  */
 @Composable
 fun PlaylistContextMenu(
@@ -29,28 +29,24 @@ fun PlaylistContextMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     onOpen: () -> Unit,
-    offset: DpOffset = DpOffset.Zero,
+    point: DpOffset? = null,
     onDelete: () -> Unit = {},
     onUnsubscribe: () -> Unit = {},
 ) {
     val open by rememberUpdatedState(onOpen)
     val delete by rememberUpdatedState(onDelete)
     val unsubscribe by rememberUpdatedState(onUnsubscribe)
-    var entries by remember { mutableStateOf<List<MenuEntry>?>(null) }
+    var entries by remember(expanded, playlist) { mutableStateOf<List<MenuEntry>>(emptyList()) }
     LaunchedEffect(expanded, playlist) {
-        // Rebuilt on every open; kept while closing so the exit animation shows the same rows.
         if (expanded && playlist != null && playlist.id.isNotEmpty()) {
-            entries = null
             entries = buildPlaylistMenu(bridge, playlist, { open() }, { delete() }, { unsubscribe() })
         }
     }
-    val model = entries
     MiuixMenu(
-        expanded = expanded && model != null,
+        expanded = expanded,
         onDismissRequest = onDismissRequest,
-        entries = model.orEmpty(),
-        offset = offset,
-        outlined = true,
+        entries = entries,
+        point = point,
     )
 }
 
@@ -70,7 +66,7 @@ private suspend fun buildPlaylistMenu(
         items += MenuEntry.Item(
             bridge.text("playlist.local.addPlaylistTo"),
             "library_add",
-            subItems = followSubItems(bridge, pid),
+            submenu = MenuEntry.Submenu(bridge.text("common.back"), followSubItems(bridge, pid)),
         )
     }
     items += MenuEntry.Separator
@@ -93,7 +89,7 @@ private suspend fun followSubItems(bridge: PlayerBridge, sourceId: String): List
     for (pl in lists) {
         val localId = pl.id
         val followed = bridge.library.isSourcePlaylistFollowed(localId, sourceId)
-        subs += MenuEntry.Item(pl.name, if (followed) "check" else "queue_music") {
+        subs += MenuEntry.Item(pl.name, "queue_music", selected = followed) {
             if (followed) bridge.library.unfollowSourcePlaylist(localId, sourceId)
             else bridge.library.followSourcePlaylist(localId, sourceId)
         }

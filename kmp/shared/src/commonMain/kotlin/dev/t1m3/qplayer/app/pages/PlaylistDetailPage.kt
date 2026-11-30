@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.app.components.ButtonType
@@ -172,8 +171,6 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                         expanded = followEntries != null,
                                         onDismissRequest = { followEntries = null },
                                         entries = followEntries.orEmpty(),
-                                        offset = DpOffset(0.dp, Ui.iconButton),
-                                        outlined = true,
                                     )
                                 }
                             }
@@ -305,8 +302,6 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                 add(MenuEntry.Item(bridge.text("common.delete"), "delete") { deleteOpen = true })
                             }
                         },
-                        offset = DpOffset(0.dp, Ui.iconButton),
-                        outlined = true,
                     )
                 }
             }

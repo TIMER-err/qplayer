@@ -206,18 +206,16 @@ fun LocalPlaylistPage(host: PageHost, modifier: Modifier = Modifier) {
                                         MenuEntry.Item(
                                             text = bridge.text(label),
                                             icon = when {
-                                                !active -> ""
-                                                key.isEmpty() -> "check"
+                                                !active || key.isEmpty() -> ""
                                                 descending -> "arrow_downward"
                                                 else -> "arrow_upward"
                                             },
+                                            selected = active,
                                         ) {
                                             val flip = if (active && key.isNotEmpty()) !descending else false
                                             bridge.localPlaylist.setLocalPlaylistSort(playlistId, key, flip)
                                         }
                                     },
-                                    offset = DpOffset(0.dp, Ui.iconButton),
-                                    outlined = true,
                                 )
                             }
                         }
@@ -236,8 +234,7 @@ fun LocalPlaylistPage(host: PageHost, modifier: Modifier = Modifier) {
                             expanded = coverOpen,
                             onDismissRequest = { coverOpen = false },
                             entries = coverEntries,
-                            offset = DpOffset(coverSize / 2, coverSize / 2),
-                            outlined = true,
+                            point = DpOffset(coverSize / 2, coverSize / 2),
                         )
                     }
                     if (sourcesHeight > 0.dp) {
@@ -370,8 +367,6 @@ fun LocalPlaylistPage(host: PageHost, modifier: Modifier = Modifier) {
                             })
                             add(MenuEntry.Item(bridge.text("common.delete"), "delete") { deleteOpen = true })
                         },
-                        offset = DpOffset(0.dp, Ui.iconButton),
-                        outlined = true,
                     )
                 }
             }

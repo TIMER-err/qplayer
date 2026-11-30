@@ -1,12 +1,6 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import dev.t1m3.qplayer.lyric.skia.SkiaInterop;
-import org.jetbrains.skia.Canvas;
-import org.jetbrains.skia.Paint;
-import org.jetbrains.skia.Path;
-import org.jetbrains.skia.PathBuilder;
-import org.jetbrains.skia.Rect;
-import org.jetbrains.skia.Shader;
+import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics.Geometry;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -40,15 +34,25 @@ public final class TemperaPageRenderer {
 
     private final TreeMap<Integer, TemperaScene> sceneCache = new TreeMap<>();
     private int activeParagraphIndex = -1;
-    /** 用户插图素材池（<数据目录>/tempera/images/）；空池时凝彩照常跑，只是没插图。 */
-    private final TemperaImagePool imagePool = new TemperaImagePool();
+    /** 用户插图素材池（<数据目录>/tempera/images/）。 */
+    private final TemperaImagePool imagePool;
     private long imageRevision;
 
-    private final Paint scratch = new Paint();
-    private final Paint backdrop = new Paint();
-    {
-        scratch.setAntiAlias(true);
-        backdrop.setAntiAlias(true);
+    private final TemperaMeasure measure;
+    private final TemperaTextView textViews = new TemperaTextView();
+    private final TemperaIdle idle = new TemperaIdle(textViews);
+    private final int[] vignetteColors = new int[3];
+    private static final float[] VIGNETTE_STOPS = {0f, 0.52f, 1f};
+    private final int[] blobColors = new int[2];
+    private static final float[] BLOB_STOPS = {0f, 1f};
+    private Geometry wipePath;
+    private float wipeSpan;
+    private float wipeLength;
+    private float wipeNotch;
+
+    TemperaPageRenderer(TemperaGraphics graphics) {
+        measure = new TemperaMeasure(graphics);
+        imagePool = new TemperaImagePool(graphics.imageDecoder());
     }
     /** 当前帧的绝对播放秒数；暗角等随时间缓动的后处理读它。 */
     private double frameTime;
@@ -104,13 +108,10 @@ public final class TemperaPageRenderer {
     /** 释放全部缓存的场景与原生绘制资源。 */
     public void dispose() {
         clearScenes();
-        scratch.close();
-        backdrop.close();
-        TemperaTextView.dispose();
-        TemperaMeasure.dispose();
-        TemperaFonts.dispose();
-        TemperaIdle.dispose();
+        textViews.dispose();
+        idle.dispose();
         imagePool.dispose();
+        clearWipePath();
     }
 
     private void clearScenes() {
@@ -140,7 +141,7 @@ public final class TemperaPageRenderer {
         TemperaScene cached = sceneCache.get(index);
         if (cached != null) return cached;
         TemperaScene scene = TemperaScene.build(program.seed, program.paragraphs.get(index),
-                palette, tuning, lyricsFontScale, staticMode, width, height, imagePool);
+                palette, tuning, lyricsFontScale, staticMode, width, height, imagePool, measure, textViews);
         sceneCache.put(index, scene);
         return scene;
     }
@@ -161,7 +162,7 @@ public final class TemperaPageRenderer {
      * @param title  待机卡上的曲名
      * @param artist 待机卡上的歌手
      */
-    public void render(Canvas canvas, double time, float uiScale, float w, float h,
+    void render(TemperaGraphics canvas, double time, float uiScale, float w, float h,
                        String title, String artist) {
         if (palette == null || w < 1f || h < 1f) return;
         frameTime = time;
@@ -176,23 +177,21 @@ public final class TemperaPageRenderer {
             width = w;
             height = h;
             clearScenes();
+            clearWipePath();
         }
 
         int save = canvas.save();
         canvas.scale(uiScale, uiScale);
         // 满屏纸色底：构图自带纸色洗底，但关掉色块层或还没进场时也要有一层不透明底，
         // 否则会透出下面的宿主场景（甚至是一块黑板）。
-        backdrop.setColor(TemperaColor.withAlpha(palette.paper, 1f));
-        backdrop.setAlphaf(1f);
-        backdrop.setShader(null);
-        canvas.drawRect(Rect.makeWH(w, h), backdrop);
+        canvas.drawRect(0f, 0f, w, h, TemperaColor.withAlpha(palette.paper, 1f), 1f);
         if (tuning.fluidBackdrop) {
             drawFluidBackdrop(canvas, w, h, time);
         }
 
         boolean hasProgram = program != null && !program.paragraphs.isEmpty();
         if (!hasProgram) {
-            TemperaIdle.paint(canvas, palette, w, h, time, title, artist,
+            idle.paint(canvas, palette, w, h, time, title, artist,
                     tuning.textInversion);
             canvas.restoreToCount(save);
             return;
@@ -206,12 +205,9 @@ public final class TemperaPageRenderer {
                     ? 1f - introAlpha : 1f;
             // Sparse scenes do not cover the whole title card. Fade it out too,
             // so its text cannot disappear abruptly at the end of the handoff.
-            try (Paint fade = cardAlpha < 0.999f ? new Paint().setAlphaf(cardAlpha) : null) {
-                int cardSave = fade == null ? canvas.save() : canvas.saveLayer(Rect.makeWH(w, h), fade);
-                TemperaIdle.paint(canvas, palette, w, h, time, title, artist,
-                        tuning.textInversion);
-                canvas.restoreToCount(cardSave);
-            }
+            int cardSave = cardAlpha >= 0.999f ? canvas.save() : canvas.saveAlpha(0f, 0f, w, h, cardAlpha);
+            idle.paint(canvas, palette, w, h, time, title, artist, tuning.textInversion);
+            canvas.restoreToCount(cardSave);
         }
 
         int paragraphIndex = TemperaProgram.findTemperaParagraphIndexAtTime(program, time);
@@ -375,59 +371,43 @@ public final class TemperaPageRenderer {
     }
 
     /** 沿 {@code angle} 滑过一块满屏的块；{@code travel} 跑 0..2，1 时恰好完全覆盖。 */
-    private void drawWipe(Canvas canvas, float travel, float angle, float w, float h, String color) {
+    private void drawWipe(TemperaGraphics canvas, float travel, float angle, float w, float h, String color) {
         if (travel <= 0.001f || travel >= 1.999f) return;
         // 在一个按屏幕对角线放大的旋转局部系里绘制，于是任何角度都满幅。
-        float span = (float) Math.hypot(w, h);
-        float notch = span * 0.08f;
-        float length = span + notch * 2f;
-        float start = -span / 2f - notch + (travel - 1f) * length;
-        float end = start + length;
-        float half = span / 2f;
-        float[] polygon = {
-                start, -half,
-                end, -half,
-                end + notch, 0f,
-                end, half,
-                start, half,
-                start + notch, 0f,
-        };
+        if (wipePath == null) {
+            wipeSpan = (float) Math.hypot(w, h);
+            wipeNotch = wipeSpan * 0.08f;
+            wipeLength = wipeSpan + wipeNotch * 2f;
+            float half = wipeSpan / 2f;
+            wipePath = canvas.path(false);
+            TemperaDraw.addPolygon(wipePath, new float[]{
+                    0f, -half, wipeLength, -half, wipeLength + wipeNotch, 0f,
+                    wipeLength, half, 0f, half, wipeNotch, 0f
+            }, true);
+            wipePath.finish();
+        }
+        float start = -wipeSpan / 2f - wipeNotch + (travel - 1f) * wipeLength;
         int save = canvas.save();
         canvas.translate(w / 2f, h / 2f);
         canvas.rotate((float) Math.toDegrees(angle));
-        PathBuilder builder = new PathBuilder();
-        builder.addPoly(polygon, true);
-        Path path = builder.detach();
-        builder.close();
-        scratch.setShader(null);
-        scratch.setColor(TemperaColor.withAlpha(color, 1f));
-        scratch.setAlphaf(1f);
-        canvas.drawPath(path, scratch);
-        path.close();
+        canvas.translate(start, 0f);
+        canvas.drawPath(wipePath, TemperaColor.withAlpha(color, 1f), 1f, 0f, null);
         canvas.restoreToCount(save);
+    }
+
+    private void clearWipePath() {
+        if (wipePath != null) wipePath.close();
+        wipePath = null;
     }
 
     /** 暗角：中心透明、边缘压暗的一层径向渐变，是后处理里对观感贡献最大的一项。
      *  半径随时间做一次极缓的正弦呼吸（±3.5%），让画面像一直在「吸气」而不是钉死。 */
-    private void drawVignette(Canvas canvas, float w, float h, float amount) {
+    private void drawVignette(TemperaGraphics canvas, float w, float h, float amount) {
         float strength = Math.min(1f, Math.max(0f, amount));
         float breath = 1f + 0.035f * (float) Math.sin(frameTime * 0.5);
         float radius = (float) Math.hypot(w, h) * 0.62f * breath;
-        int edge = TemperaColor.withAlpha("#000000", strength);
-        int[] colors = {0x00000000, 0x00000000, edge};
-        float[] positions = {0f, 0.52f, 1f};
-        Shader shader = null;
-        try {
-            shader = SkiaInterop.radialGradient(w / 2f, h / 2f, radius, colors, positions);
-            scratch.setShader(shader);
-            scratch.setAlphaf(1f);
-            canvas.drawRect(Rect.makeWH(w, h), scratch);
-        } catch (Throwable ignored) {
-            // 渐变构造失败时静默跳过暗角：它是装饰，不该让整帧失败。
-        } finally {
-            scratch.setShader(null);
-            if (shader != null) shader.close();
-        }
+        vignetteColors[2] = TemperaColor.withAlpha("#000000", strength);
+        canvas.drawRadial(w, h, w / 2f, h / 2f, radius, vignetteColors, VIGNETTE_STOPS, 1f);
     }
 
     /**
@@ -435,7 +415,7 @@ public final class TemperaPageRenderer {
      * 正弦慢漂。它替代了「一张死白纸 + 一堆格点」的观感——整张底始终在缓流，但 alpha 极
      * 低，绝不抢过构图与反色文字。绝对时间求值，所以 seek 与连续播放逐帧一致。
      */
-    private void drawFluidBackdrop(Canvas canvas, float w, float h, double time) {
+    private void drawFluidBackdrop(TemperaGraphics canvas, float w, float h, double time) {
         if (palette == null) return;
         drawBlob(canvas, w, h, time, 0.013, 0.30, 0.34, palette.blockA, 0.22f, 0);
         drawBlob(canvas, w, h, time, 0.011, 0.72, 0.66, palette.blockB, 0.18f, 1);
@@ -443,7 +423,7 @@ public final class TemperaPageRenderer {
     }
 
     /** 一团软色斑：圆心漂移 + 半径呼吸，从纯色渐隐到透明。 */
-    private void drawBlob(Canvas canvas, float w, float h, double time,
+    private void drawBlob(TemperaGraphics canvas, float w, float h, double time,
                           double freq, double cx0, double cy0, String color,
                           float alpha, int phase) {
         double tau = time * Math.PI * 2.0 * freq;
@@ -451,20 +431,7 @@ public final class TemperaPageRenderer {
         float cy = (float) (h * (cy0 + Math.cos(tau * 1.3 + phase * 1.7) * 0.18));
         float r = (float) (Math.max(w, h) * (0.44 + Math.sin(tau * 0.7 + phase) * 0.07));
         if (r < 1f) return;
-        int c = TemperaColor.withAlpha(color, 1f);
-        int[] colors = {c, 0x00000000};
-        float[] positions = {0f, 1f};
-        Shader shader = null;
-        try {
-            shader = SkiaInterop.radialGradient(cx, cy, r, colors, positions);
-            scratch.setShader(shader);
-            scratch.setAlphaf(alpha);
-            canvas.drawRect(Rect.makeWH(w, h), scratch);
-        } catch (Throwable ignored) {
-            // 渐变构造失败时静默跳过：它是底色装饰，不该让整帧失败。
-        } finally {
-            scratch.setShader(null);
-            if (shader != null) shader.close();
-        }
+        blobColors[0] = TemperaColor.withAlpha(color, 1f);
+        canvas.drawRadial(w, h, cx, cy, r, blobColors, BLOB_STOPS, alpha);
     }
 }

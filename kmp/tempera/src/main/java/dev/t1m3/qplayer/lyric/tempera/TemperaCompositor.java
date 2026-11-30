@@ -1,10 +1,5 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import dev.t1m3.qplayer.bridge.PlayerController;
-import org.jetbrains.skia.Canvas;
-import org.jetbrains.skia.Paint;
-import org.jetbrains.skia.Rect;
-
 /**
  * Composites the Tempera page as one fading layer over the current scene.
  *
@@ -17,22 +12,19 @@ import org.jetbrains.skia.Rect;
 public final class TemperaCompositor {
     private TemperaCompositor() { }
 
-    public static void composite(Canvas canvas, TemperaHostPage page, PlayerController controller,
+    public static void composite(TemperaGraphics canvas, TemperaHostPage page, TemperaFrame frame,
                                  float uiScale, int width, int height, boolean dark, long nowNanos,
                                  Runnable drawUnderlay) {
         if (page.opacity() < 0.999f) drawUnderlay.run();
 
         float lw = width / uiScale, lh = height / uiScale;
         // The opaque page needs no extra full-window surface.
-        try (Paint fadePaint = page.opacity() < 0.999f
-                ? new Paint().setAlphaf(page.opacity()) : null) {
-            int save = fadePaint == null ? canvas.save()
-                    : canvas.saveLayer(Rect.makeWH(width, height), fadePaint);
-            try {
-                page.render(canvas, controller, uiScale, lw, lh, nowNanos, dark);
-            } finally {
-                canvas.restoreToCount(save);
-            }
+        int save = page.opacity() >= 0.999f ? canvas.save()
+                : canvas.saveAlpha(0f, 0f, width, height, page.opacity());
+        try {
+            page.render(canvas, frame, uiScale, lw, lh, nowNanos, dark);
+        } finally {
+            canvas.restoreToCount(save);
         }
     }
 }

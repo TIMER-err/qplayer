@@ -49,18 +49,20 @@ public class TemperaShotSegmentationTest {
         var line = new TemperaTypes.SourceLine("埋藏着青春的伏笔", 1, 6);
         var segments = TemperaProgram.buildTemperaSegments(line);
         int seed = 12;
-        var units = TemperaLayout.buildWordUnits(700, List.of(segments),
-                List.of(UnicodeBreaks.analyze(line.fullText)), 48, seed);
-        assertTrue(units.get(2).lineBreakAfter);
-        for (int i = 3; i <= 5; i++) {
-            assertFalse(units.get(i).lineBreakAfter);
-            assertTrue(units.get(i).emergencyBreakAfter);
+        try (var graphics = new SkiaTemperaGraphics()) {
+            var units = TemperaLayout.buildWordUnits(new TemperaMeasure(graphics), 700, List.of(segments),
+                    List.of(UnicodeBreaks.analyze(line.fullText)), 48, seed);
+            assertTrue(units.get(2).lineBreakAfter);
+            for (int i = 3; i <= 5; i++) {
+                assertFalse(units.get(i).lineBreakAfter);
+                assertTrue(units.get(i).emergencyBreakAfter);
+            }
+            float firstFiveWidth = 0;
+            for (int i = 0; i < 5; i++) firstFiveWidth += units.get(i).width + units.get(i).leadingGap;
+            float firstRowFactor = (float) (0.72 + TemperaRandom.hash01(seed, 0, 109) * 0.28);
+            var rows = TemperaLayout.packRows(units, (firstFiveWidth + 1) / firstRowFactor, seed);
+            assertEquals("埋藏着", rows.get(0).words.stream().map(word -> word.text).collect(Collectors.joining()));
         }
-        float firstFiveWidth = 0;
-        for (int i = 0; i < 5; i++) firstFiveWidth += units.get(i).width + units.get(i).leadingGap;
-        float firstRowFactor = (float) (0.72 + TemperaRandom.hash01(seed, 0, 109) * 0.28);
-        var rows = TemperaLayout.packRows(units, (firstFiveWidth + 1) / firstRowFactor, seed);
-        assertEquals("埋藏着", rows.get(0).words.stream().map(word -> word.text).collect(Collectors.joining()));
     }
 
     private static List<String> shots(TemperaTypes.SourceLine line, String seed, boolean wholeLine) {

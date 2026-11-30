@@ -212,10 +212,9 @@ public final class TemperaLayout {
      * 词切分是为了选字号，不是为了把字拆开排。一个词之前的空隙，只有在源里真的有空白
      * 时才是真正的空格；一个单纯的分词边界（每个 CJK 词界）只给一根视觉上的发丝。
      */
-    static List<TemperaMeasure.WordUnit> buildWordUnits(int fontWeight,
-                                                        List<List<TemperaTypes.Segment>> lines,
-                                                        List<UnicodeBreaks.Analysis> breaks,
-                                                        float fontSize, int seed) {
+    static List<TemperaMeasure.WordUnit> buildWordUnits(TemperaMeasure measure, int fontWeight,
+            List<List<TemperaTypes.Segment>> lines, List<UnicodeBreaks.Analysis> breaks,
+            float fontSize, int seed) {
         List<TemperaMeasure.WordUnit> out = new ArrayList<>();
         for (int lineIndex = 0; lineIndex < lines.size(); lineIndex++) {
             List<TemperaTypes.Segment> segments = lines.get(lineIndex);
@@ -226,7 +225,7 @@ public final class TemperaLayout {
             Integer previousEnd = null;
             for (int segmentIndex = 0; segmentIndex < segments.size(); segmentIndex++) {
                 TemperaTypes.Segment segment = segments.get(segmentIndex);
-                TemperaMeasure.WordUnit measured = TemperaMeasure.buildWordUnit(
+                TemperaMeasure.WordUnit measured = measure.buildWordUnit(
                         fontWeight, fontSize, scales[segmentIndex], lineIndex, segmentIndex, segment);
                 if (measured == null) continue;
                 boolean spaced = previousEnd != null && segment.startOffset > previousEnd;
@@ -352,7 +351,7 @@ public final class TemperaLayout {
     }
 
     /** 主入口：把镜头的歌词切片排成一组可播放的字形。 */
-    public static List<GlyphPlacement> resolve(Options options) {
+    static List<GlyphPlacement> resolve(Options options, TemperaMeasure measure) {
         LayoutRegion region = resolveRegion(options.shotKind, options.width, options.height);
         String[] styles = TemperaEnterStyles.STYLES;
 
@@ -362,7 +361,8 @@ public final class TemperaLayout {
         List<LayoutRow> rows = new ArrayList<>();
         float blockHeight = 0f;
         for (int attempt = 0; attempt < 4; attempt++) {
-            rows = packRows(buildWordUnits(options.fontWeight, options.lines, breaks, fontSize, options.seed),
+            rows = packRows(
+                    buildWordUnits(measure, options.fontWeight, options.lines, breaks, fontSize, options.seed),
                     region.width, options.seed);
             for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
                 LayoutRow row = rows.get(rowIndex);

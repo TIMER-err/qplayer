@@ -31,9 +31,9 @@ public class TemperaResourceOwnershipTest {
         Font template = TemperaFonts.template(700);
         try (Typeface face = template.getTypeface()) {
             assertNotNull(face);
-            TemperaMeasure.fontFor(700, 32f, "汉");
+            TemperaFonts.forText(700, 32f, "汉");
             int baseline = face.getRefCount();
-            for (int i = 0; i < 200; i++) TemperaMeasure.fontFor(700, 32f, "汉");
+            for (int i = 0; i < 200; i++) TemperaFonts.forText(700, 32f, "汉");
             assertEquals("coverage checks must not defer native reference release to GC",
                     baseline, face.getRefCount());
         } finally {

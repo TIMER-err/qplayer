@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -74,6 +75,8 @@ fun PlaylistListRow(
 ) {
     val colors = Ui.colors
     var menuOpen by remember(playlist.id) { mutableStateOf(false) }
+    var menuPoint by remember(playlist.id) { mutableStateOf<DpOffset?>(null) }
+    val density = LocalDensity.current
     val reorderStart by rememberUpdatedState(onReorderStart)
     val scale by animateFloatAsState(
         if (dragging) 1.03f else 1f,
@@ -130,10 +133,19 @@ fun PlaylistListRow(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+        val overflowX = w - contentInset - 40.dp + 8.dp
+        val overflowY = (h - 40.dp) / 2
         if (!dragging) {
             val rowSource = remember { MutableInteractionSource() }
-            val hold: (androidx.compose.ui.geometry.Offset) -> Unit = {
-                if (reorderable) onRevealToggle() else menuOpen = true
+            val hold: (androidx.compose.ui.geometry.Offset) -> Unit = { p ->
+                if (reorderable) {
+                    onRevealToggle()
+                } else {
+                    menuPoint = with(density) {
+                        DpOffset(washX - overflowX + p.x.toDp(), 4.dp - overflowY + p.y.toDp())
+                    }
+                    menuOpen = true
+                }
             }
             Box(
                 Modifier
@@ -143,32 +155,38 @@ fun PlaylistListRow(
                     .rippleGestures(rowSource, longPressEnabled = true, onLongPress = hold, onContextMenu = hold, onClick = onClick),
             )
         }
-        val overflowX = w - contentInset - 40.dp + 8.dp
         val overflowSource = remember { MutableInteractionSource() }
         val overflowHovered by overflowSource.collectIsHoveredAsState()
         val overflowPressed by overflowSource.collectIsPressedAsState()
         Box(
             Modifier
-                .offset(overflowX, (h - 40.dp) / 2)
+                .offset(overflowX, overflowY)
                 .size(40.dp)
                 .hoverable(overflowSource)
-                .clickable(overflowSource, indication = null) { if (!dragging) menuOpen = true },
+                .clickable(overflowSource, indication = null) {
+                    if (!dragging) {
+                        menuPoint = null
+                        menuOpen = true
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (overflowHovered || overflowPressed) {
                 Box(Modifier.size(40.dp).background(if (overflowPressed) colors.surfacePressed else colors.surfaceHover, CircleShape))
             }
             Glyph("more_vert", size = Ui.iconSize, color = if (overflowPressed) colors.accent else colors.textSecondary)
-            PlaylistContextMenu(
-                bridge = bridge,
-                playlist = playlist,
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                onOpen = onClick,
-                offset = DpOffset(0.dp, 40.dp),
-                onDelete = onDelete,
-                onUnsubscribe = onUnsubscribe,
-            )
+            Box(Modifier.matchParentSize()) {
+                PlaylistContextMenu(
+                    bridge = bridge,
+                    playlist = playlist,
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    onOpen = onClick,
+                    point = menuPoint,
+                    onDelete = onDelete,
+                    onUnsubscribe = onUnsubscribe,
+                )
+            }
         }
         if (reorderable && controlsRevealed) {
             Box(

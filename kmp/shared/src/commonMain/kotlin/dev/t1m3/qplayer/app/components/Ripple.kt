@@ -20,8 +20,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -88,7 +93,8 @@ fun Modifier.rippleGestures(
         if (!enabled) return@pointerInput
         val slop = 10.dp.toPx()
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            val down = if (longPressEnabled) awaitMenuDown() else
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
             if (currentEvent.buttons.isSecondaryPressed) {
                 if (longPressEnabled) {
                     down.consume()
@@ -147,5 +153,15 @@ fun Modifier.rippleGestures(
                 }
             }
         }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.awaitMenuDown(): PointerInputChange {
+    // Compose Desktop's awaitFirstDown only accepts the primary mouse button.
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Main)
+        val down = event.changes.firstOrNull() ?: continue
+        if (down.type == PointerType.Mouse && !event.buttons.isPrimaryPressed && !event.buttons.isSecondaryPressed) continue
+        if (event.changes.all { it.changedToDownIgnoreConsumed() }) return down
     }
 }

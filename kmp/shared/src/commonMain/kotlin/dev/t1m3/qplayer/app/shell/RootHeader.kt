@@ -17,8 +17,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import dev.t1m3.qplayer.app.components.GlyphIconButton
@@ -65,7 +66,12 @@ fun RootHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (system.temperaAvailable) {
-                    GlyphIconButton(icon = "auto_awesome", onClick = { bridge.lyrics.setTemperaOpen(true) })
+                    val temperaLabel = bridge.text("settings.group.tempera")
+                    GlyphIconButton(
+                        icon = "auto_awesome",
+                        onClick = { bridge.lyrics.setTemperaOpen(true) },
+                        modifier = Modifier.semantics { contentDescription = temperaLabel },
+                    )
                 }
                 if (!system.isDesktop) {
                     val volume = settings.appVolume
@@ -88,7 +94,6 @@ fun RootHeader(
                             entries = actions.menuEntries().map { entry ->
                                 MenuEntry.Item(text = entry.text, icon = entry.icon, action = { nav.runAppAction(entry) })
                             },
-                            offset = DpOffset(0.dp, Ui.iconButton),
                         )
                     }
                 }

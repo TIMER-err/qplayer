@@ -13,6 +13,7 @@ import dev.t1m3.qplayer.lyric.LyricMotion
 import dev.t1m3.qplayer.lyric.LyricPlaybackClock
 import dev.t1m3.qplayer.lyric.LyricTimeline
 import dev.t1m3.qplayer.model.Track
+import dev.t1m3.qplayer.lyric.tempera.TemperaFrame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -95,6 +96,8 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     val renderTimeline: StateFlow<LyricRenderTimeline?> = mutableTimeline.asStateFlow()
     private val mutableClock = MutableStateFlow(LyricRenderClock())
     val renderClock: StateFlow<LyricRenderClock> = mutableClock.asStateFlow()
+    private val mutableTemperaFrame = MutableStateFlow(TemperaFrame.EMPTY)
+    val temperaFrame = mutableTemperaFrame.asStateFlow()
     private var preparedSource: List<LyricLine>? = null
     private var preparedLinear = false
     private var wasOpen = false
@@ -103,6 +106,8 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     fun publish() {
         val open = c.lyricsOpen.peek() == true
         val raw = c.lyrics.peek()
+        val temperaOpen = c.temperaOpen.peek() == true
+        if (temperaOpen) mutableTemperaFrame.value = TemperaFrame.capture(c)
         publishRenderState(raw, open)
         mutable.value = LyricsState(
             lyricsOpen = open,
@@ -112,7 +117,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             coverModeManual = c.coverModeManual.peek() == true,
             lyricOffsetMs = c.lyricOffsetMs.peek() ?: 0,
             lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
-            temperaOpen = c.temperaOpen.peek() == true,
+            temperaOpen = temperaOpen,
         )
     }
 

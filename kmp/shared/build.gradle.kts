@@ -53,6 +53,7 @@ kotlin {
             dependsOn(commonMain.get())
             dependencies {
                 api(project(":core"))
+                api(project(":tempera"))
                 implementation(libs.gson)
                 implementation(libs.miuix.shader)
                 // Preserve provider CDN queries. Ktor rewrites the compound query

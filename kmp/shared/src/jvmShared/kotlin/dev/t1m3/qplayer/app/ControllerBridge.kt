@@ -103,6 +103,8 @@ class ControllerBridge(
     override val lyrics: LyricsBridge get() = lyricsImpl
     internal val lyricRenderTimeline get() = lyricsImpl.renderTimeline
     internal val lyricRenderClock get() = lyricsImpl.renderClock
+    /** Raw lyric timing and song metadata, published together on the controller owner. */
+    val temperaFrame get() = lyricsImpl.temperaFrame
     override val navigation: NavigationBridge get() = navigationImpl
     override val home: HomeBridge get() = homeImpl
     override val search: SearchBridge get() = searchImpl

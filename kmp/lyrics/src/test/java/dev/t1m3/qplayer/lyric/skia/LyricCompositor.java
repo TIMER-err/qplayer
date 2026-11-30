@@ -16,7 +16,9 @@ import dev.t1m3.qplayer.bridge.PlayerController;
 import dev.t1m3.qplayer.lyric.LyricConfig;
 import dev.t1m3.qplayer.lyric.LyricLine;
 import dev.t1m3.qplayer.lyric.LyricSettings;
+import dev.t1m3.qplayer.lyric.tempera.SkiaTemperaGraphics;
 import dev.t1m3.qplayer.lyric.tempera.TemperaCompositor;
+import dev.t1m3.qplayer.lyric.tempera.TemperaFrame;
 import dev.t1m3.qplayer.lyric.tempera.TemperaHostPage;
 import dev.t1m3.qplayer.lyric.tempera.TemperaTuning;
 
@@ -88,6 +90,7 @@ public final class LyricCompositor {
     private final LyricRenderer lyricRenderer = new LyricRenderer();
     private final FluidBackground fluidBg = new FluidBackground(System.nanoTime());
     private final TemperaHostPage temperaPage = new TemperaHostPage();
+    private SkiaTemperaGraphics temperaGraphics;
     private TemperaTuning temperaTuning;
 
     private List<LyricLine> lastLyrics;
@@ -205,7 +208,7 @@ public final class LyricCompositor {
      * thread after GPU-context caches have been invalidated. */
     public void dispose() {
         closeColumnSurface();
-        temperaPage.dispose();
+        releaseTempera();
         fluidBg.dispose();
         lyricRenderer.dispose();
         if (lyFadeShader != null) {
@@ -289,11 +292,17 @@ public final class LyricCompositor {
         temperaPage.advanceFade(temperaOpen, nowNanos);
         if (temperaOpen || temperaOpacity() > 0f) {
             configureTempera(settings);
-            TemperaCompositor.composite(canvas, temperaPage, controller, uiScale, fbW, fbH,
-                    settings == null || settings.resolvedDarkValue(), nowNanos,
-                    () -> drawLyricOverlay(canvas, controller, settings, ctx, uiScale, fbW, fbH, nowNanos));
+            if (temperaGraphics == null) temperaGraphics = new SkiaTemperaGraphics();
+            temperaGraphics.bind(canvas);
+            try {
+                TemperaCompositor.composite(temperaGraphics, temperaPage, TemperaFrame.capture(controller),
+                        uiScale, fbW, fbH, settings == null || settings.resolvedDarkValue(), nowNanos,
+                        () -> drawLyricOverlay(canvas, controller, settings, ctx, uiScale, fbW, fbH, nowNanos));
+            } finally {
+                temperaGraphics.bind(null);
+            }
         } else {
-            temperaPage.releaseResources();
+            releaseTempera();
             drawLyricOverlay(canvas, controller, settings, ctx, uiScale, fbW, fbH, nowNanos);
         }
     }
@@ -854,7 +863,15 @@ public final class LyricCompositor {
     /** Release context-bound caches before the host destroys its GPU context. */
     public void invalidateGpuContext() {
         closeColumnSurface();
-        temperaPage.releaseResources();
+        releaseTempera();
         fluidBg.invalidateGpuContext();
+    }
+
+    private void releaseTempera() {
+        temperaPage.releaseResources();
+        if (temperaGraphics != null) {
+            temperaGraphics.close();
+            temperaGraphics = null;
+        }
     }
 }

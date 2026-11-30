@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import dev.t1m3.qplayer.app.bridge.LibrarySortMode
@@ -169,12 +168,10 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                         ).map { (key, label) ->
                             MenuEntry.Item(
                                 text = bridge.text(label),
-                                icon = if (library.sortMode == key) "check" else "",
+                                selected = library.sortMode == key,
                                 action = { bridge.library.setLibrarySortMode(key) },
                             )
                         },
-                        offset = DpOffset(0.dp, Ui.iconButton),
-                        outlined = true,
                     )
                 }
             }

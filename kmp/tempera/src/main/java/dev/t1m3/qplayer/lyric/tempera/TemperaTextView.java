@@ -1,13 +1,7 @@
 package dev.t1m3.qplayer.lyric.tempera;
 
-import dev.t1m3.qplayer.lyric.skia.SkiaInterop;
-import org.jetbrains.skia.BlendMode;
-import org.jetbrains.skia.Canvas;
-import org.jetbrains.skia.ColorFilter;
-import org.jetbrains.skia.Font;
-import org.jetbrains.skia.ImageFilter;
-import org.jetbrains.skia.Paint;
-import org.jetbrains.skia.TextLine;
+import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics.Text;
+import dev.t1m3.qplayer.lyric.tempera.TemperaMeasure.TextKey;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -25,9 +19,6 @@ import java.util.List;
  * 与作品之间的反色本身就是强调。
  */
 public final class TemperaTextView {
-    private TemperaTextView() {
-    }
-
     private static final float SHADOW_OFFSET_X = 0.06f;
     private static final float SHADOW_OFFSET_Y = 0.08f;
     /** 重影由滤镜上色，所以只有不透明度归它自己。 */
@@ -52,7 +43,7 @@ public final class TemperaTextView {
         /** 逐帧求解的输入。 */
         public final TemperaMotion.Input motion = new TemperaMotion.Input();
         private final TemperaMotion.Frame frame = new TemperaMotion.Frame();
-        private TextLine line;
+        private Text line;
         private float width;
         private float baseline;
         private int displayArgb;
@@ -105,140 +96,50 @@ public final class TemperaTextView {
         return views;
     }
 
-    /**
-     * 文本行缓存：TextLine 属于凝彩；font 淘汰前关闭相关行，并使视图的借用失效。
-     */
+    /** Shaped lines own their glyph runs independently of the measuring font cache. */
     private static final int LINE_CACHE_LIMIT = 8192;
-    private static final class LineKey {
-        final Font font;
-        final String text;
-        LineKey(Font font, String text) { this.font = font; this.text = text; }
-        @Override public boolean equals(Object other) {
-            if (!(other instanceof LineKey)) return false;
-            LineKey key = (LineKey) other;
-            return font == key.font && text.equals(key.text);
-        }
-        @Override public int hashCode() { return 31 * System.identityHashCode(font) + text.hashCode(); }
-    }
-    private static final LinkedHashMap<LineKey, TextLine> LINES =
-            new LinkedHashMap<>(64, 0.75f, true);
-    private static long generation;
-    /**
-     * 共享的画笔。{@link #dispose()} 会把它关掉，所以这里<b>不能</b>是 final 常量——渲染线程
-     * 重启（或渲染器被释放后又被复用）时，下一次绘制必须能重新造一支，否则就会拿着已释放的
-     * 原生对象继续画，直接崩在 Skia 里。
-     */
-    private static Paint sharedPaint;
-    /** Backdrop invert. BlendMode.DIFFERENCE is dropped by some Windows GL drivers, taking the glyphs with it. */
-    private static ColorFilter inversionFilter;
-    private static ImageFilter inversionBackdrop;
-    private static Paint inversionMask;
+    private final LinkedHashMap<TextKey, Text> lines = new LinkedHashMap<>(64, 0.75f, true);
+    private long generation;
 
-    private static Paint paint() {
-        if (sharedPaint == null) {
-            sharedPaint = new Paint();
-            sharedPaint.setAntiAlias(true);
-        }
-        return sharedPaint;
-    }
-
-    private static TextLine lineFor(Font font, String text) {
-        LineKey key = new LineKey(font, text);
-        TextLine cached = LINES.get(key);
+    private Text lineFor(TemperaGraphics canvas, int weight, float size, String text) {
+        TextKey key = new TextKey(weight, size, text);
+        Text cached = lines.get(key);
         if (cached != null) return cached;
-        TextLine line = TextLine.Companion.make(text, font);
-        if (LINES.size() >= LINE_CACHE_LIMIT) {
-            Iterator<TextLine> oldest = LINES.values().iterator();
-            TextLine evicted = oldest.next();
+        Text line = canvas.shape(weight, size, text);
+        if (line == null) return null;
+        if (lines.size() >= LINE_CACHE_LIMIT) {
+            Iterator<Text> oldest = lines.values().iterator();
+            Text evicted = oldest.next();
             oldest.remove();
             evicted.close();
             generation++;
         }
-        LINES.put(key, line);
+        lines.put(key, line);
         return line;
     }
 
-    static void releaseFont(Font font) {
+    void dispose() {
         generation++;
-        Iterator<java.util.Map.Entry<LineKey, TextLine>> entries = LINES.entrySet().iterator();
-        while (entries.hasNext()) {
-            java.util.Map.Entry<LineKey, TextLine> entry = entries.next();
-            if (entry.getKey().font == font) {
-                entry.getValue().close();
-                entries.remove();
-            }
-        }
+        lines.values().forEach(Text::close);
+        lines.clear();
     }
 
-    /** 释放全部缓存的原生文本行（渲染线程销毁时调用）。之后仍可继续使用本类，缓存会重建。 */
-    public static void dispose() {
-        generation++;
-        LINES.values().forEach(TextLine::close);
-        LINES.clear();
-        if (inversionBackdrop != null) {
-            inversionBackdrop.close();
-            inversionBackdrop = null;
-        }
-        if (inversionFilter != null) {
-            inversionFilter.close();
-            inversionFilter = null;
-        }
-        if (inversionMask != null) {
-            inversionMask.close();
-            inversionMask = null;
-        }
-        if (sharedPaint != null) {
-            sharedPaint.close();
-            sharedPaint = null;
-        }
-    }
-
-    /**
-     * Opens a layer whose coverage inverts the backdrop.
-     *
-     * <p>White drawn inside (SrcOver) is the mask. Restore pops both layers.
-     * Equivalent to Difference against opaque white, without the advanced blend
-     * some GL drivers discard.
-     */
-    private static int saveInversion(Canvas canvas) {
-        if (inversionBackdrop == null) {
-            inversionFilter = SkiaInterop.colorMatrixFilter(new float[]{
-                    -1f, 0f, 0f, 0f, 1f,
-                    0f, -1f, 0f, 0f, 1f,
-                    0f, 0f, -1f, 0f, 1f,
-                    0f, 0f, 0f, 1f, 0f});
-            inversionBackdrop = ImageFilter.Companion.makeColorFilter(inversionFilter, null, null);
-            inversionMask = new Paint();
-            inversionMask.setBlendMode(BlendMode.DST_IN);
-            inversionMask.setColor(0xFFFFFFFF);
-        }
-        int layer = canvas.saveLayer(new Canvas.SaveLayerRec(
-                null, null, inversionBackdrop, null, new Canvas.SaveLayerFlags(0)));
-        canvas.saveLayer(null, inversionMask);
-        return layer;
-    }
-
-    /** 画一个字素（含影子的调用方自行传偏移）。反色由 {@link #saveInversion} 包在外面。 */
-    private static void drawGlyph(Canvas canvas, View view, float x, float y,
-                                  float rotation, float scaleX, float scaleY,
-                                  float alpha, int color) {
+    /** 画一个字素（含影子的调用方自行传偏移）。反色由宿主画布层控制。 */
+    private void drawGlyph(TemperaGraphics canvas, View view, float x, float y,
+                           float rotation, float scaleX, float scaleY, float alpha, int color) {
         if (alpha <= 0.002f) return;
         if (view.generation != generation) {
-            Font font = TemperaMeasure.fontFor(view.fontWeight, view.fontSize, view.charText);
-            if (font == null) return;
-            view.line = lineFor(font, view.charText);
-            view.width = view.line.getWidth();
-            view.baseline = -SkiaInterop.verticalCenter(font);
+            view.line = lineFor(canvas, view.fontWeight, view.fontSize, view.charText);
+            if (view.line == null) return;
+            view.width = view.line.width();
+            view.baseline = view.line.centeredBaseline();
             view.generation = generation;
         }
         int save = canvas.save();
         canvas.translate(x, y);
         if (rotation != 0f) canvas.rotate((float) Math.toDegrees(rotation));
         if (scaleX != 1f || scaleY != 1f) canvas.scale(scaleX, scaleY);
-        paint().setColor(color);
-        paint().setAlphaf(alpha);
-        paint().setBlendMode(BlendMode.SRC_OVER);
-        canvas.drawTextLine(view.line, -view.width / 2f, view.baseline, paint());
+        canvas.drawText(view.line, -view.width / 2f, view.baseline, color, alpha);
         canvas.restoreToCount(save);
     }
 
@@ -247,13 +148,13 @@ public final class TemperaTextView {
      * to the composed layer, so an opaque letter never inverts its own shadow.
      * Keywords retain their theme colors above this layer.
      */
-    public static void paint(Canvas canvas, List<View> views, double time, float motionAmount,
-                             int echoCount, boolean shadowEnabled, boolean inversion) {
+    void paint(TemperaGraphics canvas, List<View> views, double time, float motionAmount,
+               int echoCount, boolean shadowEnabled, boolean inversion) {
         for (int i = 0; i < views.size(); i++) {
             View view = views.get(i);
             TemperaMotion.resolve(view.motion, time, motionAmount, view.frame);
         }
-        int layer = inversion ? saveInversion(canvas) : -1;
+        int layer = inversion ? canvas.saveInversion() : -1;
         try {
             if (shadowEnabled) {
                 for (int i = 0; i < views.size(); i++) {
@@ -278,7 +179,8 @@ public final class TemperaTextView {
                                 view.baseX + frame.echoX * depth,
                                 view.baseY + frame.echoY * depth,
                                 frame.rotation, frame.scaleX, frame.scaleY,
-                                frame.echoAlpha / (index + 1.4f), view.echoArgb);
+                                frame.echoAlpha / (index + 1.4f),
+                                inversion ? 0xFFFFFFFF : view.echoArgb);
                     }
                 }
             }
@@ -311,62 +213,37 @@ public final class TemperaTextView {
      */
 
     /** 背景装饰词：刻意放在反色文字层<b>之下</b>，于是歌词横穿它的笔画时翻色。 */
-    public static void drawWatermark(Canvas canvas, TemperaTypes.DecorWatermark watermark,
-                                     TemperaPalette.Palette palette, int fontWeight,
-                                     float baseFontSize, float width, float height) {
+    void drawWatermark(TemperaGraphics canvas, TemperaTypes.DecorWatermark watermark,
+                       TemperaPalette.Palette palette, int fontWeight,
+                       float baseFontSize, float width, float height) {
         if (watermark == null || watermark.text == null || watermark.text.trim().isEmpty()) return;
         float size = Math.max(48f, baseFontSize * watermark.scale);
-        Font font = TemperaMeasure.fontFor(fontWeight, size, watermark.text);
-        if (font == null) return;
-        TextLine line = lineFor(font, watermark.text);
-        float baseline = -SkiaInterop.verticalCenter(font);
+        Text line = lineFor(canvas, fontWeight, size, watermark.text);
+        if (line == null) return;
         int save = canvas.save();
         canvas.translate(watermark.x * width, watermark.y * height);
         if (watermark.rotation != 0f) canvas.rotate((float) Math.toDegrees(watermark.rotation));
-        paint().setColor(TemperaColor.withAlpha(palette.tone4, 1f));
-        paint().setAlphaf(0.16f);
-        paint().setBlendMode(BlendMode.SRC_OVER);
-        canvas.drawTextLine(line, -line.getWidth() / 2f, baseline, paint());
+        canvas.drawText(line, -line.width() / 2f, line.centeredBaseline(),
+                TemperaColor.withAlpha(palette.tone4, 1f), 0.16f);
         canvas.restoreToCount(save);
     }
 
     /** 停在稀疏构图边角上的孤立字形，不携带时间线；属于反色层，故与普通字形同样混合。 */
-    public static void drawFragment(Canvas canvas, TemperaTypes.DecorFragment fragment,
-                                    TemperaPalette.Palette palette, int fontWeight,
-                                    float baseFontSize, float width, float height,
-                                    boolean inversion) {
+    void drawFragment(TemperaGraphics canvas, TemperaTypes.DecorFragment fragment,
+                      TemperaPalette.Palette palette, int fontWeight,
+                      float baseFontSize, float width, float height, boolean inversion) {
         if (fragment == null || fragment.charText == null || fragment.charText.trim().isEmpty()) return;
         float size = Math.max(12f, baseFontSize * fragment.scale);
-        Font font = TemperaMeasure.fontFor(fontWeight, size, fragment.charText);
-        if (font == null) return;
-        TextLine line = lineFor(font, fragment.charText);
-        float baseline = -SkiaInterop.verticalCenter(font);
-        int invert = inversion ? saveInversion(canvas) : -1;
+        Text line = lineFor(canvas, fontWeight, size, fragment.charText);
+        if (line == null) return;
+        int invert = inversion ? canvas.saveInversion() : -1;
         int save = canvas.save();
         canvas.translate(fragment.x * width, fragment.y * height);
         if (fragment.rotation != 0f) canvas.rotate((float) Math.toDegrees(fragment.rotation));
-        paint().setColor(inversion ? 0xFFFFFFFF : TemperaColor.withAlpha(palette.ink, 1f));
-        paint().setAlphaf(0.42f);
-        paint().setBlendMode(BlendMode.SRC_OVER);
-        canvas.drawTextLine(line, -line.getWidth() / 2f, baseline, paint());
+        canvas.drawText(line, -line.width() / 2f, line.centeredBaseline(),
+                inversion ? 0xFFFFFFFF : TemperaColor.withAlpha(palette.ink, 1f), 0.42f);
         canvas.restoreToCount(save);
         if (invert >= 0) canvas.restoreToCount(invert);
-    }
-
-    /** 大字号标题（片尾卡/水印级别的整句）。 */
-    public static void drawTextLine(Canvas canvas, String text, Font font, String color,
-                                    float alpha, float centerX, float centerY, float rotation) {
-        if (text == null || text.isEmpty() || font == null) return;
-        TextLine line = lineFor(font, text);
-        float baseline = -SkiaInterop.verticalCenter(font);
-        int save = canvas.save();
-        canvas.translate(centerX, centerY);
-        if (rotation != 0f) canvas.rotate((float) Math.toDegrees(rotation));
-        paint().setColor(TemperaColor.withAlpha(color, 1f));
-        paint().setAlphaf(alpha);
-        paint().setBlendMode(BlendMode.SRC_OVER);
-        canvas.drawTextLine(line, -line.getWidth() / 2f, baseline, paint());
-        canvas.restoreToCount(save);
     }
 
     /**
@@ -375,30 +252,24 @@ public final class TemperaTextView {
      * <p>返回真正使用的字号，方便调用方按同一比例摆放副标题。行太长就按比例缩小（而不是
      * 截断），这样中英混排的长曲名不会溢出画面。
      */
-    public static float drawFittedLine(Canvas canvas, String text, int fontWeight,
-                                       float fontSize, float maxWidth,
-                                       String color, float alpha,
-                                       float centerX, float centerY, boolean difference) {
+    float drawFittedLine(TemperaGraphics canvas, String text, int fontWeight,
+                         float fontSize, float maxWidth, String color, float alpha,
+                         float centerX, float centerY, boolean difference) {
         if (text == null || text.trim().isEmpty()) return 0f;
         String trimmed = text.trim();
-        Font font = TemperaMeasure.fontFor(fontWeight, fontSize, trimmed);
-        if (font == null) return 0f;
-        TextLine line = lineFor(font, trimmed);
-        float width = line.getWidth();
+        Text line = lineFor(canvas, fontWeight, fontSize, trimmed);
+        if (line == null) return 0f;
+        float width = line.width();
         if (width > maxWidth && width > 1f) {
             fontSize = Math.max(14f, fontSize * (maxWidth / width));
-            font = TemperaMeasure.fontFor(fontWeight, fontSize, trimmed);
-            if (font == null) return 0f;
-            line = lineFor(font, trimmed);
+            line = lineFor(canvas, fontWeight, fontSize, trimmed);
+            if (line == null) return 0f;
         }
-        float baseline = -SkiaInterop.verticalCenter(font);
-        int invert = difference ? saveInversion(canvas) : -1;
+        int invert = difference ? canvas.saveInversion() : -1;
         int save = canvas.save();
         canvas.translate(centerX, centerY);
-        paint().setColor(difference ? 0xFFFFFFFF : TemperaColor.withAlpha(color, 1f));
-        paint().setAlphaf(alpha);
-        paint().setBlendMode(BlendMode.SRC_OVER);
-        canvas.drawTextLine(line, -line.getWidth() / 2f, baseline, paint());
+        canvas.drawText(line, -line.width() / 2f, line.centeredBaseline(),
+                difference ? 0xFFFFFFFF : TemperaColor.withAlpha(color, 1f), alpha);
         canvas.restoreToCount(save);
         if (invert >= 0) canvas.restoreToCount(invert);
         return fontSize;

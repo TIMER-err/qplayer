@@ -19,6 +19,7 @@ kotlin {
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
+    implementation(libs.androidx.navigationevent.compose)
     implementation(libs.nucleus.application)
     implementation(libs.nucleus.decorated.window.tao)
     implementation(libs.composenativetray)

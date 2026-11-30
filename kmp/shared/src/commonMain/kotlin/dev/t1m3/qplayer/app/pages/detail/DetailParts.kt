@@ -228,8 +228,8 @@ internal fun NoMatchesText(bridge: PlayerBridge, modifier: Modifier = Modifier) 
 }
 
 /**
- * Follow-menu entries: every local playlist (`check` when it already follows
- * [sourceId], else `queue_music`) toggling follow, then a separator and "new playlist".
+ * Follow-menu entries: every local playlist with its follow state, then a separator
+ * and "new playlist".
  */
 internal suspend fun followMenuEntries(bridge: PlayerBridge, sourceId: String): List<MenuEntry> {
     val library = bridge.library
@@ -240,7 +240,8 @@ internal suspend fun followMenuEntries(bridge: PlayerBridge, sourceId: String): 
         val followed = library.isSourcePlaylistFollowed(pid, sourceId)
         items += MenuEntry.Item(
             text = pl.name,
-            icon = if (followed) "check" else "queue_music",
+            icon = "queue_music",
+            selected = followed,
             action = {
                 if (followed) library.unfollowSourcePlaylist(pid, sourceId)
                 else library.followSourcePlaylist(pid, sourceId)

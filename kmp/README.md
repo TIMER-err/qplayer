@@ -6,7 +6,8 @@ This Gradle build contains the Android and desktop apps. See the
 | Module | Content |
 | --- | --- |
 | `core` | Platform-neutral Java player logic (controller, sources, Rhino plugins, library, storage, i18n). No UI or Skia dependency; hosts install `CoverScaler`, `LyricFontHost`, credential, audio and metadata implementations. |
-| `lyrics` | Desktop Skiko support for the floating lyrics window and Tempera. |
+| `lyrics` | Desktop Skiko renderers for the floating lyrics window and Tempera. |
+| `tempera` | Shared Java engine for the Tempera scene, timing and layout; each host supplies its canvas, fonts and images. |
 | `shared` | `commonMain`: Compose UI and the `PlayerBridge` contract. `jvmShared`: the controller bridge and one lyric scene for the Android and desktop apps. |
 | `desktopApp` | Desktop host, native packaging, system media controls, credential stores and updates. |
 | `desktopAudio` | FFmpeg for local files, progressive decoders for HTTP, and miniaudio for output. |
