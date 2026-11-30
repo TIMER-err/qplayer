@@ -10,6 +10,7 @@ plugins {
 }
 
 val appVersion = providers.gradleProperty("qplayer.version").filter { it.isNotEmpty() }.orElse("3.0.0-dev").get()
+val macOs = System.getProperty("os.name").startsWith("Mac")
 
 kotlin {
     jvmToolchain(21)
@@ -153,10 +154,26 @@ nucleus.application {
             // Classes that touch natives or start threads must not run at build time.
             "--initialize-at-run-time=com.sun.jna,org.mozilla.javascript,dev.t1m3.qplayer",
         )
+        if (macOs) {
+            // Write the runpath and omit local symbols when linking. Rewriting
+            // __LINKEDIT in the packaged binary can fail after the SDK patch.
+            buildArgs.addAll(listOf(
+                "-H:NativeLinkerOption=-Wl,-rpath,@executable_path/.",
+                "-H:NativeLinkerOption=-Wl,-x",
+            ))
+        }
         // Nonstandard toolchains (e.g. Nix zlib): -Pqplayer.nativeLibraryPath=<libdir>
         providers.gradleProperty("qplayer.nativeLibraryPath").orNull?.let {
             buildArgs.add("-H:CLibraryPath=$it")
         }
+    }
+}
+
+// The native linker does both operations before Nucleus patches the SDK
+// version and signs the bundle. Keep those packaging tasks enabled.
+if (macOs) {
+    tasks.matching { it.name == "fixGraalvmRpath" || it.name == "stripGraalvmBinary" }.configureEach {
+        enabled = false
     }
 }
 

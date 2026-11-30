@@ -226,6 +226,13 @@ jobs:
             exit 1
           fi
 
+      - name: Select Xcode for macOS native packaging
+        if: matrix.platform == 'macos'
+        run: |
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+
       - name: Set up desktop GraalVM
         if: matrix.platform != 'android'
         uses: graalvm/setup-graalvm@v1
@@ -316,7 +323,12 @@ jobs:
             stage deb
             stage AppImage
           else
+            app=desktopApp/build/compose/binaries/main/graalvm-app/QPlayer.app
+            xcrun otool -l "$app/Contents/MacOS/qplayer" |
+              awk '$1 == "path" && $2 == "@executable_path/." { found = 1 } END { exit !found }'
+            codesign --verify --deep --strict "$app"
             stage dmg
+            hdiutil verify "dist/$ASSET_PREFIX-$TARGET_PLATFORM.dmg"
           fi
 
       - name: Build and stage Windows packages

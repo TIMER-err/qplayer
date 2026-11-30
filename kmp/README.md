@@ -25,6 +25,9 @@ DLLs; MSYS2 supplies Bash and GNU make, not the MinGW toolchain. Set
 `QPLAYER_MSYS2_ROOT` if MSYS2 is not at `C:\msys64`. CMake downloads the pinned
 FFmpeg source archive and checks its SHA-256 checksum before building.
 
+macOS native releases use Xcode 26. The native linker writes the runpath and
+omits local symbols before Nucleus sets the SDK version and signs the bundle.
+
 Initialize the desktop WebView and miniaudio submodules from the repository root:
 
 ```sh
