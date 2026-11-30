@@ -35,6 +35,7 @@ import com.sun.jna.platform.win32.Shell32
 import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.core.runtime.ExecutableRuntime
+import dev.nucleusframework.graalvm.GraalVmInitializer
 import dev.nucleusframework.window.TitleBar
 import dev.nucleusframework.window.styling.TitleBarColors
 import dev.nucleusframework.window.styling.TitleBarMetrics
@@ -93,11 +94,11 @@ import kotlin.concurrent.thread
 private const val FULLSCREEN_EXIT_HOLD_MS = 1200L
 
 fun main(args: Array<String>) {
+    initializeDesktopRuntime()
     val startupStartedNanos = System.nanoTime()
     // Compose 1.12 desktop still posts work to AWT's event queue (skiko's
     // MainUIDispatcher), even under Tao. Headless AWT runs that queue without an
     // X server, so the app needs neither X11 nor XWayland. Set before any AWT use.
-    System.setProperty("java.awt.headless", "true")
     val windows = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")
     // The native executable is a GUI-subsystem binary: stream to the launching terminal's
     // console, if any, before anything writes to stdout.
@@ -321,6 +322,21 @@ fun main(args: Array<String>) {
         }
 
         DesktopLyricWindow(bridge, store, desktopLyricHost)
+    }
+}
+
+/**
+ * Runs the native-image bootstrap before any startup path can initialize Skiko.
+ *
+ * [nucleusApplication] repeats this initialization when it enters the UI runtime, but the
+ * desktop host installs bundled lyric fonts before that call. In a native image the bootstrap
+ * must therefore happen here first so resource and native-library paths point beside the
+ * executable rather than at the caller's working directory.
+ */
+internal fun initializeDesktopRuntime() {
+    System.setProperty("java.awt.headless", "true")
+    if (ExecutableRuntime.isGraalVmNativeImage) {
+        GraalVmInitializer.initialize()
     }
 }
 
