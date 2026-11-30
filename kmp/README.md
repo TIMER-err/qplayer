@@ -118,6 +118,10 @@ runs on Wayland without XWayland. The tray icon is an existing PNG/ICO under
 Linux packages use the [QPlayer logo](../docs/icon.png). Windows Setup and its
 shortcuts use the multi-size ICO from the tray resources.
 
+Linux native packages resolve Skiko from the executable's `lib/` directory
+before loading fonts. To verify a package, launch the installed DEB command
+and the original AppImage from a directory outside the installation.
+
 Keep the Linux native-image `libjava.so` and `libjvm.so` link shims unchanged
 when packaging. Rewriting their ELF segments can prevent AWT from loading in
 both AppImage and Debian packages.

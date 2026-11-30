@@ -20,7 +20,6 @@ dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
     implementation(libs.nucleus.application)
-    implementation(libs.nucleus.graalvm.runtime)
     implementation(libs.nucleus.decorated.window.tao)
     implementation(libs.composenativetray)
 
@@ -32,8 +31,6 @@ dependencies {
     implementation(libs.jna.platform)
     // The standalone WebView bridge parses its JavaScript envelopes.
     implementation(libs.gson)
-
-    testImplementation(libs.junit)
 }
 
 // Build-only generator for the GraalVM metadata of our own dynamic interop (Gson
