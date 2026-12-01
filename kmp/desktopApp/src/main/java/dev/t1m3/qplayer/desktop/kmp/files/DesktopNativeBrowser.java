@@ -3,9 +3,13 @@ package dev.t1m3.qplayer.desktop.kmp.files;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.sun.jna.NativeLibrary;
+import dev.t1m3.qplayer.util.Logger;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ref.Reference;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,9 +198,13 @@ final class DesktopNativeBrowser implements AutoCloseable {
         static final boolean LOADED = load();
         static void ensureLoaded() { if (!LOADED) throw new IllegalStateException("native browser unavailable"); }
         private static boolean load() {
+            NativeLibrary engine = null;
             String name = System.mapLibraryName("qplayerwebview");
             try (InputStream stream = DesktopNativeBrowser.class.getResourceAsStream("/native-webview/" + name)) {
                 if (stream == null) throw new IOException("missing standalone WebView native resource: " + name);
+                if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("linux")) {
+                    engine = loadWebKit();
+                }
                 Path directory = Files.createTempDirectory("qplayer-webview-native-");
                 Path library = directory.resolve(name);
                 Files.copy(stream, library);
@@ -204,8 +212,21 @@ final class DesktopNativeBrowser implements AutoCloseable {
                 library.toFile().deleteOnExit();
                 System.load(library.toAbsolutePath().toString());
                 return true;
-            } catch (IOException error) {
+            } catch (IOException | LinkageError error) {
+                Logger.warn("Standalone WebView backend unavailable: {}", error.toString());
                 throw new IllegalStateException("cannot load standalone WebView native backend", error);
+            } finally {
+                // After System.load succeeds, the bridge's DT_NEEDED keeps the engine loaded.
+                Reference.reachabilityFence(engine);
+            }
+        }
+
+        private static NativeLibrary loadWebKit() throws IOException {
+            try (InputStream stream = DesktopNativeBrowser.class.getResourceAsStream("/native-webview/webkitgtk-soname")) {
+                if (stream == null) throw new IOException("missing Linux WebView engine resource");
+                // Load the system engine before the bridge. On Nix, its RUNPATH resolves
+                // libsoup and JavaScriptCore even when they are not in the global search path.
+                return NativeLibrary.getInstance(new String(stream.readAllBytes(), StandardCharsets.US_ASCII).strip());
             }
         }
     }
