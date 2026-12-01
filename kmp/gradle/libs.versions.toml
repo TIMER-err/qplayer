@@ -22,6 +22,7 @@ rhino = "1.9.1"
 gson = "2.10.1"
 zxing = "3.5.3"
 jna = "5.17.0"
+graalvm-sdk = "25.0.2"
 # Skiko as resolved by Compose Multiplatform 1.13.0-rc01; move it with Compose.
 skiko = "0.156.1"
 # Unicode line and grapheme breaks for lyric wrapping.
@@ -62,6 +63,7 @@ rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+graalvm-nativeimage = { module = "org.graalvm.sdk:nativeimage", version.ref = "graalvm-sdk" }
 skiko-awt = { module = "org.jetbrains.skiko:skiko-awt", version.ref = "skiko" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
 compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "compose-multiplatform" }

@@ -86,9 +86,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.graalvm.nativeimage.ProcessProperties
 import org.jetbrains.skiko.hostId
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.Locale
@@ -105,7 +105,7 @@ fun main(args: Array<String>) {
     // MainUIDispatcher), even under Tao. Headless AWT runs that queue without an
     // X server, so the app needs neither X11 nor XWayland. Set before any AWT use.
     System.setProperty("java.awt.headless", "true")
-    configureLinuxSkikoLibraryPath()
+    configurePackagedSkikoLibraryPath()
     val windows = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")
     // The native executable is a GUI-subsystem binary: stream to the launching terminal's
     // console, if any, before anything writes to stdout.
@@ -345,18 +345,17 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun configureLinuxSkikoLibraryPath() {
-    if (!ExecutableRuntime.isGraalVmNativeImage || System.getProperty("os.name") != "Linux") return
+private fun configurePackagedSkikoLibraryPath() {
+    if (!ExecutableRuntime.isGraalVmNativeImage) return
+    val os = System.getProperty("os.name")
+    if (os != "Linux" && !os.startsWith("Mac")) return
     val property = "skiko.library.path"
     if (System.getProperty(property) != null) return
 
-    // The packaged Skiko library sits under lib/ beside the executable. Resolve
-    // it before the bundled fonts initialize Skiko, even through a symlink or AppImage.
-    val directory = try {
-        Paths.get("/proc/self/exe").toRealPath().resolveSibling("lib")
-    } catch (_: IOException) {
-        return
-    }
+    // Nucleus ships Skiko in lib/ beside the native executable, not as a JVM
+    // resource. Resolve the actual executable even when Finder sets a different cwd.
+    val executable = ProcessProperties.getExecutableName() ?: return
+    val directory = Paths.get(executable).resolveSibling("lib")
     if (Files.isRegularFile(directory.resolve(System.mapLibraryName("skiko-$hostId")))) {
         System.setProperty(property, directory.toString())
     }

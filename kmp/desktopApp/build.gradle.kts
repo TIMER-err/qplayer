@@ -23,6 +23,8 @@ dependencies {
     implementation(libs.nucleus.application)
     implementation(libs.nucleus.decorated.window.tao)
     implementation(libs.composenativetray)
+    // Native Image provides these APIs itself; the desktop JVM never calls them.
+    compileOnly(libs.graalvm.nativeimage)
 
     implementation(project(":desktopAudio"))
     // The Skia lyric page: renderer, fluid backdrop, Tempera.

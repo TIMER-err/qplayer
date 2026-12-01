@@ -347,6 +347,39 @@ jobs:
             hdiutil verify "dist/$ASSET_PREFIX-$TARGET_PLATFORM.dmg"
           fi
 
+      - name: Smoke-test startup from the macOS disk image
+        if: matrix.platform == 'macos'
+        run: |
+          dmg="$PWD/dist/$ASSET_PREFIX-${{ matrix.artifact }}.dmg"
+          smoke=$(mktemp -d "$RUNNER_TEMP/qplayer-smoke.XXXXXX")
+          mkdir "$smoke/mount"
+          pid=
+          cleanup() {
+            if [[ -n "$pid" ]]; then
+              kill -KILL "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+            fi
+            hdiutil detach "$smoke/mount" >/dev/null || true
+          }
+          hdiutil attach -readonly -nobrowse -mountpoint "$smoke/mount" "$dmg"
+          trap cleanup EXIT
+          cd "$smoke"
+          "$smoke/mount/QPlayer.app/Contents/MacOS/qplayer" \
+            "-Dqplayer.data.dir=$smoke/profile" "-Dqplayer.logs=$smoke/logs" > "$smoke/console.log" 2>&1 &
+          pid=$!
+          for ((i = 0; i < 60; i++)); do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            if grep -q "startup first frame ready" "$smoke/logs/latest.log" 2>/dev/null; then
+              cleanup
+              trap - EXIT
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$smoke/console.log"
+          echo "::error::The packaged macOS application did not render its first frame"
+          exit 1
+
       - name: Build and stage Windows packages
         if: matrix.platform == 'windows'
         shell: pwsh
