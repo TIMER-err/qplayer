@@ -48,9 +48,10 @@ fun CoverImage(
     crop: Boolean = false,
     fadeIn: Boolean = false,
     deferMs: Int = 0,
+    onReady: ((Boolean) -> Unit)? = null,
 ) {
     val model: Any? = remember(source) { coverModel(source) }
-    CoverImageImpl(model, modifier, radius, icon, iconSize, crop, fadeIn, deferMs)
+    CoverImageImpl(model, modifier, radius, icon, iconSize, crop, fadeIn, deferMs, onReady)
 }
 
 /** [CoverImage] for the core's encoded cover bytes (`PlaybackState.cover`); null shows the placeholder. */
@@ -85,6 +86,7 @@ private fun CoverImageImpl(
     crop: Boolean,
     fadeIn: Boolean,
     deferMs: Int,
+    onReady: ((Boolean) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(radius)
     var deferred by remember { mutableStateOf(deferMs > 0) }
@@ -96,6 +98,7 @@ private fun CoverImageImpl(
     }
     val data = if (deferred) null else model
     var loaded by remember(data) { mutableStateOf(false) }
+    if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loaded) }
     val alpha = remember(data) { Animatable(if (fadeIn) 0f else 1f) }
     LaunchedEffect(data, loaded, fadeIn) {
         if (!fadeIn) alpha.snapTo(1f)

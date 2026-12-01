@@ -57,17 +57,33 @@ class LyricMotion {
 }
 
 /**
- * Lyric page body and whether it interpolates transport progress on its frame clock.
- * [LyricPage] drives the open/close slide for every body.
+ * Separate backdrop and foreground so the MiniPlayer controls can sit above
+ * the expanding background without covering the lyric page's own controls.
  */
 class LyricScene(
     val interpolatesProgress: Boolean = false,
+    val backdrop: @Composable (playback: PlaybackState, bridge: PlayerBridge, active: Boolean, frozen: Boolean) -> Unit,
     val content: @Composable (playback: PlaybackState, lyrics: LyricsState, bridge: PlayerBridge, motion: LyricMotion) -> Unit,
 )
 
 /** Line-list lyric body for hosts without a JVM player. */
-val ComposeLyricScene = LyricScene { playback, lyrics, bridge, motion ->
-    ComposeLyricBody(playback, lyrics, bridge, motion)
+val ComposeLyricScene = LyricScene(
+    backdrop = { playback, _, active, _ -> if (active) ComposeLyricBackdrop(playback) },
+    content = { playback, lyrics, bridge, motion -> ComposeLyricBody(playback, lyrics, bridge, motion) },
+)
+
+@Composable
+private fun ComposeLyricBackdrop(playback: PlaybackState) {
+    Box(Modifier.fillMaxSize().lyricBackdropTransition().background(Color(0xFF101010))) {
+        CoverImage(
+            source = playback.coverPath.ifEmpty { playback.coverUrl },
+            modifier = Modifier.fillMaxSize().blur(72.dp).graphicsLayer { alpha = 0.6f },
+            radius = 0.dp,
+            icon = "",
+            crop = true,
+        )
+        Box(Modifier.fillMaxSize().background(Color(0x73000000)))
+    }
 }
 
 /** Smoothstep of the open progress, the curve the page slides with (`transitionEase`). */
@@ -92,17 +108,6 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
     val interactive by remember(motion) { derivedStateOf { motion.slide >= 0.99f } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Dark, cover-tinted backdrop: the chrome above is white in both themes.
-        Box(Modifier.fillMaxSize().lyricBackdropTransition().background(Color(0xFF101010))) {
-            CoverImage(
-                source = playback.coverPath.ifEmpty { playback.coverUrl },
-                modifier = Modifier.fillMaxSize().blur(72.dp).graphicsLayer { alpha = 0.6f },
-                radius = 0.dp,
-                icon = "",
-                crop = true,
-            )
-            Box(Modifier.fillMaxSize().background(Color(0x73000000)))
-        }
         if (lyrics.lyrics.isEmpty() || lyricsAlpha <= 0.001f) return@BoxWithConstraints
 
         val landscape = maxWidth > maxHeight

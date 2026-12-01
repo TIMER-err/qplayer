@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.app.player
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.components.CoverImage
 
 /** AMLL pause curve: CSS cubic-bezier(0.4, 0.2, 0.1, 1.0). */
@@ -55,25 +58,22 @@ private val CoverShadow = Shadow(
  * spins 0.6° per 32 ms while [playing] and [animationActive]; no scale change.
  *
  * @param baseScale extra scale from the caller (the lyric page's zoom on the lyrics↔cover switch)
- * @param shadowAlpha continuous draw-phase opacity for the soft drop shadow; vinyl ignores this
- * @param transitionFraction lyric expand progress in [0, 1]; interpolates paused scale from 1 to 0.75
- * @param startCircle morph corner radius from circle (MiniPlayer liquid glass) to rounded square
+ * @param shadowAlpha opacity of the soft drop shadow; vinyl draws its own
  */
 @Composable
-fun PlaybackCoverImage(
+internal fun PlaybackCoverImage(
     source: String?,
     playing: Boolean,
     vinyl: Boolean,
     modifier: Modifier = Modifier,
+    lyricMotion: LyricMotion,
     radius: Dp = 8.dp,
     icon: String = "music_note",
     iconSize: Dp = 26.dp,
     fadeIn: Boolean = false,
     animationActive: Boolean = true,
     baseScale: Float = 1f,
-    shadowAlpha: () -> Float = { 0f },
-    transitionFraction: () -> Float = { 1f },
-    startCircle: Boolean = false,
+    shadowAlpha: () -> Float,
 ) {
     val playbackScale = remember { Animatable(if (vinyl || playing) 1f else 0.75f) }
     LaunchedEffect(playing, vinyl) {
@@ -98,42 +98,35 @@ fun PlaybackCoverImage(
         }
     }
 
+    val latestBaseScale by rememberUpdatedState(baseScale)
+    val scale = remember(playbackScale) { { latestBaseScale * playbackScale.value } }
+    var ready by remember(source) { androidx.compose.runtime.mutableStateOf(source.isNullOrEmpty()) }
+    val readyAlpha = animateFloatAsState(if (ready) 1f else 0f, tween(150, easing = Ui.easeEnter))
+    val blend = remember(readyAlpha) { { readyAlpha.value } }
+    val onReady: (Boolean) -> Unit = { ready = it }
     BoxWithConstraints(
-        modifier.graphicsLayer {
-            val p = transitionFraction().coerceIn(0f, 1f)
-            val effPlaybackScale = 1f + (playbackScale.value - 1f) * p
-            val s = baseScale * effPlaybackScale
+        modifier.lyricCoverTarget(lyricMotion, scale, vinyl, blend).graphicsLayer {
+            val s = scale()
             scaleX = s
             scaleY = s
-        },
+        }.then(if (vinyl) Modifier else Modifier.lyricCoverClip()),
         contentAlignment = Alignment.Center,
     ) {
         val w = maxWidth
         if (!vinyl) {
             val shape = RoundedCornerShape(radius)
-            val coverClip = if (!startCircle) Modifier else Modifier.graphicsLayer {
-                val p = transitionFraction().coerceIn(0f, 1f)
-                if (p < 0.999f) {
-                    val endR = radius.toPx()
-                    val startR = size.minDimension * 0.5f
-                    clip = true
-                    this.shape = RoundedCornerShape(startR + (endR - startR) * p)
-                }
-            }
-            Box(
-                Modifier
-                    .requiredSize(w + 96.dp)
-                    .graphicsLayer { alpha = shadowAlpha().coerceIn(0f, 1f) }
-                    .padding(48.dp)
-                    .dropShadow(shape, CoverShadow),
-            )
+            Box(Modifier.requiredSize(w + 96.dp)
+                .graphicsLayer { alpha = shadowAlpha() }
+                .padding(48.dp)
+                .dropShadow(shape, CoverShadow))
             CoverImage(
                 source = source,
-                modifier = Modifier.fillMaxSize().then(coverClip),
+                modifier = Modifier.fillMaxSize(),
                 radius = radius,
                 icon = icon,
                 iconSize = iconSize,
                 fadeIn = fadeIn,
+                onReady = onReady,
             )
             return@BoxWithConstraints
         }
@@ -158,6 +151,7 @@ fun PlaybackCoverImage(
                 iconSize = iconSize,
                 crop = true,
                 fadeIn = fadeIn,
+                onReady = onReady,
             )
             Box(Modifier.size(label + 2.dp).border(1.dp, Color(0x33FFFFFF), CircleShape))
             Box(

@@ -53,12 +53,14 @@ import dev.t1m3.qplayer.app.pages.PlaylistDetailPage
 import dev.t1m3.qplayer.app.pages.RecentPlaybackPage
 import dev.t1m3.qplayer.app.pages.SearchPage
 import dev.t1m3.qplayer.app.player.ComposeLyricScene
+import dev.t1m3.qplayer.app.player.LyricBackdrop
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricPage
 import dev.t1m3.qplayer.app.player.LyricScene
 import dev.t1m3.qplayer.app.player.LyricTransition
 import dev.t1m3.qplayer.app.player.LocalLyricTransition
 import dev.t1m3.qplayer.app.player.MiniPlayer
+import dev.t1m3.qplayer.app.player.MiniPlayerSurface
 import dev.t1m3.qplayer.app.player.TemperaLayer
 import dev.t1m3.qplayer.app.player.miniPlayerHeight
 import dev.t1m3.qplayer.app.settings.PluginSettingsPage
@@ -327,14 +329,8 @@ fun QPlayerApp(
                     }
                 }
 
-                MiniPlayer(
-                    host = nav,
-                    liquidGlass = liquidGlass,
-                    backdrop = backdrop,
-                    onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
-                    onQueueRequested = nav::openQueue,
-                    modifier = Modifier.offset(x = miniX, y = miniY).width(miniWidth).keepAlive(!lyricFullyOpen),
-                )
+                val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
+                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen))
 
                 if (!wide) {
                     BottomNav(
@@ -349,6 +345,16 @@ fun QPlayerApp(
                             .keepAlive(!lyricFullyOpen),
                     )
                 }
+
+                // Put both sets of transport controls above the animated backdrop.
+                LyricBackdrop(nav.bridge, lyricScene, lyricMotion)
+                MiniPlayer(
+                    host = nav,
+                    liquidGlass = liquidGlass,
+                    onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
+                    onQueueRequested = nav::openQueue,
+                    modifier = miniBounds,
+                )
 
                 // Now playing grows from the placed MiniPlayer, independently of the page preset.
                 LyricPage(

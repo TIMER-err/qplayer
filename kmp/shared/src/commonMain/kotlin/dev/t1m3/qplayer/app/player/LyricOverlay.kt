@@ -99,7 +99,6 @@ fun LyricOverlay(
     val bottomInset = system.insets.bottom.dp
     val interactive = LocalLyricInteractive.current
     val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
-    val startCircle = LocalLyricTransition.current?.coverCircle == true
 
     var offsetPanelOpen by remember { mutableStateOf(false) }
     var panelSynced by remember { mutableStateOf(false) }
@@ -135,20 +134,17 @@ fun LyricOverlay(
                 source = playback.coverPath.ifEmpty { playback.coverUrl },
                 playing = playback.playing,
                 vinyl = vinyl,
+                lyricMotion = motion,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(coverSize)
-                    .lyricTarget(LyricPart.Cover, motion)
                     .graphicsLayer { alpha = pCoverAlpha.value }
                     .then(coverTap),
-                radius = coverSize * 0.06f,
+                radius = coverSize * LyricCoverRoundness,
                 iconSize = 72.dp,
-                fadeIn = false,
                 animationActive = shown,
                 baseScale = pCoverScale.value,
-                shadowAlpha = { ((lyricEase(motion.slide) - 0.20f) / 0.75f).coerceIn(0f, 1f) * pCoverAlpha.value },
-                transitionFraction = { lyricEase(motion.slide) },
-                startCircle = startCircle,
+                shadowAlpha = { ((lyricEase(motion.slide) - 0.2f) / 0.75f).coerceIn(0f, 1f) * pCoverAlpha.value },
             )
         }
 
@@ -362,7 +358,6 @@ private fun LandscapeChrome(
     val colW = maxOf(cover, minOf(width - 48.dp, 280.dp))
     val colH = cover + 196.dp
     val interactive = LocalLyricInteractive.current
-    val startCircle = LocalLyricTransition.current?.coverCircle == true
     val coverTap = if (interactive) Modifier.clickable(interactionSource = null, indication = null) {
         bridge.lyrics.setCoverMode(false)
     } else Modifier
@@ -378,17 +373,14 @@ private fun LandscapeChrome(
                     source = playback.coverPath.ifEmpty { playback.coverUrl },
                     playing = playback.playing,
                     vinyl = vinyl,
+                    lyricMotion = motion,
                     modifier = Modifier
                         .size(cover)
-                        .lyricTarget(LyricPart.Cover, motion)
                         .then(coverTap),
-                    radius = cover * 0.06f,
+                    radius = cover * LyricCoverRoundness,
                     iconSize = 64.dp,
-                    fadeIn = false,
                     animationActive = shown,
-                    shadowAlpha = { ((lyricEase(motion.slide) - 0.20f) / 0.75f).coerceIn(0f, 1f) },
-                    transitionFraction = { lyricEase(motion.slide) },
-                    startCircle = startCircle,
+                    shadowAlpha = { ((lyricEase(motion.slide) - 0.2f) / 0.75f).coerceIn(0f, 1f) },
                 )
                 Spacer(Modifier.height(20.dp))
                 MarqueeText(
