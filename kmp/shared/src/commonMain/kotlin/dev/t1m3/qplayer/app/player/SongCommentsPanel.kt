@@ -44,6 +44,7 @@ import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.CoverImage
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.MiuixButton
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
@@ -77,7 +78,8 @@ fun SongCommentsPanel(
     if (!open && k <= 0.005f) return
 
     val listState = rememberLazyListState()
-    LaunchedEffect(open, lyrics.songCommentsSort) {
+    val mediaId by bridge.playback.state.collectDerived { it.currentMediaId }
+    LaunchedEffect(open, mediaId, lyrics.songCommentsSort) {
         if (open) listState.scrollToItem(0)
     }
 
@@ -210,7 +212,7 @@ fun SongCommentsPanel(
                             )
                         }
                     }
-                    lyrics.songComments.isEmpty() -> {
+                    lyrics.songComments.isEmpty() && !lyrics.songCommentsHasMore -> {
                         BasicText(
                             text = bridge.text("lyric.comments.empty"),
                             modifier = Modifier.align(Alignment.Center).padding(24.dp),
@@ -243,8 +245,11 @@ fun SongCommentsPanel(
                                     ) {
                                         MiuixButton(
                                             text = bridge.text(
-                                                if (lyrics.songCommentsLoadingMore) "lyric.comments.loading"
-                                                else "lyric.comments.loadMore",
+                                                when {
+                                                    lyrics.songCommentsLoadingMore -> "lyric.comments.loading"
+                                                    lyrics.songCommentsError.isNotEmpty() -> "lyric.comments.retry"
+                                                    else -> "lyric.comments.loadMore"
+                                                },
                                             ),
                                             onClick = bridge.lyrics::loadMoreSongComments,
                                             enabled = !lyrics.songCommentsLoadingMore,

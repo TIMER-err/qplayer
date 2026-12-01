@@ -3835,6 +3835,7 @@ public final class PlayerController {
         final String requestedMediaId = mediaIdRaw;
         final String normalizedSort = "latest".equals(sort) ? "latest" : "hot";
         final String cursor = append ? orEmpty(songCommentsNextCursor) : "";
+        songCommentsError.set("");
         if (append) {
             songCommentsLoadingMore.set(true);
         } else {
@@ -3843,7 +3844,8 @@ public final class PlayerController {
             songCommentsNextCursor = "";
             songCommentsLoading.set(true);
             songCommentsLoadingMore.set(false);
-            songCommentsError.set("");
+            songComments.set(Collections.emptyList());
+            songCommentsTotal.set(-1L);
             songCommentsHasMore.set(false);
         }
         pluginProviders.songComments(id, normalizedSort, cursor, 20)
@@ -3854,33 +3856,29 @@ public final class PlayerController {
                     }
                     songCommentsLoading.set(false);
                     songCommentsLoadingMore.set(false);
-                    if (error != null) {
-                        if (!append) {
-                            songCommentsError.set(safeMessage(error));
-                        } else {
-                            showToast(I18n.tr("lyric.comments.failed"));
-                        }
-                        return;
-                    }
-                    if (page == null) {
+                    if (error != null || page == null) {
                         songCommentsError.set(I18n.tr("lyric.comments.failed"));
                         return;
                     }
                     songCommentsSupportsLatest.set(page.supportsLatest);
                     if (!page.supportsLatest && "latest".equals(songCommentsSort.peek())) {
                         songCommentsSort.set("hot");
+                        fetchSongComments("hot", false);
+                        return;
                     }
                     if (page.totalCount >= 0L) {
                         songCommentsTotal.set(page.totalCount);
                     }
                     songCommentsNextCursor = orEmpty(page.nextCursor);
-                    songCommentsHasMore.set(!songCommentsNextCursor.isEmpty());
+                    songCommentsHasMore.set(!songCommentsNextCursor.isEmpty() && !songCommentsNextCursor.equals(cursor));
                     List<SongComment> nextList = new ArrayList<>();
-                    if (append && songComments.peek() != null) {
-                        nextList.addAll(songComments.peek());
+                    if (append) nextList.addAll(songComments.peek());
+                    Set<String> seen = new HashSet<>();
+                    for (SongComment comment : nextList) {
+                        if (!comment.id.isEmpty()) seen.add(comment.id);
                     }
-                    if (page.items != null) {
-                        nextList.addAll(page.items);
+                    for (SongComment comment : page.items) {
+                        if (comment.id.isEmpty() || seen.add(comment.id)) nextList.add(comment);
                     }
                     songCommentsError.set("");
                     songComments.set(Collections.unmodifiableList(nextList));
