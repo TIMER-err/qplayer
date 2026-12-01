@@ -98,7 +98,7 @@ fun LyricOverlay(
     val vinyl = vinylCover(settings.values)
     val bottomInset = system.insets.bottom.dp
     val interactive = LocalLyricInteractive.current
-    val still by remember(motion) { derivedStateOf { motion.slide >= 0.999f } }
+    val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
 
     var offsetPanelOpen by remember { mutableStateOf(false) }
     var panelSynced by remember { mutableStateOf(false) }
@@ -125,29 +125,26 @@ fun LyricOverlay(
         val pCoverAlpha = animateFloatAsState(if (coverOnly) 1f else 0f, tween(260, easing = Ui.easeEnter))
         val pCoverScale = animateFloatAsState(if (coverOnly) 1f else 0.95f, tween(260, easing = Ui.easePop))
         val coverFading by remember(pCoverAlpha) { derivedStateOf { pCoverAlpha.value > 0.01f } }
-        val coverSettled by remember(pCoverAlpha, pCoverScale) {
-            derivedStateOf { pCoverAlpha.value >= 0.999f && pCoverScale.value >= 0.999f }
-        }
         if (!landscape && (coverOnly || coverFading)) {
             val coverSize = minOf(w, h, maxOf(160.dp, minOf(w - 96.dp, h - 360.dp, 420.dp)))
             val coverTap = if (interactive) Modifier.clickable(interactionSource = null, indication = null) {
                 bridge.lyrics.setCoverMode(false)
             } else Modifier
             PlaybackCoverImage(
-                source = playback.coverPath,
+                source = playback.coverPath.ifEmpty { playback.coverUrl },
                 playing = playback.playing,
                 vinyl = vinyl,
+                lyricMotion = motion,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(coverSize)
-                    .lyricTarget(LyricPart.Cover, motion)
                     .graphicsLayer { alpha = pCoverAlpha.value }
                     .then(coverTap),
-                radius = coverSize * 0.06f,
+                radius = coverSize * LyricCoverRoundness,
                 iconSize = 72.dp,
-                fadeIn = true,
+                animationActive = shown,
                 baseScale = pCoverScale.value,
-                shadow = still && coverSettled,
+                shadowAlpha = { ((lyricEase(motion.slide) - 0.2f) / 0.75f).coerceIn(0f, 1f) * pCoverAlpha.value },
             )
         }
 
@@ -236,7 +233,7 @@ fun LyricOverlay(
                 pageWidth = w,
                 pageHeight = h,
                 onSeek = if (interactive) ::seekRatio else null,
-                still = still,
+                shown = shown,
             )
             if (fullWidthK > 0.005f) {
                 WideChrome(
@@ -350,17 +347,16 @@ private fun LandscapeChrome(
     pageWidth: Dp,
     pageHeight: Dp,
     onSeek: ((Float) -> Unit)?,
-    still: Boolean,
+    shown: Boolean,
 ) {
     val k = motion.fullWidth
     val targetWidth = if (coverOnly) pageWidth else pageWidth / 2
     val width by animateDpAsState(targetWidth, tween(Ui.motionEmphasized, easing = Ui.easePop))
-    val targetCover = minOf(width, pageHeight, maxOf(120.dp, minOf(width - 96.dp, pageHeight - 248.dp, 360.dp)))
+    val targetCover = minOf(targetWidth, pageHeight, maxOf(120.dp, minOf(targetWidth - 96.dp, pageHeight - 248.dp, 360.dp)))
     val cover by animateDpAsState(targetCover, tween(Ui.motionEmphasized, easing = Ui.easePop))
     if (k >= 0.995f) return
     val colW = maxOf(cover, minOf(width - 48.dp, 280.dp))
     val colH = cover + 196.dp
-    val settled = kotlin.math.abs((width - targetWidth).value) < 0.5f && kotlin.math.abs((cover - targetCover).value) < 0.5f
     val interactive = LocalLyricInteractive.current
     val coverTap = if (interactive) Modifier.clickable(interactionSource = null, indication = null) {
         bridge.lyrics.setCoverMode(false)
@@ -374,17 +370,17 @@ private fun LandscapeChrome(
         Box(Modifier.align(Alignment.Center).width(colW).height(colH)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 PlaybackCoverImage(
-                    source = playback.coverPath,
+                    source = playback.coverPath.ifEmpty { playback.coverUrl },
                     playing = playback.playing,
                     vinyl = vinyl,
+                    lyricMotion = motion,
                     modifier = Modifier
                         .size(cover)
-                        .lyricTarget(LyricPart.Cover, motion)
                         .then(coverTap),
-                    radius = cover * 0.06f,
+                    radius = cover * LyricCoverRoundness,
                     iconSize = 64.dp,
-                    fadeIn = true,
-                    shadow = settled && still,
+                    animationActive = shown,
+                    shadowAlpha = { ((lyricEase(motion.slide) - 0.2f) / 0.75f).coerceIn(0f, 1f) },
                 )
                 Spacer(Modifier.height(20.dp))
                 MarqueeText(

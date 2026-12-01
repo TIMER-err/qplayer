@@ -144,10 +144,9 @@ private fun rememberMiniProgress(loading: Boolean): MiniProgress {
  * ([miniPlayerHeight]).
  */
 @Composable
-fun MiniPlayer(
+internal fun MiniPlayer(
     host: PageHost,
     liquidGlass: Boolean,
-    backdrop: Backdrop?,
     onLyricsRequested: () -> Unit,
     onQueueRequested: () -> Unit,
     modifier: Modifier = Modifier,
@@ -178,22 +177,9 @@ fun MiniPlayer(
         val wide = w >= WideMin
         val glassCompact = liquidGlass && !wide
         val h = miniPlayerHeight(w, liquidGlass)
-        val radius = if (liquidGlass) h / 2 else Ui.radiusLg
-        val shape = remember(radius) { RoundedCornerShape(radius) }
-        if (transition != null) SideEffect {
-            transition.barRadius = radius
-            transition.barUsesGlass = liquidGlass && backdrop != null
-        }
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
-
-        val surface = when {
-            liquidGlass -> Modifier.playbackGlass(backdrop, shape)
-            else -> Modifier
-                .background(Ui.colors.surfaceRaised, shape)
-                .border(1.dp, Ui.colors.hairline, shape)
-        }
 
         Box(
             Modifier
@@ -204,7 +190,6 @@ fun MiniPlayer(
                     barWidthPx = it.size.width
                     transition?.bar?.place(it)
                 }
-                .then(surface)
                 // The whole bar opens the lyric page; controls above consume their own taps.
                 .pointerHoverIcon(PointerIcon.Hand)
                 .clickable(interactionSource = null, indication = null, onClick = onLyricsRequested),
@@ -213,10 +198,11 @@ fun MiniPlayer(
             val coverSize = if (glassCompact) 60.dp else if (wide) 52.dp else 48.dp
             val coverY = (h - coverSize) / 2
             val coverX = if (liquidGlass) coverY else 12.dp
+            val coverRadius = if (liquidGlass) coverSize / 2 else Ui.radiusSm
             CoverImage(
                 source = playback.coverPath.ifEmpty { playback.coverUrl },
-                modifier = Modifier.offset(coverX, coverY).size(coverSize).lyricSource(LyricPart.Cover),
-                radius = if (liquidGlass) coverSize / 2 else Ui.radiusSm,
+                modifier = Modifier.offset(coverX, coverY).size(coverSize).lyricCoverSource(coverRadius, coverSize),
+                radius = if (transition == null) coverRadius else 0.dp,
                 crop = liquidGlass,
             )
             if (glassCompact) {
@@ -230,7 +216,7 @@ fun MiniPlayer(
                     playback = bridge.playback,
                     onLyricsRequested = onLyricsRequested,
                     modifier = Modifier.offset(coverX - ringOutset, coverY - ringOutset)
-                        .size(coverSize + ringOutset * 2),
+                        .size(coverSize + ringOutset * 2).miniPlayerFade(start = 0f, end = 0.14f),
                 )
             }
 
@@ -248,6 +234,7 @@ fun MiniPlayer(
                         onClick = { volumeOpen = true },
                         modifier = Modifier
                             .offset(clusterX, clusterY + 2.dp)
+                            .miniPlayerFade()
                             .onGloballyPositioned {
                                 volumeAnchorX = it.positionInWindow().x + it.size.width / 2f
                             },
@@ -290,7 +277,7 @@ fun MiniPlayer(
                     SeekBar(
                         value = target * progress.settled,
                         onSeek = ::seekTo,
-                        modifier = Modifier.offset(18.dp, h - 9.dp).width(w - 36.dp).height(8.dp),
+                        modifier = Modifier.offset(18.dp, h - 9.dp).width(w - 36.dp).height(8.dp).miniPlayerFade(),
                         sweeping = sweeping,
                         sweepPhase = { progress.phase },
                         trackHeight = 2.dp,
@@ -319,6 +306,7 @@ fun MiniPlayer(
                         onClick = { volumeOpen = true },
                         modifier = Modifier
                             .offset(w - 40.dp - 12.dp - QueueSlot, (h - 40.dp) / 2)
+                            .miniPlayerFade()
                             .onGloballyPositioned {
                                 volumeAnchorX = it.positionInWindow().x + it.size.width / 2f
                             },
@@ -330,7 +318,7 @@ fun MiniPlayer(
             GlyphIconButton(
                 icon = "queue_music",
                 onClick = onQueueRequested,
-                modifier = Modifier.offset(w - 40.dp - (if (wide) 12.dp else 6.dp), (h - 44.dp) / 2 + 2.dp),
+                modifier = Modifier.offset(w - 40.dp - (if (wide) 12.dp else 6.dp), (h - 44.dp) / 2 + 2.dp).miniPlayerFade(),
             )
 
             // ---- title / artist ----------------------------------------------------
@@ -338,7 +326,7 @@ fun MiniPlayer(
             val infoW = ((if (wide) wideX - 16.dp else clusterX - 4.dp) - infoX).coerceAtLeast(0.dp)
             val infoH = if (liquidGlass) h else h - (if (wide) 0.dp else 8.dp)
             CenteredPair(
-                modifier = Modifier.offset(infoX, 0.dp).width(infoW).height(infoH),
+                modifier = Modifier.offset(infoX, 0.dp).width(infoW).height(infoH).miniPlayerFade(),
                 first = {
                     MarqueeText(
                         text = playback.title.ifEmpty { bridge.text("player.idle") },
@@ -363,6 +351,24 @@ fun MiniPlayer(
             barTop = barTop,
             onDismiss = { volumeOpen = false },
         )
+    }
+}
+
+/** Kept below the lyric backdrop; the controls and artwork are separate siblings. */
+@Composable
+internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifier: Modifier) {
+    val transition = LocalLyricTransition.current
+    BoxWithConstraints(modifier) {
+        val radius = if (liquidGlass) maxHeight / 2 else Ui.radiusLg
+        val shape = remember(radius) { RoundedCornerShape(radius) }
+        if (transition != null) SideEffect {
+            transition.barRadius = radius
+            transition.barUsesGlass = liquidGlass && backdrop != null
+        }
+        val surface = if (liquidGlass) Modifier.playbackGlass(backdrop, shape) else Modifier
+            .background(Ui.colors.surfaceRaised, shape)
+            .border(1.dp, Ui.colors.hairline, shape)
+        Box(Modifier.matchParentSize().then(surface))
     }
 }
 
@@ -455,7 +461,7 @@ private fun WideTransport(
         )
 
         val timeStyle = uiText(Ui.textMicro, color = Ui.colors.textTertiary)
-        Box(Modifier.offset(0.dp, 52.dp).width(44.dp).height(16.dp), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
+        Box(Modifier.offset(0.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
             BasicText(
                 text = Ui.formatTime(scrub?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs),
                 style = timeStyle.copy(textAlign = TextAlign.End),
@@ -465,12 +471,12 @@ private fun WideTransport(
         SeekBar(
             value = target * progress.settled,
             onSeek = onSeek,
-            modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp),
+            modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp).miniPlayerFade(),
             sweeping = sweeping,
             sweepPhase = { progress.phase },
             onScrub = { scrub = it },
         )
-        Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+        Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
             BasicText(text = Ui.formatTime(playback.durationMs), style = timeStyle, maxLines = 1)
         }
     }

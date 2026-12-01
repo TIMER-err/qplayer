@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.draw
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -48,12 +50,22 @@ internal enum class LyricPart { Cover, Mode, Previous, Play, Next, Like }
 internal class LyricTransition(val motion: LyricMotion, val coverLayer: GraphicsLayer) {
     val bar = LyricAnchor()
     val coverTarget = LyricAnchor()
+    var coverSourceRoundness = 0f
+    var coverTargetRoundness = 0f
+    var coverTargetScale: () -> Float = { 1f }
+    var coverTargetBlend by mutableStateOf<() -> Float>({ 1f })
     var barRadius by mutableStateOf(0.dp)
     var barUsesGlass by mutableStateOf(false)
     private val sources = LyricPart.entries.map { LyricAnchor() }
     fun source(part: LyricPart): LyricAnchor = sources[part.ordinal]
     val fraction: Float get() = lyricEase(motion.slide)
     val atMiniPlayer by derivedStateOf { motion.slide == 0f }
+
+    fun coverRoundness(progress: Float): Float {
+        val from = coverSourceRoundness
+        val to = if (coverTarget.bounds == null) from else coverTargetRoundness
+        return from + (to - from) * progress.reveal(0f, 0.56f)
+    }
 }
 
 internal class LyricAnchor {
@@ -69,28 +81,86 @@ internal fun Modifier.lyricSource(part: LyricPart): Modifier {
     val transition = LocalLyricTransition.current ?: return this
     val anchor = transition.source(part)
     DisposableEffect(anchor) { onDispose { anchor.bounds = null } }
-    val positioned = onGloballyPositioned(anchor::place)
-    if (part == LyricPart.Cover) {
-        val density = LocalDensity.current
-        val direction = LocalLayoutDirection.current
-        return positioned.graphicsLayer().drawWithCache {
-            val cover = transition.coverLayer
-            onDrawWithContent {
-                // Reuse the MiniPlayer's decoded art, crop and placeholder. This
-                // recording is made at the bar-cover size, never at viewport size.
-                val sourceScope = this
-                cover.record(density, direction, size.toIntSize()) {
-                    sourceScope.draw(density, direction, drawContext.canvas, size, drawContext.graphicsLayer) {
-                        sourceScope.drawContent()
-                    }
+    return onGloballyPositioned(anchor::place).graphicsLayer {
+        alpha = 1f - transition.fraction.reveal(0.02f, 0.22f)
+    }
+}
+
+@Composable
+internal fun Modifier.miniPlayerFade(start: Float = 0.22f, end: Float = 0.48f): Modifier {
+    val transition = LocalLyricTransition.current ?: return this
+    return graphicsLayer {
+        alpha = 1f - transition.fraction.reveal(start, end)
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
+}
+
+@Composable
+internal fun Modifier.lyricCoverSource(radius: Dp, edge: Dp): Modifier {
+    val transition = LocalLyricTransition.current ?: return this
+    val anchor = transition.source(LyricPart.Cover)
+    val roundness = radius / edge
+    SideEffect { transition.coverSourceRoundness = roundness }
+    DisposableEffect(anchor) { onDispose { anchor.bounds = null } }
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    return onGloballyPositioned(anchor::place).graphicsLayer().drawWithCache {
+        val cover = transition.coverLayer
+        val path = Path()
+        onDrawWithContent {
+            // Record the unmasked art at the bar-cover size so the moving clip
+            // can morph from a circle to the page's rounded rectangle.
+            val sourceScope = this
+            cover.record(density, direction, size.toIntSize()) {
+                sourceScope.draw(density, direction, drawContext.canvas, size, drawContext.graphicsLayer) {
+                    sourceScope.drawContent()
                 }
-                if (transition.atMiniPlayer || anchor.bounds == null) drawLayer(cover)
+            }
+            if (transition.atMiniPlayer || anchor.bounds == null) {
+                clipCover(path, Rect(Offset.Zero, size), roundness) { drawLayer(cover) }
             }
         }
     }
-    return positioned.graphicsLayer {
-        alpha = 1f - transition.fraction.reveal(0.02f, 0.22f)
+}
+
+@Composable
+internal fun Modifier.lyricCoverTarget(
+    motion: LyricMotion,
+    scale: () -> Float,
+    vinyl: Boolean,
+    blend: () -> Float,
+): Modifier {
+    val transition = LocalLyricTransition.current
+    if (transition != null) SideEffect {
+        transition.coverTargetScale = scale
+        transition.coverTargetBlend = blend
+        transition.coverTargetRoundness = if (vinyl) 0.5f else LyricCoverRoundness
     }
+    return lyricTarget(LyricPart.Cover, motion, scale)
+}
+
+internal const val LyricCoverRoundness = 0.06f
+
+@Composable
+internal fun Modifier.lyricCoverClip(): Modifier {
+    val transition = LocalLyricTransition.current ?: return this
+    return drawWithCache {
+        val path = Path()
+        onDrawWithContent {
+            val p = transition.fraction
+            if (p < 0.56f && transition.source(LyricPart.Cover).bounds != null) {
+                clipCover(path, Rect(Offset.Zero, size), transition.coverRoundness(p)) { drawContent() }
+            } else {
+                drawContent()
+            }
+        }
+    }
+}
+
+private inline fun DrawScope.clipCover(path: Path, rect: Rect, roundness: Float, block: () -> Unit) {
+    path.rewind()
+    path.addRoundRect(RoundRect(rect, CornerRadius(roundness * rect.width.coerceAtMost(rect.height))))
+    clipPath(path) { block() }
 }
 
 @Composable
@@ -101,7 +171,7 @@ internal fun Modifier.lyricTarget(part: LyricPart): Modifier {
 
 /** Map a destination's actual painted controls from their MiniPlayer counterpart, not the bar centre. */
 @Composable
-internal fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion): Modifier {
+private fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion, coverScale: (() -> Float)? = null): Modifier {
     val transition = LocalLyricTransition.current
     val source = transition?.source(part)
     val anchor = remember(transition, part) {
@@ -113,7 +183,9 @@ internal fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion): Modifie
     return onPlaced(anchor::place).graphicsLayer {
         val p = lyricEase(motion.slide)
         if (p >= 1f) {
-            alpha = 1f
+            alpha = if (part == LyricPart.Cover && source?.bounds != null) {
+                transition?.coverTargetBlend?.invoke() ?: 1f
+            } else 1f
             scaleX = 1f
             scaleY = 1f
             translationX = 0f
@@ -122,11 +194,14 @@ internal fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion): Modifie
             val from = source?.bounds
             val to = anchor.bounds
             if (from != null && to != null) {
-                scaleX = 1f + (from.width / to.width - 1f) * (1f - p)
-                scaleY = 1f + (from.height / to.height - 1f) * (1f - p)
+                val intrinsicScale = coverScale?.invoke() ?: 1f
+                scaleX = 1f + (from.width / (to.width * intrinsicScale) - 1f) * (1f - p)
+                scaleY = 1f + (from.height / (to.height * intrinsicScale) - 1f) * (1f - p)
                 translationX = (from.center.x - to.center.x) * (1f - p)
                 translationY = (from.center.y - to.center.y) * (1f - p)
-                alpha = if (part == LyricPart.Cover) p.reveal(0.18f, 0.56f) else p.reveal(0.03f, 0.24f)
+                alpha = if (part == LyricPart.Cover) {
+                    p.reveal(0.18f, 0.56f) * (transition?.coverTargetBlend?.invoke() ?: 1f)
+                } else p.reveal(0.03f, 0.24f)
             } else {
                 scaleX = 1f
                 scaleY = 1f
@@ -195,30 +270,41 @@ internal fun LyricCoverFlight(viewport: LyricAnchor, modifier: Modifier = Modifi
     val layer = transition.coverLayer
     Box(modifier.graphicsLayer {
         val p = transition.fraction
-        alpha = if (p > 0f && p < 1f) {
-            1f - if (transition.coverTarget.bounds == null) p.reveal(0.35f, 0.78f) else p.reveal(0.18f, 0.56f)
-        } else 0f
+        val target = transition.coverTarget.bounds
+        alpha = when {
+            p <= 0f -> 0f
+            target == null -> 1f - p.reveal(0.35f, 0.78f)
+            p.reveal(0.18f, 0.56f) * transition.coverTargetBlend() >= 0.999f -> 0f
+            else -> 1f
+        }
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }.drawWithCache {
+        val clip = Path()
         onDrawBehind {
             val from = transition.source(LyricPart.Cover).bounds ?: return@onDrawBehind
             val root = viewport.bounds ?: return@onDrawBehind
             val sourceSize = layer.size
             if (!from.overlaps(root) || sourceSize.width <= 0 || sourceSize.height <= 0) return@onDrawBehind
-            val to = transition.coverTarget.bounds ?: Rect(
-                center = root.center,
-                radius = (root.width.coerceAtMost(root.height) * 0.28f).coerceAtMost(180.dp.toPx()),
-            )
-            val rect = lerp(from, to, transition.fraction).translate(-root.topLeft)
-            withTransform({
-                translate(rect.left, rect.top)
-                scale(rect.width / sourceSize.width, rect.height / sourceSize.height, Offset.Zero)
-            }) { drawLayer(layer) }
+            val target = transition.coverTarget.bounds
+            val to = if (target == null) {
+                Rect(center = root.center, radius = (root.width.coerceAtMost(root.height) * 0.28f).coerceAtMost(180.dp.toPx()))
+            } else {
+                val half = target.size * (transition.coverTargetScale() * 0.5f)
+                Rect(target.center - Offset(half.width, half.height), target.center + Offset(half.width, half.height))
+            }
+            val p = transition.fraction
+            val rect = lerp(from, to, p).translate(-root.topLeft)
+            clipCover(clip, rect, transition.coverRoundness(p)) {
+                withTransform({
+                    translate(rect.left, rect.top)
+                    scale(rect.width / sourceSize.width, rect.height / sourceSize.height, Offset.Zero)
+                }) { drawLayer(layer) }
+            }
         }
     })
 }
 
-private fun Float.reveal(start: Float, end: Float): Float = ((this - start) / (end - start)).coerceIn(0f, 1f)
+internal fun Float.reveal(start: Float, end: Float): Float = ((this - start) / (end - start)).coerceIn(0f, 1f)
 
 /** Unmatched chrome fades in after the card starts expanding, without a large alpha layer. */
 internal fun Modifier.lyricChrome(motion: LyricMotion): Modifier = graphicsLayer {

@@ -28,8 +28,26 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /** The same lyric body runs on Android and desktop; only the shader/graphics backend differs. */
-val JvmLyricScene = LyricScene(interpolatesProgress = true) { playback, lyrics, bridge, motion ->
-    JvmLyricBody(playback, lyrics, bridge as ControllerBridge, motion)
+val JvmLyricScene = LyricScene(
+    interpolatesProgress = true,
+    backdrop = { playback, bridge, active, frozen -> JvmLyricBackdrop(playback, bridge as ControllerBridge, active, frozen) },
+    content = { playback, lyrics, bridge, motion -> JvmLyricBody(playback, lyrics, bridge as ControllerBridge, motion) },
+)
+
+@Composable
+private fun JvmLyricBackdrop(playback: PlaybackState, bridge: ControllerBridge, active: Boolean, frozen: Boolean) {
+    val settings by bridge.settings.state.collectAsState()
+    val trackKey = remember(playback.title, playback.coverUrl) { "${playback.title}|${playback.coverUrl}" }
+    LyricFluidBackdrop(
+        cover = playback.cover,
+        trackKey = trackKey,
+        style = settings.int(SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_STYLE_MESH_GRADIENT),
+        staticMode = settings.int(SettingsCatalog.BG_MODE_KEY) == 1,
+        saturation = settings.int(SettingsCatalog.BG_SATURATION_KEY, 100),
+        modifier = Modifier.fillMaxSize().lyricBackdropTransition(),
+        active = active,
+        frozen = frozen,
+    )
 }
 
 @Composable
@@ -46,8 +64,6 @@ private fun JvmLyricBody(
     val visible by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
     val active = lyrics.lyricsOpen || visible
     val coverOnly = lyrics.lyricsCoverOnly || lyrics.coverModeManual
-    val cover = playback.cover
-    val trackKey = remember(playback.title, playback.coverUrl) { "${playback.title}|${playback.coverUrl}" }
     val duration by rememberUpdatedState(playback.durationMs)
     val visual = remember { LyricVisualFrame() }
 
@@ -90,15 +106,6 @@ private fun JvmLyricBody(
             }
         }
 
-        LyricFluidBackdrop(
-            cover = cover,
-            trackKey = trackKey,
-            style = settings.int(SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_STYLE_MESH_GRADIENT),
-            staticMode = settings.int(SettingsCatalog.BG_MODE_KEY) == 1,
-            saturation = settings.int(SettingsCatalog.BG_SATURATION_KEY, 100),
-            modifier = Modifier.fillMaxSize().lyricBackdropTransition(),
-            active = active,
-        )
         val centered by remember(motion, targetWide, active) {
             derivedStateOf { if (active) motion.fullWidth >= .5f else targetWide }
         }

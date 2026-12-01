@@ -3577,6 +3577,20 @@ public final class PlayerController {
                 });
     }
 
+    /**
+     * Blank the column for a new track WITHOUT declaring "no lyrics" yet.
+     *
+     * <p>Holding the previous {@link #lyricsCoverOnly} avoids jumping to the centred
+     * cover layout while the next track's lyrics are still loading.</p>
+     */
+    void clearLyricsPending() {
+        lyrics.set(Collections.emptyList());
+        lyricIndex.set(-1);
+        // Deliberately NOT touching lyricsCoverOnly: keep the previous layout until the
+        // loader publishes an answer (including empty lyrics) or publishNoLyricsIfPending runs.
+        wakeRenderer();
+    }
+
     /** Publish a new lyric list and derive {@link #lyricsCoverOnly}. */
     private void applyLyrics(List<LyricLine> ly) {
         lyrics.set(ly);
@@ -6043,7 +6057,7 @@ public final class PlayerController {
                         && lyrics.peek() != null
                         && !lyrics.peek().isEmpty();
         if (!keepLyrics) {
-            applyLyrics(Collections.emptyList());
+            clearLyricsPending();
             coverModeManual.set(false);
         }
         applyTrackLyricOffset(track);
