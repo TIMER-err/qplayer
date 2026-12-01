@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.toIntSize
+import dev.t1m3.qplayer.app.design.Ui
 
 internal val LocalLyricTransition = compositionLocalOf<LyricTransition?> { null }
 internal val LocalLyricInteractive = compositionLocalOf { true }
@@ -47,6 +49,7 @@ internal class LyricTransition(val motion: LyricMotion, val coverLayer: Graphics
     val bar = LyricAnchor()
     val coverTarget = LyricAnchor()
     var barRadius by mutableStateOf(0.dp)
+    var barUsesGlass by mutableStateOf(false)
     private val sources = LyricPart.entries.map { LyricAnchor() }
     fun source(part: LyricPart): LyricAnchor = sources[part.ordinal]
     val fraction: Float get() = lyricEase(motion.slide)
@@ -132,6 +135,27 @@ internal fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion): Modifie
                 alpha = p.reveal(0.20f, 0.76f)
             }
         }
+    }
+}
+
+/** Crossfade the background only; the cover, lyrics and controls have their own motion. */
+@Composable
+internal fun Modifier.lyricBackdropTransition(): Modifier {
+    val transition = LocalLyricTransition.current ?: return this
+    if (transition.barUsesGlass) {
+        // Leave the real glass and its sampled backdrop visible at the collapsed
+        // end rather than replacing them with a solid approximation.
+        return graphicsLayer {
+            alpha = transition.fraction
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        }
+    }
+    val barColor = Ui.colors.surfaceRaised
+    return drawWithContent {
+        val fraction = transition.fraction
+        if (fraction > 0f) drawContent()
+        // Tint the fluid background in place, without an offscreen crossfade.
+        if (fraction < 1f) drawRect(barColor, alpha = 1f - fraction)
     }
 }
 

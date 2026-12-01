@@ -93,15 +93,16 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Dark, cover-tinted backdrop: the chrome above is white in both themes.
-        Box(Modifier.fillMaxSize().background(Color(0xFF101010)))
-        CoverImage(
-            source = playback.coverPath.ifEmpty { playback.coverUrl },
-            modifier = Modifier.fillMaxSize().blur(72.dp).graphicsLayer { alpha = 0.6f },
-            radius = 0.dp,
-            icon = "",
-            crop = true,
-        )
-        Box(Modifier.fillMaxSize().background(Color(0x73000000)))
+        Box(Modifier.fillMaxSize().lyricBackdropTransition().background(Color(0xFF101010))) {
+            CoverImage(
+                source = playback.coverPath.ifEmpty { playback.coverUrl },
+                modifier = Modifier.fillMaxSize().blur(72.dp).graphicsLayer { alpha = 0.6f },
+                radius = 0.dp,
+                icon = "",
+                crop = true,
+            )
+            Box(Modifier.fillMaxSize().background(Color(0x73000000)))
+        }
         if (lyrics.lyrics.isEmpty() || lyricsAlpha <= 0.001f) return@BoxWithConstraints
 
         val landscape = maxWidth > maxHeight

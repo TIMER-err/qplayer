@@ -21,6 +21,7 @@ import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.app.lyrics.LyricFluidBackdrop
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricScene
+import dev.t1m3.qplayer.app.player.lyricBackdropTransition
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import kotlin.math.abs
 import kotlin.math.exp
@@ -95,7 +96,7 @@ private fun JvmLyricBody(
             style = settings.int(SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_STYLE_MESH_GRADIENT),
             staticMode = settings.int(SettingsCatalog.BG_MODE_KEY) == 1,
             saturation = settings.int(SettingsCatalog.BG_SATURATION_KEY, 100),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().lyricBackdropTransition(),
             active = active,
         )
         val centered by remember(motion, targetWide, active) {

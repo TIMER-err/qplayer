@@ -180,7 +180,10 @@ fun MiniPlayer(
         val h = miniPlayerHeight(w, liquidGlass)
         val radius = if (liquidGlass) h / 2 else Ui.radiusLg
         val shape = remember(radius) { RoundedCornerShape(radius) }
-        if (transition != null) SideEffect { transition.barRadius = radius }
+        if (transition != null) SideEffect {
+            transition.barRadius = radius
+            transition.barUsesGlass = liquidGlass && backdrop != null
+        }
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
