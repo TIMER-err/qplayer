@@ -11,6 +11,10 @@ on:
         default: all
         type: choice
         options: [all, android, linux, windows, macos]
+      source_tag:
+        description: Optional version tag to build using this workflow (artifacts only)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ env:
   ANDROID_ABIS: arm64-v8a armeabi-v7a x86 x86_64
 
 concurrency:
-  group: release-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platform || 'all' }}
+  group: release-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platform || 'all' }}-${{ inputs.source_tag || 'event' }}
 
 jobs:
   plan:
@@ -31,20 +35,29 @@ jobs:
       targets: ${{ steps.select.outputs.targets }}
       version: ${{ steps.select.outputs.version }}
       asset_prefix: ${{ steps.select.outputs.asset_prefix }}
+      source_ref: ${{ steps.select.outputs.source_ref }}
     steps:
       - id: select
         name: Select targets and release version
         env:
           PLATFORM: ${{ inputs.platform || 'all' }}
+          SOURCE_TAG: ${{ inputs.source_tag }}
         run: |
           version=
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+          source_ref=
+          tag="$SOURCE_TAG"
+          if [[ -n "$tag" ]]; then
+            source_ref="refs/tags/$tag"
+          elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          if [[ -n "$tag" ]]; then
             number='(0|[1-9][0-9]*)'
-            if [[ ! "$GITHUB_REF_NAME" =~ ^v${number}\.${number}\.${number}(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
+            if [[ ! "$tag" =~ ^v${number}\.${number}\.${number}(-[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*)?$ ]]; then
               echo '::error::Expected a tag such as v3.0.0 or v3.0.0-rc.1'
               exit 1
             fi
-            version=${GITHUB_REF_NAME#v}
+            version=${tag#v}
           fi
           targets=$(jq -cn --arg platform "$PLATFORM" '[
             {platform:"android", runner:"ubuntu-latest", artifact:"android"},
@@ -59,12 +72,14 @@ jobs:
           {
             echo "version=$version"
             echo "targets=$targets"
+            echo "source_ref=$source_ref"
             echo "asset_prefix=QPlayer-${version:-dev-${GITHUB_SHA:0:7}}"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v5
         if: github.event_name == 'push' || inputs.platform != 'android'
         with:
+          ref: ${{ steps.select.outputs.source_ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -142,7 +157,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.platform == 'macos' && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -157,6 +172,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.plan.outputs.source_ref }}
           submodules: ${{ matrix.platform != 'android' }}
           persist-credentials: false
 
