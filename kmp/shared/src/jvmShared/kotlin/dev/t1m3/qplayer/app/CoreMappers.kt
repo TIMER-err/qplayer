@@ -14,6 +14,7 @@ import dev.t1m3.qplayer.app.bridge.PluginUiContributionRow
 import dev.t1m3.qplayer.app.bridge.SettingGroup
 import dev.t1m3.qplayer.app.bridge.SettingSpec
 import dev.t1m3.qplayer.app.bridge.SettingValue
+import dev.t1m3.qplayer.app.bridge.SongCommentItem
 import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.app.bridge.SourceAccountRow
 import dev.t1m3.qplayer.bridge.SearchRow
@@ -22,6 +23,7 @@ import dev.t1m3.qplayer.media.Album
 import dev.t1m3.qplayer.media.Artist
 import dev.t1m3.qplayer.media.Playlist
 import dev.t1m3.qplayer.media.Song
+import dev.t1m3.qplayer.media.SongComment
 import dev.t1m3.qplayer.model.Track
 import dev.t1m3.qplayer.netease.dto.NeteaseAlbum
 import dev.t1m3.qplayer.netease.dto.NeteaseArtist
@@ -310,6 +312,19 @@ internal fun LyricLine.toRow(): LyricRow = LyricRow(
     startMs = startMs(),
     text = text().orEmpty(),
     translation = translation.orEmpty(),
+)
+
+internal fun SongComment.toItem(): SongCommentItem = SongCommentItem(
+    id = id.orEmpty(),
+    author = author.orEmpty(),
+    avatarUrl = avatarUrl.orEmpty(),
+    content = content.orEmpty(),
+    timeText = timeText.orEmpty(),
+    likeCount = likeCount,
+    liked = liked,
+    ipLocation = ipLocation.orEmpty(),
+    replyToAuthor = replyToAuthor.orEmpty(),
+    replyToContent = replyToContent.orEmpty(),
 )
 
 /** A SettingsCore value (Boolean / Integer / String) as a [SettingValue]; null for anything else. */

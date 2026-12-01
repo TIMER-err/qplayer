@@ -7,11 +7,13 @@ import dev.t1m3.qplayer.app.bridge.LyricVocalChannel
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackBridge
 import dev.t1m3.qplayer.app.bridge.PlaybackState
+import dev.t1m3.qplayer.app.bridge.SongCommentItem
 import dev.t1m3.qplayer.lyric.LyricLine
 import dev.t1m3.qplayer.lyric.LyricConfig
 import dev.t1m3.qplayer.lyric.LyricMotion
 import dev.t1m3.qplayer.lyric.LyricPlaybackClock
 import dev.t1m3.qplayer.lyric.LyricTimeline
+import dev.t1m3.qplayer.media.SongComment
 import dev.t1m3.qplayer.model.Track
 import dev.t1m3.qplayer.lyric.tempera.TemperaFrame
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,6 +94,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     private val mutable = MutableStateFlow(LyricsState())
     override val state: StateFlow<LyricsState> = mutable.asStateFlow()
     private val lines = ListMapper(LyricLine::toRow)
+    private val comments = ListMapper(SongComment::toItem)
     private val mutableTimeline = MutableStateFlow<LyricRenderTimeline?>(null)
     val renderTimeline: StateFlow<LyricRenderTimeline?> = mutableTimeline.asStateFlow()
     private val mutableClock = MutableStateFlow(LyricRenderClock())
@@ -118,6 +121,16 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             lyricOffsetMs = c.lyricOffsetMs.peek() ?: 0,
             lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
             temperaOpen = temperaOpen,
+            songCommentsSupported = c.songCommentsSupported.peek() == true,
+            songCommentsPanelOpen = c.songCommentsPanelOpen.peek() == true,
+            songCommentsLoading = c.songCommentsLoading.peek() == true,
+            songCommentsLoadingMore = c.songCommentsLoadingMore.peek() == true,
+            songCommentsError = c.songCommentsError.peek().orEmpty(),
+            songCommentsSort = c.songCommentsSort.peek().orEmpty().ifEmpty { "hot" },
+            songCommentsSupportsLatest = c.songCommentsSupportsLatest.peek() != false,
+            songCommentsTotal = c.songCommentsTotal.peek() ?: -1L,
+            songCommentsHasMore = c.songCommentsHasMore.peek() == true,
+            songComments = comments.map(c.songComments.peek()),
         )
     }
 
@@ -172,4 +185,8 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override fun resetLyricOffset() = core.act { c.resetLyricOffset() }
     override fun setCoverMode(on: Boolean) = core.act { c.setCoverMode(on) }
     override fun openPlayingArtist() = core.act { c.openPlayingArtist() }
+    override fun setSongCommentsPanelOpen(open: Boolean) = core.act { c.setSongCommentsPanelOpen(open) }
+    override fun setSongCommentsSort(sort: String) = core.act { c.setSongCommentsSort(sort) }
+    override fun reloadSongComments() = core.act { c.reloadSongComments() }
+    override fun loadMoreSongComments() = core.act { c.loadMoreSongComments() }
 }

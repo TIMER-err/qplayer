@@ -162,6 +162,47 @@ public class PlayerControllerPlaylistSearchTest {
         assertEquals("alpha:artist:3", controller.songArtistPickerList.peek().get(0).mediaId);
     }
 
+    @Test public void artistAllSongsStartsAtEmptyCursorRatherThanAfterPopularSongs() throws Exception {
+        install("alpha");
+        start();
+        controller.openMediaArtist("alpha:artist:1");
+        barrier();
+        controller.pump();
+        barrier();
+        controller.pump();
+        assertEquals("alpha:song:hot", controller.sourceArtistSongs.peek().get(0).id);
+        assertEquals("alpha:song:first", controller.sourceArtistAllSongs.peek().get(0).id);
+        assertTrue(controller.artistSongsHasMore.peek());
+        controller.loadMoreArtistSongs();
+        barrier();
+        controller.pump();
+        assertEquals("alpha:song:last", controller.sourceArtistAllSongs.peek().get(1).id);
+        assertFalse(controller.artistSongsHasMore.peek());
+    }
+
+    @Test public void aFailedSortDoesNotLeaveHotCommentsUnderTheLatestTab() throws Exception {
+        install("alpha");
+        start();
+        controller.openMediaArtist("alpha:artist:1");
+        barrier();
+        controller.pump();
+        controller.playArtistSong(0);
+        controller.setSongCommentsPanelOpen(true);
+        barrier();
+        controller.pump();
+        assertEquals("Hot comment", controller.songComments.peek().get(0).content);
+        controller.setSongCommentsSort("latest");
+        barrier();
+        controller.pump();
+        assertEquals("latest", controller.songCommentsSort.peek());
+        assertTrue(controller.songComments.peek().isEmpty());
+        assertFalse(controller.songCommentsError.peek().isEmpty());
+        controller.reloadSongComments();
+        barrier();
+        controller.pump();
+        assertEquals("Latest comment", controller.songComments.peek().get(0).content);
+    }
+
     private void start() throws Exception {
         AudioBackend backend = (AudioBackend) Proxy.newProxyInstance(
                 AudioBackend.class.getClassLoader(), new Class<?>[]{AudioBackend.class},
@@ -203,8 +244,16 @@ public class PlayerControllerPlaylistSearchTest {
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("searchPlaylists");
         manifest.capabilities.add("songDetails");
+        manifest.capabilities.add("artistDetails");
+        manifest.capabilities.add("artistSongs");
+        manifest.capabilities.add("songComments");
         byte[] json = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
-        byte[] script = ("module.exports={handlers:{barrier:function(){return true;},"
+        byte[] script = ("var failLatest=true;module.exports={handlers:{barrier:function(){return true;},"
+                + "artistDetails:function(a){return {id:a.id,name:'Artist',songCount:2,songs:[{id:'hot',title:'Popular'}]};},"
+                + "artistSongs:function(a){if(a.cursor==='')return {items:[{id:'first',title:'First'}],nextCursor:'opaque'};"
+                + "if(a.cursor!=='opaque')throw new Error('wrong cursor');return {items:[{id:'last',title:'Last'}],nextCursor:'opaque'};},"
+                + "songComments:function(a){if(a.sort==='latest'&&failLatest){failLatest=false;throw new Error('offline');}"
+                + "return {items:[{id:a.sort,content:a.sort==='latest'?'Latest comment':'Hot comment'}]};},"
                 + "searchPlaylists:function(a){if(a.query==='failure'&&a.cursor)throw new Error('offline');"
                 + "var ids=a.cursor?[2,3]:[1,2];return {"
                 + "items:ids.map(function(id){return {id:String(id),name:a.query+' '+id};}),"

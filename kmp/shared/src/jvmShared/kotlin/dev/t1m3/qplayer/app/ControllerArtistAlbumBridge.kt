@@ -22,6 +22,7 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
     private val mutable = MutableStateFlow(ArtistAlbumState())
     override val state: StateFlow<ArtistAlbumState> = mutable.asStateFlow()
     private val sourceArtistSongs = ListMapper(Song::toSongItem)
+    private val sourceArtistAllSongs = ListMapper(Song::toSongItem)
     private val neteaseArtistSongs = ListMapper(NeteaseSong::toSongItem)
     private val sourceArtistAlbums = ListMapper(Album::toItem)
     private val neteaseArtistAlbums = ListMapper(NeteaseAlbum::toItem)
@@ -42,6 +43,11 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
                 else neteaseArtistSongs.map(c.artistSongs.peek()),
                 albums = if (sourceArtist) sourceArtistAlbums.map(c.sourceArtistAlbums.peek())
                 else neteaseArtistAlbums.map(c.artistAlbums.peek()),
+                allSongs = sourceArtistAllSongs.map(c.sourceArtistAllSongs.peek()),
+                supportsAllSongs = sourceArtist && (c.artistSupportsAllSongs.peek() == true),
+                totalSongCount = if (sourceArtist) (c.artistTotalSongCount.peek() ?: 0) else 0,
+                songsHasMore = sourceArtist && (c.artistSongsHasMore.peek() == true),
+                songsLoadingMore = sourceArtist && (c.artistSongsLoadingMore.peek() == true),
             ),
             album = AlbumDetailState(
                 name = c.albumName.peek().orEmpty(),
@@ -63,6 +69,8 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
     }
 
     override fun playArtistSong(index: Int) = core.act { c.playArtistSong(index) }
+    override fun playArtistAllSong(index: Int) = core.act { c.playArtistAllSong(index) }
+    override fun loadMoreArtistSongs() = core.act { c.loadMoreArtistSongs() }
     override fun playAlbumTrack(index: Int) = core.act { c.playAlbumTrack(index) }
     override fun downloadAlbum() = core.act { c.downloadOpenAlbum() }
     override fun toggleAlbumSubscription() = core.act { c.toggleOpenAlbumSubscription() }
