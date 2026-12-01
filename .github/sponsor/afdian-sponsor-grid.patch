@@ -1,0 +1,83 @@
+diff --git a/render.go b/render.go
+--- a/render.go
++++ b/render.go
+@@ -112,17 +112,9 @@
+ 	rowHeight := config.AvatarSize + config.Margin + fontSize + 10
+ 	textY := config.AvatarSize/2 + fontSize + 10
+ 
+-	activeRows := (len(groups.active) + config.AvatarsPerRow - 1) / config.AvatarsPerRow
+-	activeHeight := activeRows * rowHeight
+-
+-	separatorHeight := 0
+-	if len(groups.active) > 0 && len(groups.expired) > 0 {
+-		separatorHeight = 40
+-	}
+-
+-	expiredRows := (len(groups.expired) + config.AvatarsPerRow - 1) / config.AvatarsPerRow
+-	expiredHeight := expiredRows * rowHeight
+-	height := paddingY + activeHeight + separatorHeight + expiredHeight
++	count := len(groups.active) + len(groups.expired)
++	rows := (count + config.AvatarsPerRow - 1) / config.AvatarsPerRow
++	height := paddingY + rows*rowHeight
+ 	width := config.AvatarsPerRow*(config.AvatarSize+config.Margin) - config.Margin + paddingX*2
+ 	centerX := width / 2
+ 	centerY := height / 2
+@@ -133,11 +125,7 @@
+ 		FontSize:      fontSize,
+ 		FontFallback:  "Noto Sans SC",
+ 		AvatarRadius:  config.AvatarSize / 2,
+-		Sponsors:      make([]SVGSponsor, 0, len(groups.active)+len(groups.expired)),
+-		ShowSeparator: separatorHeight > 0,
+-		LineX1:        paddingX,
+-		LineX2:        width - paddingX,
+-		LineY:         paddingY + activeHeight + separatorHeight/2,
++		Sponsors:      make([]SVGSponsor, 0, count),
+ 	}
+ 
+ 	isAnimatedPNG := func(source []byte) bool {
+@@ -184,8 +172,8 @@
+ 		return true
+ 	}
+ 
+-	appendSponsors := func(sponsors []Sponsor, active bool, yOffset int) {
+-		for groupIndex, sponsor := range sponsors {
++	appendSponsors := func(sponsors []Sponsor, active bool) {
++		for _, sponsor := range sponsors {
+ 			var avatar []byte
+ 
+ 			resp, err := http.Get(sponsor.Avatar)
+@@ -257,19 +245,18 @@
+ 				name = runewidth.Truncate(name, nameLimit, "") + "..."
+ 			}
+ 
+-			row := groupIndex / config.AvatarsPerRow
+-			column := groupIndex % config.AvatarsPerRow
++			index := len(document.Sponsors)
++			row := index / config.AvatarsPerRow
++			column := index % config.AvatarsPerRow
+ 			radius := config.AvatarSize / 2
+ 			x := paddingX + column*(config.AvatarSize+config.Margin) + radius
+-			y := yOffset + row*rowHeight + radius
++			y := paddingY + row*rowHeight + radius
+ 
+ 			opacity := config.ExpiredSponsorOpacity
+ 			if active || len(groups.active) == 0 && config.UseActiveOpacityWhenNoActive {
+ 				opacity = config.ActiveSponsorOpacity
+ 			}
+ 
+-			index := len(document.Sponsors)
+-
+ 			renderSponsor := SVGSponsor{
+ 				Name:           name,
+ 				OriginalName:   sponsor.Name,
+@@ -293,8 +280,8 @@
+ 		}
+ 	}
+ 
+-	appendSponsors(groups.active, true, paddingY)
+-	appendSponsors(groups.expired, false, paddingY+activeHeight+separatorHeight)
++	appendSponsors(groups.active, true)
++	appendSponsors(groups.expired, false)
+ 
+ 	fontData, err := font.Font, error(nil)
+ 	if config.FontFile != "" {

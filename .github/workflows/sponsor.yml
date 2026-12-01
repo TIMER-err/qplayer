@@ -57,6 +57,7 @@ jobs:
         working-directory: afdian-sponsor
         run: |
           git apply "$GITHUB_WORKSPACE/.github/sponsor/afdian-user-agent.patch"
+          git apply "$GITHUB_WORKSPACE/.github/sponsor/afdian-sponsor-grid.patch"
           go build -o "$RUNNER_TEMP/afdian-sponsor" .
 
       - name: Generate sponsor image
