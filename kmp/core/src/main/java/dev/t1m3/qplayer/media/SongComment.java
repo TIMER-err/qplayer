@@ -1,0 +1,16 @@
+package dev.t1m3.qplayer.media;
+
+/** A single user comment on a song, supplied by a source plugin. */
+public final class SongComment {
+    public String id = "";
+    public String author = "";
+    public String avatarUrl = "";
+    public String content = "";
+    public String timeText = "";
+    public long timeMs = 0L;
+    public long likeCount = 0L;
+    public boolean liked = false;
+    public String ipLocation = "";
+    public String replyToAuthor = "";
+    public String replyToContent = "";
+}

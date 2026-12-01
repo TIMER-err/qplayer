@@ -20,6 +20,9 @@ data class ArtistDetailState(
     val loading: Boolean = false,
     val songs: List<SongItem> = emptyList(),
     val albums: List<AlbumItem> = emptyList(),
+    val totalSongCount: Int = 0,
+    val songsHasMore: Boolean = false,
+    val songsLoadingMore: Boolean = false,
 )
 
 /**
@@ -60,6 +63,9 @@ interface ArtistAlbumBridge {
 
     /** Plays [ArtistDetailState.songs] from [index]. */
     fun playArtistSong(index: Int)
+
+    /** Loads the next page of tracks for the open plugin artist. */
+    fun loadMoreArtistSongs()
 
     /** Plays [AlbumDetailState.tracks] from [index]. */
     fun playAlbumTrack(index: Int)

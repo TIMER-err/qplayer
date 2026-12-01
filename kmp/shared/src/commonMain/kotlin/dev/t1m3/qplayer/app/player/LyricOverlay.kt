@@ -107,8 +107,19 @@ fun LyricOverlay(
         panelSynced = true
     }
     // Host actions can close the page too; drop the local panel with it.
-    LaunchedEffect(lyrics.lyricsOpen) { if (!lyrics.lyricsOpen) offsetPanelOpen = false }
-    ShellBackHandler(BackPriority.LyricOverlay, enabled = offsetPanelOpen && interactive) { offsetPanelOpen = false }
+    LaunchedEffect(lyrics.lyricsOpen) {
+        if (!lyrics.lyricsOpen) {
+            offsetPanelOpen = false
+            if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
+        }
+    }
+    ShellBackHandler(
+        BackPriority.LyricOverlay,
+        enabled = (offsetPanelOpen || lyrics.songCommentsPanelOpen) && interactive,
+    ) {
+        if (offsetPanelOpen) offsetPanelOpen = false
+        if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
+    }
 
     fun seekRatio(ratio: Float) {
         if (playback.durationMs > 0) bridge.playback.seek((ratio * playback.durationMs).roundToLong())
@@ -175,7 +186,11 @@ fun LyricOverlay(
         }
         GlyphIconButton(
             icon = "sync",
-            onClick = { offsetPanelOpen = !offsetPanelOpen },
+            onClick = {
+                val next = !offsetPanelOpen
+                offsetPanelOpen = next
+                if (next && lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
+            },
             modifier = Modifier.offset(w - 46.dp, topPad).lyricChrome(motion),
             enabled = interactive,
             containerColor = if (offsetPanelOpen || lyrics.lyricOffsetMs != 0) ChromeActiveFill else Color.Transparent,
@@ -190,7 +205,8 @@ fun LyricOverlay(
                 contentColor = ChromeFg,
             )
         }
-        if (landscape && !coverOnly && settings.has(FullWidthKey)) {
+        val showFullWidth = landscape && !coverOnly && settings.has(FullWidthKey)
+        if (showFullWidth) {
             val wide = settings.bool(FullWidthKey)
             GlyphIconButton(
                 icon = if (wide) "fullscreen_exit" else "fullscreen",
@@ -198,6 +214,20 @@ fun LyricOverlay(
                 modifier = Modifier.offset(w - 138.dp, topPad).lyricChrome(motion),
                 enabled = interactive,
                 containerColor = if (wide) ChromeActiveFill else Color.Transparent,
+                contentColor = ChromeFg,
+            )
+        }
+        if (lyrics.songCommentsSupported) {
+            val slotsUsed = 1 + (if (!coverOnly) 1 else 0) + (if (showFullWidth) 1 else 0)
+            GlyphIconButton(
+                icon = "chat_bubble_outline",
+                onClick = {
+                    offsetPanelOpen = false
+                    bridge.lyrics.setSongCommentsPanelOpen(!lyrics.songCommentsPanelOpen)
+                },
+                modifier = Modifier.offset(w - 46.dp * (slotsUsed + 1), topPad).lyricChrome(motion),
+                enabled = interactive,
+                containerColor = if (lyrics.songCommentsPanelOpen) ChromeActiveFill else Color.Transparent,
                 contentColor = ChromeFg,
             )
         }
@@ -268,6 +298,14 @@ fun LyricOverlay(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = topPad + 48.dp, end = 6.dp),
+            )
+            SongCommentsPanel(
+                bridge = bridge,
+                lyrics = lyrics,
+                topPad = topPad,
+                bottomInset = bottomInset,
+                onDismiss = { bridge.lyrics.setSongCommentsPanelOpen(false) },
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

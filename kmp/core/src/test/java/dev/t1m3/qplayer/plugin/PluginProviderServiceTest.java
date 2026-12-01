@@ -208,5 +208,31 @@ public final class PluginProviderServiceTest {
                 "netease", Collections.singletonList("netease:playlist:9")));
         assertThrows(IllegalArgumentException.class, () -> service.songsByIds(
                 "netease", Collections.singletonList("other:song:42")));
+        assertThrows(IllegalArgumentException.class, () -> service.artistSongs(
+                MediaId.parse("qqmusic:album:9"), "", 50));
+    }
+
+    @Test public void artistSongsCapabilityAndSongPageParseRoundTrip() throws Exception {
+        assertEquals("artistSongs", ProviderCapability.ARTIST_SONGS.wireName());
+        assertEquals(ProviderCapability.ARTIST_SONGS,
+                ProviderCapability.fromWireName("artistSongs"));
+
+        List<Object> items = new ArrayList<>();
+        items.add(song("001", "第一首"));
+        items.add(song("002", "第二首"));
+        Map<String, Object> raw = playlistPage(items, "50");
+
+        PluginProviderService service = new PluginProviderService(null, null);
+        Method parse = PluginProviderService.class.getDeclaredMethod(
+                "parseSongPage", String.class, Object.class);
+        parse.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Page<Song> page = (Page<Song>) parse.invoke(service, "qqmusic", raw);
+
+        assertEquals("50", page.nextCursor);
+        assertEquals(2, page.items.size());
+        assertEquals("qqmusic:song:001", page.items.get(0).id);
+        assertEquals("第一首", page.items.get(0).title);
+        assertEquals("qqmusic:song:002", page.items.get(1).id);
     }
 }

@@ -24,6 +24,19 @@ enum class LyricVocalChannel {
         get() = this == BACKGROUND || this == BACKGROUND_LEFT || this == BACKGROUND_RIGHT
 }
 
+data class SongCommentItem(
+    val id: String = "",
+    val author: String = "",
+    val avatarUrl: String = "",
+    val content: String = "",
+    val timeText: String = "",
+    val likeCount: Long = 0L,
+    val liked: Boolean = false,
+    val ipLocation: String = "",
+    val replyToAuthor: String = "",
+    val replyToContent: String = "",
+)
+
 /**
  * Lyric page and Tempera state.
  *
@@ -49,6 +62,16 @@ data class LyricsState(
     val lyricOffsetMs: Int = 0,
     val lyricOffsetPanelOpen: Boolean = false,
     val temperaOpen: Boolean = false,
+    val songCommentsSupported: Boolean = false,
+    val songCommentsPanelOpen: Boolean = false,
+    val songCommentsLoading: Boolean = false,
+    val songCommentsLoadingMore: Boolean = false,
+    val songCommentsError: String = "",
+    val songCommentsSort: String = "hot",
+    val songCommentsSupportsLatest: Boolean = true,
+    val songCommentsTotal: Long = -1L,
+    val songCommentsHasMore: Boolean = false,
+    val songComments: List<SongCommentItem> = emptyList(),
 )
 
 interface LyricsBridge {
@@ -65,4 +88,9 @@ interface LyricsBridge {
 
     /** Opens the current track's artist (the lyric page artist link). */
     fun openPlayingArtist()
+
+    fun setSongCommentsPanelOpen(open: Boolean)
+    fun setSongCommentsSort(sort: String)
+    fun reloadSongComments()
+    fun loadMoreSongComments()
 }

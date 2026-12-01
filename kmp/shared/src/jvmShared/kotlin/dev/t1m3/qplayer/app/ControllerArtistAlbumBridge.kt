@@ -42,6 +42,9 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
                 else neteaseArtistSongs.map(c.artistSongs.peek()),
                 albums = if (sourceArtist) sourceArtistAlbums.map(c.sourceArtistAlbums.peek())
                 else neteaseArtistAlbums.map(c.artistAlbums.peek()),
+                totalSongCount = if (sourceArtist) (c.artistTotalSongCount.peek() ?: 0) else 0,
+                songsHasMore = sourceArtist && (c.artistSongsHasMore.peek() == true),
+                songsLoadingMore = sourceArtist && (c.artistSongsLoadingMore.peek() == true),
             ),
             album = AlbumDetailState(
                 name = c.albumName.peek().orEmpty(),
@@ -63,6 +66,7 @@ internal class ControllerArtistAlbumBridge(private val core: ControllerBridge) :
     }
 
     override fun playArtistSong(index: Int) = core.act { c.playArtistSong(index) }
+    override fun loadMoreArtistSongs() = core.act { c.loadMoreArtistSongs() }
     override fun playAlbumTrack(index: Int) = core.act { c.playAlbumTrack(index) }
     override fun downloadAlbum() = core.act { c.downloadOpenAlbum() }
     override fun toggleAlbumSubscription() = core.act { c.toggleOpenAlbumSubscription() }
