@@ -758,6 +758,8 @@ public final class PlayerController {
     public final Property<List<NeteaseAlbum>> artistAlbums = new Property<>(Collections.<NeteaseAlbum>emptyList());
     public final Property<List<Song>> sourceArtistSongs =
             new Property<>(Collections.<Song>emptyList());
+    public final Property<List<Song>> sourceArtistAllSongs = new Property<>(Collections.emptyList());
+    public final Property<Boolean> artistSupportsAllSongs = new Property<>(false);
     public final Property<Integer> artistTotalSongCount = new Property<>(0);
     public final Property<Boolean> artistSongsHasMore = new Property<>(false);
     public final Property<Boolean> artistSongsLoadingMore = new Property<>(false);
@@ -8737,6 +8739,8 @@ public final class PlayerController {
             artistCoverPath.set("");
             artistBriefDesc.set("");
             sourceArtistSongs.set(Collections.<Song>emptyList());
+            sourceArtistAllSongs.set(Collections.emptyList());
+            artistSupportsAllSongs.set(false);
             sourceArtistAlbums.set(Collections.<Album>emptyList());
             artistTotalSongCount.set(0);
             artistSongsHasMore.set(false);
@@ -8778,11 +8782,10 @@ public final class PlayerController {
                                                 artistTotalSongCount.set(total);
                                                 boolean canLoadMore = pluginHasCapability(
                                                         id.provider(),
-                                                        ProviderCapability.ARTIST_SONGS)
-                                                        && (total > loaded || loaded >= 50);
-                                                artistSongsNextCursor = canLoadMore
-                                                        ? String.valueOf(loaded) : "";
+                                                        ProviderCapability.ARTIST_SONGS);
+                                                artistSupportsAllSongs.set(canLoadMore);
                                                 artistSongsHasMore.set(canLoadMore);
+                                                if (canLoadMore) loadMoreArtistSongs();
                                                 Logger.info(
                                                         "plugin artist {}: {} songs (total {}), {} albums, hasMore={}",
                                                         id,
@@ -8806,6 +8809,16 @@ public final class PlayerController {
                 return;
             }
             playSongList(artistSongs.peek(), i);
+        }
+    }
+
+    public void playArtistAllSong(int index) {
+        synchronized (ControllerLock.MONITOR) {
+            if (artistSupportsAllSongs.peek()) {
+                playPluginSongList(sourceArtistAllSongs.peek(), index);
+            } else {
+                playArtistSong(index);
+            }
         }
     }
 
@@ -8855,7 +8868,7 @@ public final class PlayerController {
                                                                     "toast.artist.loadFailedPlugin"));
                                                     return;
                                                 }
-                                                List<Song> existing = sourceArtistSongs.peek();
+                                                List<Song> existing = sourceArtistAllSongs.peek();
                                                 List<Song> merged = new ArrayList<>(
                                                         existing.size() + page.items.size());
                                                 Set<String> seen = new HashSet<>();
@@ -8874,14 +8887,14 @@ public final class PlayerController {
                                                     }
                                                     merged.add(s);
                                                 }
-                                                sourceArtistSongs.set(
+                                                sourceArtistAllSongs.set(
                                                         Collections.unmodifiableList(merged));
                                                 String next = page.nextCursor != null
                                                         ? page.nextCursor : "";
                                                 artistSongsNextCursor = next;
-                                                artistSongsHasMore.set(
-                                                        !next.isEmpty() && !page.items.isEmpty());
-                                                if (merged.size() > artistTotalSongCount.peek()) {
+                                                boolean hasMore = !next.isEmpty() && !next.equals(cursor);
+                                                artistSongsHasMore.set(hasMore);
+                                                if (!hasMore || merged.size() > artistTotalSongCount.peek()) {
                                                     artistTotalSongCount.set(merged.size());
                                                 }
                                                 Logger.info(
@@ -8889,7 +8902,7 @@ public final class PlayerController {
                                                         id,
                                                         page.items.size(),
                                                         merged.size(),
-                                                        !next.isEmpty() && !page.items.isEmpty());
+                                                        artistSongsHasMore.peek());
                                             }));
         }
     }

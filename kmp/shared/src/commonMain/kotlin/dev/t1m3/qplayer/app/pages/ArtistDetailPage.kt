@@ -87,19 +87,20 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     }
 
     val songs = artist.songs
+    val allSongs = if (artist.supportsAllSongs) artist.allSongs else songs
     val albums = artist.albums
     val songCount = songs.size
     val albumCount = albums.size
-    val totalSongCount = maxOf(artist.totalSongCount, songCount)
+    val totalSongCount = maxOf(artist.totalSongCount, allSongs.size)
     val songsTotalPages = maxOf(1, (totalSongCount + SongsPageSize - 1) / SongsPageSize)
-    val songsLoadedPages = maxOf(1, (songCount + SongsPageSize - 1) / SongsPageSize)
+    val songsLoadedPages = maxOf(1, (allSongs.size + SongsPageSize - 1) / SongsPageSize)
     val currentSongsPage = minOf(songsPage, maxOf(0, songsLoadedPages - 1))
     val pageSongStart = currentSongsPage * SongsPageSize
-    val pageSongCount = maxOf(0, minOf(SongsPageSize, songCount - pageSongStart))
+    val pageSongCount = maxOf(0, minOf(SongsPageSize, allSongs.size - pageSongStart))
     val shownTopSongs = minOf(songCount, TopSongsPreview)
     val heroMeta = if (albumCount > 0 || totalSongCount > 0) bridge.text("artist.counts", albumCount, totalSongCount) else ""
 
-    LaunchedEffect(songCount, artist.songsLoadingMore) {
+    LaunchedEffect(allSongs.size, artist.songsLoadingMore) {
         if (pendingNextPage && !artist.songsLoadingMore) {
             if (songsPage + 1 < songsLoadedPages) {
                 songsPage += 1
@@ -147,7 +148,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                             meta = heroMeta,
                         ) {
                             MiuixButton(
-                                text = bridge.text("list.playAll"),
+                                text = bridge.text("detail.playTop"),
                                 onClick = { bridge.artistAlbum.playArtistSong(0) },
                                 icon = "play_arrow",
                                 type = ButtonType.Filled,
@@ -205,7 +206,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                     }
                     item(key = "topSongsEnd") { Spacer(Modifier.height(20.dp)) }
                 }
-                if (songCount > 0 || albumCount > 0) {
+                if (artist.supportsAllSongs || songCount > 0 || albumCount > 0) {
                     item(key = "tabs", contentType = "tabs") {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 4.dp),
@@ -213,9 +214,11 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             MiuixButton(
-                                text = if (totalSongCount > 0) {
-                                    bridge.text("artist.allSongsTab", totalSongCount)
-                                } else bridge.text("artist.allSongs"),
+                                text = when {
+                                    !artist.supportsAllSongs -> bridge.text("artist.topSongs")
+                                    totalSongCount > 0 -> bridge.text("artist.allSongsTab", totalSongCount)
+                                    else -> bridge.text("artist.allSongs")
+                                },
                                 onClick = { activeTab = 0 },
                                 type = if (activeTab == 0) ButtonType.FilledTonal else ButtonType.Text,
                                 cornerRadius = Ui.radiusFull,
@@ -231,14 +234,14 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                if (activeTab == 0 && songCount > 0) {
+                if (activeTab == 0 && (allSongs.isNotEmpty() || artist.supportsAllSongs)) {
                     items(pageSongCount, key = { "pageSong${pageSongStart + it}" }, contentType = { "song" }) { offset ->
                         val realIndex = pageSongStart + offset
-                        val song = songs[realIndex]
+                        val song = allSongs[realIndex]
                         SongRow(
                             bridge = bridge,
                             song = song,
-                            onClick = { bridge.artistAlbum.playArtistSong(realIndex) },
+                            onClick = { bridge.artistAlbum.playArtistAllSong(realIndex) },
                             highlighted = currentMediaId.isNotEmpty() && song.key == currentMediaId,
                             contentInset = gutter,
                         )
@@ -271,9 +274,13 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                     maxLines = 1,
                                 )
                                 MiuixButton(
-                                    text = bridge.text("artist.nextPage"),
+                                    text = bridge.text(if (allSongs.isEmpty() && !artist.songsLoadingMore) {
+                                        "common.retry"
+                                    } else "artist.nextPage"),
                                     onClick = {
-                                        if (currentSongsPage + 1 < songsLoadedPages) {
+                                        if (allSongs.isEmpty() && artist.songsHasMore) {
+                                            bridge.artistAlbum.loadMoreArtistSongs()
+                                        } else if (currentSongsPage + 1 < songsLoadedPages) {
                                             songsPage = currentSongsPage + 1
                                         } else if (artist.songsHasMore) {
                                             pendingNextPage = true
