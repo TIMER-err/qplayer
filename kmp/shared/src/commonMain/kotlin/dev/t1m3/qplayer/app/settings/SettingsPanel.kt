@@ -55,8 +55,6 @@ fun SettingsPanel(
             )
         }
 
-        if (category == "about") SettingsBackupCard(bridge)
-
         if (category == "about" && credentials.ownerOnlyFallback) {
             SettingCard {
                 val busy = credentials.protectionBusy
@@ -156,5 +154,7 @@ fun SettingsPanel(
         groups.forEach { group ->
             key(group.id) { SettingGroup(group, settings, bridge) }
         }
+
+        if (category == "local") SettingsBackupCard(bridge)
     }
 }
