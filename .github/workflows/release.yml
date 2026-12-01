@@ -15,6 +15,11 @@ on:
         description: Optional version tag to build using this workflow (artifacts only)
         required: false
         type: string
+      rebuild_from_dispatch_ref:
+        description: Build one platform from this ref using source_tag only as the version (artifacts only)
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -42,11 +47,18 @@ jobs:
         env:
           PLATFORM: ${{ inputs.platform || 'all' }}
           SOURCE_TAG: ${{ inputs.source_tag }}
+          REBUILD: ${{ inputs.rebuild_from_dispatch_ref || false }}
         run: |
           version=
           source_ref=
           tag="$SOURCE_TAG"
-          if [[ -n "$tag" ]]; then
+          if [[ "$REBUILD" == true ]]; then
+            if [[ -z "$tag" || "$PLATFORM" == all ]]; then
+              echo '::error::A recovery build requires source_tag and one platform'
+              exit 1
+            fi
+            source_ref="$GITHUB_SHA"
+          elif [[ -n "$tag" ]]; then
             source_ref="refs/tags/$tag"
           elif [[ "$GITHUB_REF_TYPE" == tag ]]; then
             tag="$GITHUB_REF_NAME"
@@ -77,11 +89,21 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v5
-        if: github.event_name == 'push' || inputs.platform != 'android'
+        if: github.event_name == 'push' || inputs.platform != 'android' || inputs.rebuild_from_dispatch_ref
         with:
           ref: ${{ steps.select.outputs.source_ref }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify recovery build base
+        if: inputs.rebuild_from_dispatch_ref
+        env:
+          SOURCE_TAG: ${{ inputs.source_tag }}
+        run: |
+          if ! git merge-base --is-ancestor "refs/tags/$SOURCE_TAG" HEAD; then
+            echo '::error::The selected ref must include the source_tag release commit'
+            exit 1
+          fi
 
       - name: Prepare the corresponding FFmpeg source
         if: github.event_name == 'push' || inputs.platform != 'android'

@@ -37,13 +37,38 @@ void ensureScreenDpi() {
     gdk_screen_set_resolution(screen, dpi > 0 ? dpi / 1024.0 : 96.0);
 }
 
+struct SessionWindow {
+    GtkWidget *window = nullptr;
+    std::atomic<bool> open{true};
+};
+
+void configureView(WebKitWebView *view, SessionWindow *session) {
+    auto *settings = webkit_web_view_get_settings(view);
+    // These login and script views do not need GPU rendering. WebGL can still
+    // enter WebKit's GBM path even when accelerated compositing is disabled.
+    webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+    webkit_settings_set_enable_webgl(settings, FALSE);
+    g_signal_connect(view, "web-process-terminated", G_CALLBACK(+[](
+        WebKitWebView *ended, WebKitWebProcessTerminationReason reason, gpointer data) {
+        auto *owner = static_cast<SessionWindow *>(data);
+        if (owner->open.exchange(false)) {
+            g_warning("QPlayer WebKitGTK content process terminated (reason %d)", static_cast<int>(reason));
+            gtk_widget_hide(owner->window);
+        }
+        // Teardown is left to the session poll, after WebKit returns from the signal.
+        gtk_widget_hide(gtk_widget_get_toplevel(GTK_WIDGET(ended)));
+    }), session);
+}
+
 // Login popups share their opener's ephemeral context and close with its window.
-GtkWidget *createPopup(WebKitWebView *opener, WebKitNavigationAction *, GtkWidget *parent) {
+GtkWidget *createPopup(WebKitWebView *opener, WebKitNavigationAction *, SessionWindow *session) {
+    if (!session->open.load()) return nullptr;
     auto *window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_transient_for(GTK_WINDOW(window), GTK_WINDOW(parent));
+    gtk_window_set_transient_for(GTK_WINDOW(window), GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(opener))));
     gtk_window_set_destroy_with_parent(GTK_WINDOW(window), TRUE);
     gtk_window_set_default_size(GTK_WINDOW(window), 780, 620);
     auto *child = webkit_web_view_new_with_related_view(opener);
+    configureView(WEBKIT_WEB_VIEW(child), session);
     gtk_container_add(GTK_CONTAINER(window), child);
     g_signal_connect(child, "ready-to-show", G_CALLBACK(+[](WebKitWebView *, GtkWidget *popup) {
         gtk_widget_show_all(popup);
@@ -52,7 +77,7 @@ GtkWidget *createPopup(WebKitWebView *opener, WebKitNavigationAction *, GtkWidge
     g_signal_connect(child, "close", G_CALLBACK(+[](WebKitWebView *, GtkWidget *popup) {
         gtk_widget_destroy(popup);
     }), window);
-    g_signal_connect(child, "create", G_CALLBACK(createPopup), window);
+    g_signal_connect(child, "create", G_CALLBACK(createPopup), session);
     return child;
 }
 
@@ -84,10 +109,8 @@ void finishCookies(GObject *, GAsyncResult *result, gpointer data) {
 }
 } // namespace
 
-struct PlatformBrowser::Impl {
-    GtkWidget *window = nullptr;
+struct PlatformBrowser::Impl : SessionWindow {
     webview_t browser = nullptr;
-    std::atomic<bool> open{true};
 };
 
 PlatformBrowser::PlatformBrowser(bool visible, const std::string &title, const std::string &)
@@ -103,15 +126,14 @@ PlatformBrowser::PlatformBrowser(bool visible, const std::string &title, const s
         }
         webview_set_title(impl->browser, title.c_str());
         auto *widget = GTK_WIDGET(webview_get_native_handle(impl->browser, WEBVIEW_NATIVE_HANDLE_KIND_BROWSER_CONTROLLER));
-        auto *settings = webkit_web_view_get_settings(WEBKIT_WEB_VIEW(widget));
-        // The script view is unmapped, and Wayland may not expose importable DMA buffers.
-        webkit_settings_set_hardware_acceleration_policy(settings, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+        auto *view = WEBKIT_WEB_VIEW(widget);
+        configureView(view, impl.get());
         if (visible) {
             // OAuth providers may open the login window after an asynchronous check.
-            webkit_settings_set_javascript_can_open_windows_automatically(settings, TRUE);
+            webkit_settings_set_javascript_can_open_windows_automatically(webkit_web_view_get_settings(view), TRUE);
             gtk_widget_set_size_request(widget, 640, 560);
             gtk_window_set_position(GTK_WINDOW(impl->window), GTK_WIN_POS_CENTER);
-            g_signal_connect(widget, "create", G_CALLBACK(createPopup), impl->window);
+            g_signal_connect(view, "create", G_CALLBACK(createPopup), static_cast<SessionWindow *>(impl.get()));
             g_signal_connect(impl->window, "delete-event", G_CALLBACK(+[](GtkWidget *window, GdkEvent *, gpointer data) -> gboolean {
                 static_cast<Impl *>(data)->open.store(false);
                 gtk_widget_hide(window);
