@@ -399,18 +399,16 @@ public final class PluginProviderService {
     }
 
     public CompletableFuture<Void> scrobble(MediaId songId, long playedMs,
-                                             long durationMs, boolean completed) {
+                                             long durationMs, boolean completed, String phase) {
         songId.requireKind(MediaKind.SONG);
         Map<String, Object> arguments = new LinkedHashMap<>();
         arguments.put("id", songId.nativeId());
         arguments.put("playedMs", Math.max(0L, playedMs));
         arguments.put("durationMs", Math.max(0L, durationMs));
         arguments.put("completed", completed);
+        arguments.put("phase", phase);
         return manager.invoke(songId.provider(), ProviderCapability.SCROBBLE.wireName(), arguments)
-                .thenApply(raw -> {
-                    Logger.info("plugin scrobble {} result: {}", songId, raw);
-                    return null;
-                });
+                .thenApply(ignored -> null);
     }
 
     public CompletableFuture<List<Song>> heartRecommendations(MediaId seedSong,

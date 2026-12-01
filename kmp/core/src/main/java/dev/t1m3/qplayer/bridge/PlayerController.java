@@ -6173,38 +6173,31 @@ public final class PlayerController {
         if (track == null || track.source != Track.Source.PLUGIN) return;
         MediaId id = MediaId.parse(track.canonicalId());
         if (!pluginHasCapability(id.provider(), ProviderCapability.SCROBBLE)) return;
-        Logger.info("plugin scrobble-start {}: dur={}ms", id, track.durationMs);
-        pluginProviders
-                .scrobble(id, 0L, track.durationMs, false)
-                .exceptionally(
-                        error -> {
-                            Logger.warn("plugin scrobble-start failed: {}", safeMessage(error));
-                            return null;
-                        });
+        queueScrobble(id, 0L, track.durationMs, false, "start");
     }
 
     /** Report the outgoing source's live played duration through its plugin capability. */
     private void scrobbleOutgoingTrack(boolean naturalEnd) {
-        if (scrobbledForSelection) return;
+        if (!historyRecordedForSelection || scrobbledForSelection) return;
         Track track = playbackSession.current();
         if (track == null || track.source != Track.Source.PLUGIN) return;
         long played = Math.max(0L, backend.position());
-        if (naturalEnd && played < 3000L && track.durationMs >= 3000L) {
-            played = track.durationMs;
-        }
         if (played < 3000L) return;
         MediaId id = MediaId.parse(track.canonicalId());
         if (!pluginHasCapability(id.provider(), ProviderCapability.SCROBBLE)) return;
         scrobbledForSelection = true;
-        Logger.info("plugin scrobble {}: played={}ms dur={}ms completed={}",
-                id, played, track.durationMs, naturalEnd);
-        pluginProviders
-                .scrobble(id, played, track.durationMs, naturalEnd)
-                .exceptionally(
-                        error -> {
-                            Logger.warn("plugin scrobble failed: {}", safeMessage(error));
-                            return null;
-                        });
+        queueScrobble(id, played, track.durationMs, naturalEnd, "finish");
+    }
+
+    private CompletableFuture<Void> pendingScrobble = CompletableFuture.completedFuture(null);
+
+    private void queueScrobble(MediaId id, long played, long duration, boolean ended, String phase) {
+        pendingScrobble = pendingScrobble
+                .thenCompose(ignored -> pluginProviders.scrobble(id, played, duration, ended, phase))
+                .exceptionally(error -> {
+                    Logger.warn("plugin scrobble {} failed: {}", phase, safeMessage(error));
+                    return null;
+                });
     }
 
     private void playAt(int i) {
@@ -6220,8 +6213,10 @@ public final class PlayerController {
         routeInstalledPluginTrack(track);
         if (blockedByPluginSession(track)) return;
         Track outgoing = playbackSession.current();
-        scrobbleOutgoingTrack(pendingNaturalEnd);
-        pendingNaturalEnd = false;
+        if (newSelection) {
+            scrobbleOutgoingTrack(pendingNaturalEnd);
+            pendingNaturalEnd = false;
+        }
         rememberShufflePredecessor(requestedIndex);
         boolean desiredPlaying =
                 pendingPluginDesiredPlaying == null
@@ -11043,19 +11038,24 @@ public final class PlayerController {
             monetWorker.shutdownNow();
             backend.release();
             CompletableFuture<Void> admissionStopped = audioCacheCoordinator.stopAdmission();
+            CompletableFuture<Void> reports = pendingScrobble;
             shutdownFuture =
-                    CompletableFuture.runAsync(() -> retireResources(saved, admissionStopped));
+                    CompletableFuture.runAsync(() -> retireResources(saved, admissionStopped, reports));
             return shutdownFuture;
         }
     }
 
     private void retireResources(
-            CompletableFuture<Void> saved, CompletableFuture<Void> admissionStopped) {
+            CompletableFuture<Void> saved, CompletableFuture<Void> admissionStopped,
+            CompletableFuture<Void> reports) {
         Throwable failure = null;
         // Start real network cancellation before waiting for IO/worker barriers.
         // A future cancelled in isolation is not proof that its writer has stopped.
         releaseUpdateChecker.cancelPendingRequests();
         CompletableFuture<Void> catalogStopped = pluginCatalog.cancelPendingOperations();
+        // Let listening reports settle off the owner thread, without blocking exit
+        // indefinitely on a slow provider.
+        reports.completeOnTimeout(null, 1500, TimeUnit.MILLISECONDS).join();
         CompletableFuture<Void> hostStopped = pluginHostApi.cancelPendingOperations();
         try {
             admissionStopped.join();
