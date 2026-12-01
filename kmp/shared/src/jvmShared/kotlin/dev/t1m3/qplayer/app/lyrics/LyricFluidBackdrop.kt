@@ -31,8 +31,10 @@ internal fun LyricFluidBackdrop(
     saturation: Int,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    frozen: Boolean = false,
 ) {
     val state = remember { LyricFluidState() }
+    state.frozen = frozen
     val selectedStyle = if (style in FLUID_PIXI..FLUID_CLASSIC) style else FLUID_MESH
     val transitionDuration by rememberUpdatedState(if (selectedStyle == FLUID_MESH) 550_000_000L else 600_000_000L)
     val animate by rememberUpdatedState(active && !staticMode)
@@ -49,7 +51,7 @@ internal fun LyricFluidBackdrop(
         state.setCover(art, animate)
     }
 
-    val needsFrames = active && !staticMode && state.artwork.let { it.current != null || it.previous != null }
+    val needsFrames = active && !staticMode && !frozen && state.artwork.let { it.current != null || it.previous != null }
     LaunchedEffect(needsFrames, active, staticMode) {
         if (!active || staticMode) state.finishTransition()
         if (needsFrames) {
@@ -82,6 +84,7 @@ internal class LyricFluidState {
     var artwork by mutableStateOf(FluidArtwork(null, null, 0L))
         private set
     val bend = if ((System.nanoTime() and 1L) == 0L) 1f else -1f
+    var frozen = false
 
     fun setCover(art: FluidCover?, animate: Boolean) {
         if (art === artwork.current) return

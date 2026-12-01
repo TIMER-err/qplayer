@@ -97,8 +97,12 @@ class MainActivity : ComponentActivity() {
     private var immersive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
+        disableBarContrastScrim()
         val bridge = app.bridge
         app.hostServices.attach(this)
         // Activity-result launchers must be registered before the activity starts.
@@ -117,17 +121,20 @@ class MainActivity : ComponentActivity() {
             QPlayerTheme(bridge, selectedFont ?: bundledFont) {
                 // System bar icons follow the app's resolved theme, not the OS one.
                 val settings by bridge.settings.state.collectAsState()
+                val lyrics by bridge.lyrics.state.collectAsState()
                 val dark = settings.resolvedDark
-                LaunchedEffect(dark) {
-                    val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
-                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                val effectiveDark = dark || lyrics.lyricsOpen || lyrics.temperaOpen
+                LaunchedEffect(effectiveDark) {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    bars.isAppearanceLightStatusBars = !effectiveDark
+                    bars.isAppearanceLightNavigationBars = !effectiveDark
+                    disableBarContrastScrim()
                 }
                 // Fullscreen in landscape and on the two dedicated lyric surfaces.
                 // The navigation bar and cutout insets still protect their controls.
-                val lyrics by bridge.lyrics.state.collectAsState()
                 val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                 val wantImmersive = landscape || lyrics.lyricsOpen || lyrics.temperaOpen
-                LaunchedEffect(wantImmersive, dark) { applyImmersive(wantImmersive) }
+                LaunchedEffect(wantImmersive, effectiveDark) { applyImmersive(wantImmersive) }
                 // Every system back press goes through the shell's back order; with
                 // nothing left to close it asks the host to move the task back.
                 BackHandler { bridge.navigation.pressBack() }
@@ -305,6 +312,14 @@ class MainActivity : ComponentActivity() {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (on) bars.hide(WindowInsetsCompat.Type.statusBars()) else bars.show(WindowInsetsCompat.Type.statusBars())
+        disableBarContrastScrim()
+    }
+
+    private fun disableBarContrastScrim() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
     }
 
     /**

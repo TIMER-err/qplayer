@@ -10,18 +10,22 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.shell.NoticeStackState
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.coroutines.coroutineContext
@@ -90,6 +94,11 @@ fun LyricPage(
         motion.slide > 0.001f && lyricEase(motion.slide) < 0.78f
     } }
     val viewport = remember { LyricAnchor() }
+    var overlayWarm by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(600L)
+        overlayWarm = true
+    }
 
     val input = when {
         lyrics.lyricsOpen -> Modifier.blockPointerInputBelow()
@@ -102,17 +111,29 @@ fun LyricPage(
             if (scene.interpolatesProgress || shown || lyrics.lyricsOpen) {
                 scene.content(playback, lyrics, bridge, motion)
             }
-            if (shown || lyrics.lyricsOpen) {
+            if (overlayWarm || shown || lyrics.lyricsOpen) {
                 val insets = system.insets
-                CompositionLocalProvider(LocalLyricInteractive provides lyrics.lyricsOpen) {
-                    LyricOverlay(
-                        bridge = bridge,
-                        motion = motion,
-                        toasts = toasts,
-                        topPad = if (system.hostWindow.available) 6.dp else insets.top.dp + 6.dp,
-                        onCloseRequested = onCloseRequested,
-                        modifier = Modifier.padding(start = insets.left.dp, end = insets.right.dp),
-                    )
+                val overlayVisible = shown || lyrics.lyricsOpen
+                Box(
+                    Modifier.fillMaxSize().layout { measurable, constraints ->
+                        if (!overlayVisible) {
+                            layout(constraints.maxWidth, constraints.maxHeight) {}
+                        } else {
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                    },
+                ) {
+                    CompositionLocalProvider(LocalLyricInteractive provides lyrics.lyricsOpen) {
+                        LyricOverlay(
+                            bridge = bridge,
+                            motion = motion,
+                            toasts = toasts,
+                            topPad = if (system.hostWindow.available) 6.dp else if (insets.top > 0f) insets.top.dp + 6.dp else 12.dp,
+                            onCloseRequested = onCloseRequested,
+                            modifier = Modifier.padding(start = insets.left.dp, end = insets.right.dp),
+                        )
+                    }
                 }
             }
             if (coverInFlight) LyricCoverFlight(viewport, Modifier.matchParentSize())

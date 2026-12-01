@@ -56,12 +56,15 @@ internal fun LyricFluidRuntime(
     val layer = if (staticMode) null else rememberGraphicsLayer().apply {
         compositingStrategy = CompositingStrategy.Offscreen
     }
+    val frameCache = remember { FluidFrameCache() }
     Box(modifier.graphicsLayer().drawWithCache {
         val filter = if (saturation == 1f) null else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(saturation)
         })
-        val dw = (size.width * .5f).roundToInt().coerceAtLeast(1)
-        val dh = (size.height * .5f).roundToInt().coerceAtLeast(1)
+        val maxDim = maxOf(size.width, size.height).coerceAtLeast(1f)
+        val renderScale = minOf(0.5f, 512f / maxDim)
+        val dw = (size.width * renderScale).roundToInt().coerceAtLeast(1)
+        val dh = (size.height * renderScale).roundToInt().coerceAtLeast(1)
         val halfSize = IntSize(dw, dh)
         onDrawBehind {
             if (size.width > 0f && size.height > 0f) {
@@ -76,13 +79,27 @@ internal fun LyricFluidRuntime(
                             time, state.bend, fraction, filter)
                     }
                 } else {
-                    // The DrawScope overload in Compose 1.13.0-rc01 passes the live scope
-                    // as its own density delegate. Use the independent composition values.
-                    layer.record(density, direction, halfSize) {
-                        drawIntoCanvas {
-                            painter.draw(it, dw.toFloat(), dh.toFloat(), artwork.current, previous,
-                                time, state.bend, fraction, filter)
+                    val ready = painter.isReady()
+                    val reuse = state.frozen &&
+                        frameCache.artwork === artwork &&
+                        frameCache.size == halfSize &&
+                        frameCache.style == style &&
+                        frameCache.saturation == saturation &&
+                        frameCache.programReady == ready
+                    if (!reuse) {
+                        // The DrawScope overload in Compose 1.13.0-rc01 passes the live scope
+                        // as its own density delegate. Use the independent composition values.
+                        layer.record(density, direction, halfSize) {
+                            drawIntoCanvas {
+                                painter.draw(it, dw.toFloat(), dh.toFloat(), artwork.current, previous,
+                                    time, state.bend, fraction, filter)
+                            }
                         }
+                        frameCache.artwork = artwork
+                        frameCache.size = halfSize
+                        frameCache.style = style
+                        frameCache.saturation = saturation
+                        frameCache.programReady = ready
                     }
                     scale(size.width / dw, size.height / dh, Offset.Zero) { drawLayer(layer) }
                 }
@@ -91,11 +108,21 @@ internal fun LyricFluidRuntime(
     })
 }
 
+private class FluidFrameCache {
+    var artwork: FluidArtwork? = null
+    var size = IntSize.Zero
+    var style = -1
+    var saturation = -1f
+    var programReady = false
+}
+
 private class FluidRuntimePainter(private val style: Int) {
     private val paint = Paint()
     private var normal by mutableStateOf<Program?>(null)
     private var fade by mutableStateOf<Program?>(null)
     private var textures by mutableStateOf(Textures(null, null))
+
+    fun isReady(): Boolean = normal != null
 
     suspend fun prepareProgram(fading: Boolean) {
         if ((if (fading) fade else normal) != null) return

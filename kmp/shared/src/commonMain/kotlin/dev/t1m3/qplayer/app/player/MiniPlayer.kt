@@ -183,6 +183,7 @@ fun MiniPlayer(
         if (transition != null) SideEffect {
             transition.barRadius = radius
             transition.barUsesGlass = liquidGlass && backdrop != null
+            transition.coverCircle = liquidGlass
         }
 
         // The VolumePopup closes when the bar is resized or moves.

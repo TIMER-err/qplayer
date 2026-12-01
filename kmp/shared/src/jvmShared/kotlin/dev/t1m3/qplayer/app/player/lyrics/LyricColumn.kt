@@ -18,6 +18,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -34,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toIntSize
 import dev.t1m3.qplayer.app.LyricRenderTimeline
@@ -123,11 +126,12 @@ internal fun LyricColumn(
     val edgeBlur = settings.bool("lyricEdgeBlur")
     val blurRadius = with(density) { (pointSize * .11f).dp.toPx() }
     val blurEffect = remember(blurRadius, edgeBlur) {
-        if (edgeBlur) BlurEffect(blurRadius, blurRadius, TileMode.Decal).takeIf { it.isSupported() } else null
+        if (edgeBlur) BlurEffect(blurRadius * 0.5f, blurRadius * 0.5f, TileMode.Decal).takeIf { it.isSupported() } else null
     }
     val recorded = if (blurEffect != null) rememberGraphicsLayer() else null
     val blurred = if (blurEffect != null) rememberGraphicsLayer().apply { renderEffect = blurEffect } else null
     val bands = remember { EdgeBands() }
+    val layerCache = remember { LyricLayerCache() }
 
     Canvas(
         Modifier.offset(left, top).width(width).height(height)
@@ -217,18 +221,39 @@ internal fun LyricColumn(
         if (now == 0L || size.height <= 0f) return@Canvas
         player.step(now, frame.positionMs - lyricOffsetMs, frame.seekRevision, size.height / yScale, spring, edgeBlur)
         if (recorded == null || blurred == null) {
+            layerCache.timeline = null
             val fallbackBlur = if (edgeBlur) blurRadius else 0f
             player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, fallbackBlur)
         } else {
             val layerSize = size.toIntSize()
-            recorded.record(density, direction, layerSize) {
-                player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, 0f)
+            val inTransition = motion.slide > 0.001f && motion.slide < 0.999f
+            val canFreeze = inTransition && layerCache.timeline === current.timeline && layerCache.size == layerSize
+            if (!canFreeze) {
+                recorded.record(density, direction, layerSize) {
+                    player.draw(this, ink, spring, zoom, glow, shadow, textWidth, padding, 0f)
+                }
+                val blurSize = IntSize((layerSize.width / 2).coerceAtLeast(1), (layerSize.height / 2).coerceAtLeast(1))
+                blurred.record(density, direction, blurSize) {
+                    scale(
+                        scaleX = blurSize.width.toFloat() / layerSize.width,
+                        scaleY = blurSize.height.toFloat() / layerSize.height,
+                        pivot = Offset.Zero,
+                    ) {
+                        drawLayer(recorded)
+                    }
+                }
+                layerCache.timeline = current.timeline
+                layerCache.size = layerSize
             }
             bands.update(player.sharpTop, player.sharpBottom, size.height)
-            blurred.record(density, direction, layerSize) { drawLayer(recorded) }
             bands.draw(this, recorded, blurred)
         }
     }
+}
+
+private class LyricLayerCache {
+    var timeline: LyricRenderTimeline? = null
+    var size = IntSize.Zero
 }
 
 private class PreparedColumn(val timeline: LyricRenderTimeline, val width: Int, val playback: LyricColumnPlayback)
@@ -284,7 +309,15 @@ private class EdgeBands {
         val bounds = androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size)
         val canvas = drawContext.canvas
         canvas.saveLayer(bounds, paint)
-        drawLayer(blur)
+        if (blur.size.width > 0 && blur.size.height > 0 &&
+            (blur.size.width != size.width.toInt() || blur.size.height != size.height.toInt())
+        ) {
+            scale(size.width / blur.size.width, size.height / blur.size.height, Offset.Zero) {
+                drawLayer(blur)
+            }
+        } else {
+            drawLayer(blur)
+        }
         drawRect(blurMask, blendMode = BlendMode.DstIn)
         canvas.restore()
         canvas.saveLayer(bounds, paint)

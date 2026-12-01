@@ -90,6 +90,7 @@ private fun JvmLyricBody(
             }
         }
 
+        val inTransition by remember(motion) { derivedStateOf { motion.slide > 0.001f && motion.slide < 0.999f } }
         LyricFluidBackdrop(
             cover = cover,
             trackKey = trackKey,
@@ -98,6 +99,7 @@ private fun JvmLyricBody(
             saturation = settings.int(SettingsCatalog.BG_SATURATION_KEY, 100),
             modifier = Modifier.fillMaxSize().lyricBackdropTransition(),
             active = active,
+            frozen = inTransition,
         )
         val centered by remember(motion, targetWide, active) {
             derivedStateOf { if (active) motion.fullWidth >= .5f else targetWide }

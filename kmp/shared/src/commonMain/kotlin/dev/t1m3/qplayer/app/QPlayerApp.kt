@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -225,10 +226,12 @@ fun QPlayerApp(
                 val overlay = nav.currentOverlay
                 val rootEnabled = overlay == null && !lyrics.lyricsOpen
                 val backdrop = if (liquidGlass) rememberLayerBackdrop() else null
+                val lyricFullyOpen by remember(lyricMotion) { derivedStateOf { lyricMotion.slide >= 0.999f } }
 
                 // ---- the page layer (recorded for the glass chrome when it is on) -------
                 Box(
                     Modifier.fillMaxSize()
+                        .keepAlive(!lyricFullyOpen)
                         .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                         .background(colors.background),
                 ) {
@@ -330,7 +333,7 @@ fun QPlayerApp(
                     backdrop = backdrop,
                     onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                     onQueueRequested = nav::openQueue,
-                    modifier = Modifier.offset(x = miniX, y = miniY).width(miniWidth),
+                    modifier = Modifier.offset(x = miniX, y = miniY).width(miniWidth).keepAlive(!lyricFullyOpen),
                 )
 
                 if (!wide) {
@@ -342,7 +345,8 @@ fun QPlayerApp(
                         backdrop = backdrop,
                         onNavigate = nav::switchToIndex,
                         modifier = Modifier.align(Alignment.BottomStart)
-                            .padding(start = railRight, end = insets.right),
+                            .padding(start = railRight, end = insets.right)
+                            .keepAlive(!lyricFullyOpen),
                     )
                 }
 
