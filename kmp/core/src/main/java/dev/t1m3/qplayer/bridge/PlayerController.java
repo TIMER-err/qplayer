@@ -11066,7 +11066,15 @@ public final class PlayerController {
         CompletableFuture<Void> catalogStopped = pluginCatalog.cancelPendingOperations();
         // Let listening reports settle off the owner thread, without blocking exit
         // indefinitely on a slow provider.
-        reports.completeOnTimeout(null, 1500, TimeUnit.MILLISECONDS).join();
+        try {
+            reports.get(1500, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException error) {
+            Logger.warn("plugin scrobble timed out during shutdown");
+        } catch (java.util.concurrent.ExecutionException error) {
+            Logger.warn("plugin scrobble failed during shutdown: {}", safeMessage(error));
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
         CompletableFuture<Void> hostStopped = pluginHostApi.cancelPendingOperations();
         try {
             admissionStopped.join();
