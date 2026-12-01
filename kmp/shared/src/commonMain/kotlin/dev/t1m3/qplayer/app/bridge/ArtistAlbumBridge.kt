@@ -48,8 +48,6 @@ data class AlbumDetailState(
     val publishYear: String = "",
     val loading: Boolean = false,
     val tracks: List<SongItem> = emptyList(),
-    val canDownload: Boolean = false,
-    val downloading: Boolean = false,
     val subscribed: Boolean = false,
     val subscriptionAvailable: Boolean = false,
     val subscriptionEnabled: Boolean = false,
@@ -73,6 +71,5 @@ interface ArtistAlbumBridge {
 
     /** Plays [AlbumDetailState.tracks] from [index]. */
     fun playAlbumTrack(index: Int)
-    fun downloadAlbum()
     fun toggleAlbumSubscription()
 }

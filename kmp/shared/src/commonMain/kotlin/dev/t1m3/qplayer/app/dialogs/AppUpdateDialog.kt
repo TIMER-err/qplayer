@@ -17,25 +17,20 @@ import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.PageHost
 
 /**
- * `AppUpdateDialog.qml`: the app's own new-version prompt. Opens on every
- * `updatePromptRevision` while an update is available (so Settings > 检查更新 reopens it);
- * the release notes sit on a raised panel inside the dialog body.
+ * The app's new-version prompt. A pending result survives Activity recreation,
+ * while a new check can reopen a prompt the user already closed.
  */
 @Composable
 internal fun AppUpdateDialog(host: PageHost) {
     val bridge = host.bridge
     val update by bridge.system.state.collectDerived { it.update }
-    var shown by remember { mutableStateOf(false) }
-
-    OnEvent(update.promptRevision) {
-        if (bridge.system.state.value.update.available) shown = true
-    }
+    var dismissRequested by remember(update.promptRevision) { mutableStateOf(false) }
 
     val notes = update.notes
     val canInstallSilently = update.windowsSilentAvailable && update.progress < 0
     MiuixDialog(
-        show = shown,
-        onDismissRequest = { shown = false },
+        show = update.promptPending && !dismissRequested,
+        onDismissRequest = { dismissRequested = true },
         title = bridge.text("update.app.title"),
         icon = "system_update",
         text = bridge.text("update.app.body", update.version) +

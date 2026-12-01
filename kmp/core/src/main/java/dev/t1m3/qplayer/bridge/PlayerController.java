@@ -787,7 +787,6 @@ public final class PlayerController {
     public final Property<Boolean> albumSubscribed = new Property<>(false);
     private final Property<Boolean> albumSubscriptionKnown = new Property<>(false);
     private final Property<Boolean> albumSubscriptionBusy = new Property<>(false);
-    public final Property<Boolean> albumDownloadBusy = new Property<>(false);
     private long albumRequestGeneration;
     private long albumSubscriptionGeneration;
     private long albumMutationGeneration;
@@ -1900,7 +1899,7 @@ public final class PlayerController {
             showToast(I18n.tr("toast.download.started"));
             Track track = trackForDownload(mediaId, known);
             String level = sanitizeDownloadQuality(quality, playLevel);
-            return withSongDestination(destination -> downloadRemoteAudio(destination, id, track, level, true))
+            return withSongDestination(destination -> downloadRemoteAudio(destination, id, track, level))
                     .whenComplete((result, failure) -> {
                         if (failure != null) showToast(I18n.tr("toast.download.failed", safeMessage(failure)));
                     })
@@ -1936,22 +1935,20 @@ public final class PlayerController {
     }
 
     private CompletableFuture<SongDownload.Result> downloadRemoteAudio(
-            SongDownload.Session saver, MediaId id, Track track, String level, boolean report) {
+            SongDownload.Session saver, MediaId id, Track track, String level) {
         return pluginProviders.resolveStream(id, level).handle((stream, error) -> {
             if (error != null || stream == null || stream.url == null || stream.url.isEmpty()) {
-                if (report) {
-                    showToast(I18n.tr("toast.download.failed", error != null
-                            ? safeMessage(error) : I18n.tr("toast.download.noStream")));
-                }
+                showToast(I18n.tr("toast.download.failed", error != null
+                        ? safeMessage(error) : I18n.tr("toast.download.noStream")));
                 return CompletableFuture.completedFuture(SongDownload.Result.FAILED);
             }
             if (stream.trial) {
-                if (report) showToast(I18n.tr("toast.download.trialOnly"));
+                showToast(I18n.tr("toast.download.trialOnly"));
                 return CompletableFuture.completedFuture(SongDownload.Result.FAILED);
             }
             CompletableFuture<SongDownload.Result> saved =
                     saveRemoteAudio(saver, id, track, stream.url, stream.headers, stream.mimeType);
-            if (report) saved.whenComplete((result, failure) -> {
+            saved.whenComplete((result, failure) -> {
                 if (failure == null) showToast(I18n.tr(switch (result) {
                     case SAVED -> "toast.download.done";
                     case SKIPPED -> "toast.download.skipped";
@@ -2272,16 +2269,14 @@ public final class PlayerController {
     /** QML calls this when the app-update dialog closes, releasing the hold. */
     public void appUpdatePromptClosed() {
         synchronized (ControllerLock.MONITOR) {
-            appUpdatePromptDismissed = true;
+            updatePromptPending.set(false);
             publishPluginUpdatePrompt();
         }
     }
 
-    private volatile boolean appUpdatePromptDismissed;
-
     private void publishPluginUpdatePrompt() {
         if (Boolean.TRUE.equals(pluginUpdateAvailable.peek())) return;
-        if (Boolean.TRUE.equals(updateAvailable.peek()) && !appUpdatePromptDismissed) return;
+        if (Boolean.TRUE.equals(updatePromptPending.peek())) return;
         List<PluginCatalogEntry> entries = pluginCatalogEntries.peek();
         if (entries == null) return;
         for (PluginCatalogEntry entry : entries) {
@@ -4018,10 +4013,11 @@ public final class PlayerController {
     /** True once a newer release than the running version is found; QML watches it
      *  to pop the update dialog. */
     public final Property<Boolean> updateAvailable = new Property<>(false);
+    /** A detected update remains pending even if the host recreates the UI. */
+    public final Property<Boolean> updatePromptPending = new Property<>(false);
     /** Bumped every time a newer release is published, including when
-     *  {@link #updateAvailable} was already true. A UI that reacts to value
-     *  changes would otherwise never reopen a dismissed dialog from
-     *  Settings > 检查更新. */
+     * {@link #updateAvailable} was already true. A second manual check can
+     * reopen the prompt, including while the previous prompt is closing. */
     public final Property<Integer> updatePromptRevision = new Property<>(0);
     /** The newer release's version (tag without the leading "v"). */
     public final Property<String> updateVersion = new Property<>("");
@@ -4209,7 +4205,6 @@ public final class PlayerController {
                             ReleaseUpdateChecker.Update release = update.get();
                             post(
                                     () -> {
-                                        if (manual) appUpdatePromptDismissed = false;
                                         updateApkRaw = release.assetUrl();
                                         updateUrl = release.browserUrl();
                                         updateVersion.set(release.version());
@@ -4219,6 +4214,7 @@ public final class PlayerController {
                                                         release.version(), release.assetUrl()));
                                         updateAvailable.set(true);
                                         updatePromptRevision.set(updatePromptRevision.peek() + 1);
+                                        updatePromptPending.set(true);
                                     });
                         } catch (Exception error) {
                             if (appShuttingDown) return;
@@ -9073,48 +9069,6 @@ public final class PlayerController {
             }));
         }
     }
-
-    public boolean canDownloadOpenAlbum() {
-        return songSave != null
-                && providerForMediaHas(openSourceAlbumId.peek(), ProviderCapability.RESOLVE_STREAM);
-    }
-
-    public void downloadOpenAlbum() {
-        synchronized (ControllerLock.MONITOR) {
-            if (!canDownloadOpenAlbum() || albumDownloadBusy.peek() || sourceAlbumTracks.peek().isEmpty()) return;
-            List<Song> songs = sourceAlbumTracks.peek();
-            String quality = sanitizeDownloadQuality(playLevel, "");
-            String title = albumName.peek();
-            String cover = albumCoverPath.peek();
-            albumDownloadBusy.set(true);
-            showToast(I18n.tr("toast.download.started"));
-            withSongDestination(destination -> {
-                CompletableFuture<AlbumDownloadCount> saved =
-                        CompletableFuture.completedFuture(new AlbumDownloadCount(0, 0));
-                for (Song song : songs) {
-                    Track track = toTrackPlugin(song);
-                    if (track.album == null || track.album.isEmpty()) track.album = title;
-                    if (track.coverUrl == null || track.coverUrl.isEmpty()) track.coverUrl = cover;
-                    saved = saved.thenCompose(count -> downloadRemoteAudio(destination, MediaId.parse(song.id),
-                            track, quality, false).handle((ok, error) -> {
-                        if (error != null) Logger.warn("album track download failed: {}", safeMessage(error));
-                        return new AlbumDownloadCount(
-                                count.saved() + (ok == SongDownload.Result.SAVED ? 1 : 0),
-                                count.skipped() + (ok == SongDownload.Result.SKIPPED ? 1 : 0));
-                    }));
-                }
-                return saved;
-            }).whenComplete((count, error) -> post(() -> {
-                albumDownloadBusy.set(false);
-                if (error != null) showToast(I18n.tr("toast.download.failed", safeMessage(error)));
-                else if (count.skipped() > 0) showToast(I18n.tr("toast.album.downloadResultSkipped",
-                        count.saved(), songs.size(), count.skipped()));
-                else showToast(I18n.tr("toast.album.downloadResult", count.saved(), songs.size()));
-            }));
-        }
-    }
-
-    private record AlbumDownloadCount(int saved, int skipped) {}
 
     public void openMediaPlaylist(String mediaId) {
         synchronized (ControllerLock.MONITOR) {

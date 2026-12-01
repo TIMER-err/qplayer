@@ -75,7 +75,7 @@ fun MiuixMenu(
             popupPositionProvider = if (point == null) ListPopupDefaults.DropdownPositionProvider
                 else ListPopupDefaults.ContextMenuPositionProvider,
             alignment = if (point == null) Align.End else Align.TopStart,
-            enableWindowDim = false,
+            enableWindowDim = true,
             onDismissRequest = onDismissRequest,
             onDismissFinished = {
                 submenu = null

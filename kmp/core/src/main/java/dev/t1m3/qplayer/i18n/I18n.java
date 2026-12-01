@@ -104,8 +104,23 @@ public final class I18n {
 
     /** The language the platform locale asks for, if QPlayer has it. */
     public static String systemLanguage() {
-        Locale locale = Locale.getDefault();
-        return "zh".equalsIgnoreCase(locale.getLanguage()) ? "zh_CN" : "en_US";
+        return systemLanguage(Locale.getDefault());
+    }
+
+    static String systemLanguage(Locale locale) {
+        return switch (locale.getLanguage()) {
+            case "zh" -> switch (locale.getScript()) {
+                case "Hant" -> "zh_TW";
+                case "Hans" -> FALLBACK;
+                default -> switch (locale.getCountry()) {
+                    case "TW", "HK", "MO" -> "zh_TW";
+                    default -> FALLBACK;
+                };
+            };
+            case "ja" -> "ja_JP";
+            case "es" -> "es_ES";
+            default -> "en_US";
+        };
     }
 
     private String lookup(String key) {

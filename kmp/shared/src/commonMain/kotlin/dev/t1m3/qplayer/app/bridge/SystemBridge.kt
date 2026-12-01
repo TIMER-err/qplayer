@@ -32,11 +32,13 @@ data class CredentialState(
  * App self-update.
  *
  * @property available / version / notes `updateAvailable` / `updateVersion` / `updateNotes`.
- * @property promptRevision open the update dialog (`updatePromptRevision`).
+ * @property promptPending show the prompt even when it was published before the UI was created.
+ * @property promptRevision distinguishes a new prompt from one that is already closing.
  * @property progress -1 idle, 0..100 downloading, -2 failed (`updateProgress`).
  */
 data class AppUpdateState(
     val available: Boolean = false,
+    val promptPending: Boolean = false,
     val promptRevision: Long = 0L,
     val version: String = "",
     val notes: String = "",

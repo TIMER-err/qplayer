@@ -613,10 +613,14 @@ public final class SettingsCore implements LyricSettings {
 
     private void applyLanguage() {
         int choice = intOf(SettingsCatalog.LANGUAGE_KEY);
-        I18n.instance().setLanguage(
-                choice == SettingsCatalog.LANGUAGE_ZH_CN ? "zh_CN"
-                : choice == SettingsCatalog.LANGUAGE_EN_US ? "en_US"
-                : I18n.systemLanguage());
+        I18n.instance().setLanguage(switch (choice) {
+            case SettingsCatalog.LANGUAGE_ZH_CN -> "zh_CN";
+            case SettingsCatalog.LANGUAGE_EN_US -> "en_US";
+            case SettingsCatalog.LANGUAGE_ZH_TW -> "zh_TW";
+            case SettingsCatalog.LANGUAGE_JA_JP -> "ja_JP";
+            case SettingsCatalog.LANGUAGE_ES_ES -> "es_ES";
+            default -> I18n.systemLanguage();
+        });
     }
 
     private void applyLyricConfig() {

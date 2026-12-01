@@ -26,7 +26,6 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -98,13 +97,11 @@ public class PluginUpdateHomeRefreshTest {
     }
 
     @Test
-    public void singleAndAlbumDownloadsShareNamesAndPinFolderAndQuality() throws Exception {
+    public void singleSongDownloadSavesAudioAndLyrics() throws Exception {
         String oldBase = AppDirs.base();
         String oldCacheBase = AppDirs.cacheBase();
         Path base = temporaryFolder.newFolder("download-profile").toPath();
         Path firstFolder = base.resolve("Music/QPlayer");
-        Path nextFolder = base.resolve("other");
-        AtomicReference<Path> selected = new AtomicReference<>(firstFolder);
         AtomicInteger transfers = new AtomicInteger();
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         PlayerController controller = null;
@@ -115,10 +112,7 @@ public class PluginUpdateHomeRefreshTest {
             controller = active;
             byte[] audio = "test audio".getBytes(StandardCharsets.UTF_8);
             http.createContext("/song.mp3", exchange -> {
-                if (transfers.incrementAndGet() == 2) {
-                    selected.set(nextFolder);
-                    active.setPlayLevel("standard");
-                }
+                transfers.incrementAndGet();
                 try {
                     exchange.sendResponseHeaders(200, audio.length);
                     exchange.getResponseBody().write(audio);
@@ -128,8 +122,7 @@ public class PluginUpdateHomeRefreshTest {
             });
             http.start();
             active.setSongSave(() -> CompletableFuture.completedFuture(
-                    SongDownload.folder(selected.get(), file -> {})));
-            active.setPlayLevel("lossless");
+                    SongDownload.folder(firstFolder, file -> {})));
             String url = "http://127.0.0.1:" + http.getAddress().getPort() + "/song.mp3";
             install(active, packageFile("download.qplug", "1.0.0", "Songs", manifest -> {
                 manifest.capabilities.addAll(List.of("resolveStream", "lyrics", "albumDetails"));
@@ -137,30 +130,21 @@ public class PluginUpdateHomeRefreshTest {
                 manifest.networkDomains = List.of("127.0.0.1");
             }, "", """
                 resolveStream: function(args) {
-                  if (args.id !== '1' && args.quality !== 'lossless') throw new Error('changed quality');
                   return { url: '%s', mimeType: 'audio/mpeg' };
                 },
                 lyrics: function() {
                   return { assets: [{ format: 'lrc', text: '[00:01.00]Test lyrics' }] };
                 },
                 albumDetails: function() {
-                  return { id: '1', name: 'Fixture Album',
-                           songs: [{id:'1', title:'First'}, {id:'2', title:'Second'}, {id:'3', title:'Third'}] };
+                  return { id: '1', name: 'Fixture Album', songs: [{id:'1', title:'First'}] };
                 }
                 """.formatted(url)), "1.0.0");
             active.openMediaAlbum("fixture:album:1");
-            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 3);
-
+            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 1);
             assertTrue(active.downloadMediaSongAtQuality("fixture:song:1", "standard").get(5, TimeUnit.SECONDS));
-            active.downloadOpenAlbum();
-            awaitUi(active, () -> !active.albumDownloadBusy.peek());
-
-            assertEquals(3, transfers.get()); // The album did not transfer the already saved first track.
-            for (String name : List.of("First", "Second", "Third")) {
-                assertEquals("test audio", Files.readString(firstFolder.resolve(name + ".mp3")));
-                assertEquals("[00:01.00]Test lyrics", Files.readString(firstFolder.resolve(name + ".lrc")));
-            }
-            assertFalse(Files.exists(nextFolder));
+            assertEquals(1, transfers.get());
+            assertEquals("test audio", Files.readString(firstFolder.resolve("First.mp3")));
+            assertEquals("[00:01.00]Test lyrics", Files.readString(firstFolder.resolve("First.lrc")));
         } finally {
             http.stop(0);
             if (controller != null) lifecycle.close(controller);

@@ -103,11 +103,14 @@ public final class SettingsCatalog {
     public static final int PAGE_TRANSITION_SLIDE_VERTICAL = 3;
     public static final int PAGE_TRANSITION_NONE = 4;
 
-    /** UI language: 0 follows the platform, 1 zh_CN, 2 en_US. */
+    /** Persistent language indices; append new languages without moving existing choices. */
     public static final String LANGUAGE_KEY = "language";
     public static final int LANGUAGE_SYSTEM = 0;
     public static final int LANGUAGE_ZH_CN = 1;
     public static final int LANGUAGE_EN_US = 2;
+    public static final int LANGUAGE_ZH_TW = 3;
+    public static final int LANGUAGE_JA_JP = 4;
+    public static final int LANGUAGE_ES_ES = 5;
     /** Interface zoom in percent, multiplied with the display's own scale. */
     public static final String UI_SCALE_KEY = "uiScale";
     public static final int UI_SCALE_DEFAULT = 100;
@@ -162,7 +165,8 @@ public final class SettingsCatalog {
         // ---- 外观 -----------------------------------------------------------
         out.add(SettingSpec.dropdown(LANGUAGE_KEY, APPEARANCE, "settings.language.title",
                         LANGUAGE_SYSTEM, "settings.language.system",
-                        "settings.language.zhCN", "settings.language.enUS")
+                        "settings.language.zhCN", "settings.language.enUS", "settings.language.zhTW",
+                        "settings.language.jaJP", "settings.language.esES")
                 .group("interface")
                 .build());
         out.add(SettingSpec.segmented("darkMode", APPEARANCE, "settings.darkMode.title", MODE_SYSTEM,

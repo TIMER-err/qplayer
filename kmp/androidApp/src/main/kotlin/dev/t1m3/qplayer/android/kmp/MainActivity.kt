@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (!startupDone) startupFrame = StartupFrame(window.decorView)
+        if (!startupPermissionsRequested) startupFrame = StartupFrame(window.decorView)
     }
 
     override fun onStart() {
@@ -210,6 +210,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onPostResume() {
         super.onPostResume()
+        // The release check must not wait for the permission dialog or window focus.
+        if (!startupUpdateCheckStarted && !isDebuggable()) {
+            startupUpdateCheckStarted = true
+            val controller = app.bridge.controller
+            app.ownerTasks.execute { controller.checkForUpdate() }
+        }
         startupResumed = true
         maybeRunStartup()
     }
@@ -246,13 +252,10 @@ class MainActivity : ComponentActivity() {
     private fun maybeRunStartup() {
         if (startupFrame?.drawn != true || !startupResumed || !hasWindowFocus() || isFinishing) return
         startupFrame = null
-        if (startupDone) return
-        startupDone = true
+        if (startupPermissionsRequested) return
+        startupPermissionsRequested = true
         requestStartupPermissions()
-        val app = app
         val controller = app.bridge.controller
-        // Only release builds check for app updates on their own.
-        if (!isDebuggable()) app.ownerTasks.execute { controller.checkForUpdate() }
         app.ownerTasks.execute { controller.refreshPluginCatalog() }
     }
 
@@ -388,7 +391,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val DEBUG_ACTION = "dev.t1m3.qplayer.DEBUG"
 
-        /** Startup permission requests, update and plugin-catalog checks run once per process. */
-        var startupDone = false
+        var startupPermissionsRequested = false
+        var startupUpdateCheckStarted = false
     }
 }

@@ -92,26 +92,6 @@ fun AlbumDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                             enabled = trackCount > 0,
                             cornerRadius = Ui.radiusFull,
                         )
-                        if (album.canDownload) {
-                            val label = bridge.text("album.downloadAll")
-                            val enabled = trackCount > 0 && !album.downloading
-                            if (showActionIcons) {
-                                MiuixButton(
-                                    text = label,
-                                    onClick = bridge.artistAlbum::downloadAlbum,
-                                    icon = "download",
-                                    type = ButtonType.FilledTonal,
-                                    enabled = enabled,
-                                    cornerRadius = Ui.radiusFull,
-                                )
-                            } else {
-                                GlyphIconButton(
-                                    "download", bridge.artistAlbum::downloadAlbum,
-                                    modifier = Modifier.semantics { contentDescription = label },
-                                    type = IconButtonType.FilledTonal, enabled = enabled,
-                                )
-                            }
-                        }
                         if (album.subscriptionAvailable) {
                             val label = bridge.text(if (album.subscribed) "album.unsubscribe" else "album.subscribe")
                             val icon = if (album.subscribed) "bookmark" else "bookmark_border"

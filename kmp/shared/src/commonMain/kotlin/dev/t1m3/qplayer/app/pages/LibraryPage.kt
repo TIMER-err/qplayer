@@ -1,5 +1,10 @@
 package dev.t1m3.qplayer.app.pages
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -105,7 +110,6 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         LibraryTab.LocalPlaylists -> library.localPlaylistCount > 0
         LibraryTab.SavedAlbums -> false
     }
-    val fabClearance = if (canCreate) Ui.space4 + 60.dp else 0.dp
 
     // First visit: the chrome draws first, the grid/list is built 300 ms later (skeleton meanwhile).
     var gridLoaded by remember { mutableStateOf(false) }
@@ -221,15 +225,25 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         // ---- content ----
         val contentTop = Ui.space1 + Ui.pillHeight + Ui.space2
         val contentHeight = max(0.dp, maxHeight - contentTop)
-        val trailingInset = host.bottomContentInset + fabClearance
+        val bottomInset = host.bottomContentInset
         val myList = library.myPlaylists
         val mineVisible = loggedIn || hasPlaylists
         val customOrder = library.sortMode == LibrarySortMode.CUSTOM
-        Box(Modifier.offset(y = contentTop).fillMaxWidth().height(contentHeight)) {
-            val localGridState = rememberVirtualListState()
-            val localListState = rememberVirtualListState()
-            val gridState = rememberVirtualListState()
-            val listState = rememberVirtualListState()
+        val localGridState = rememberVirtualListState()
+        val localListState = rememberVirtualListState()
+        val gridState = rememberVirtualListState()
+        val listState = rememberVirtualListState()
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier.offset(y = contentTop).fillMaxWidth().height(contentHeight),
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(140)) },
+            label = "Library tab",
+        ) { contentTab ->
+            val showLocal = contentTab == LibraryTab.LocalPlaylists
+            val showMyPlaylists = contentTab == LibraryTab.MyPlaylists
+            val showSavedAlbums = contentTab == LibraryTab.SavedAlbums
+            val reserveFab = showLocal || (showMyPlaylists && creatableSources.isNotEmpty())
+            val trailingInset = bottomInset + if (reserveFab) Ui.space4 + 60.dp else 0.dp
             if (showLocal && !listView && gridLoaded) {
                 PlaylistGrid(
                     bridge = bridge, playlists = library.localPlaylists, onOpen = openLocalPlaylist,

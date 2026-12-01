@@ -33,6 +33,7 @@ internal class ControllerSystemBridge(private val core: ControllerBridge) : Syst
             ),
             update = AppUpdateState(
                 available = c.updateAvailable.peek() == true,
+                promptPending = c.updatePromptPending.peek() == true,
                 promptRevision = (c.updatePromptRevision.peek() ?: 0).toLong(),
                 version = c.updateVersion.peek().orEmpty(),
                 notes = c.updateNotes.peek().orEmpty(),
