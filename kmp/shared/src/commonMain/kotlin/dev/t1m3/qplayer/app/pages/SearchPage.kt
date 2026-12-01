@@ -67,7 +67,7 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
     val bridge = host.bridge
     val search = bridge.search
     val colors = Ui.colors
-    val state by search.state.collectDerived { it }
+    val state = search.state.collectDerived { it }.value
     val visible = rootTabVisible(host, RootTab.Search)
     val mode = state.mode
 
@@ -203,10 +203,9 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
                         onDownloadClicked = { recordCurrentSearch() },
                     )
                     SearchMode.ALBUM -> ResultGrid(
-                        count = state.albums.size, grid = grid, pad = pad, state = albumState,
-                        bottomInset = host.bottomContentInset, alpha = reveal, keyOf = { "a$it-" + state.albums[it].id },
-                    ) { i ->
-                        val album = state.albums[i]
+                        results = state.albums, grid = grid, pad = pad, state = albumState,
+                        bottomInset = host.bottomContentInset, alpha = reveal, idOf = { it.id },
+                    ) { album ->
                         AlbumCard(
                             bridge = bridge, album = album, tile = grid.tile,
                             onClick = { bridge.navigation.openMediaAlbum(album.id) },
@@ -214,10 +213,9 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
                         )
                     }
                     SearchMode.ARTIST -> ResultGrid(
-                        count = state.artists.size, grid = grid, pad = pad, state = artistState,
-                        bottomInset = host.bottomContentInset, alpha = reveal, keyOf = { "r$it-" + state.artists[it].id },
-                    ) { i ->
-                        val artist = state.artists[i]
+                        results = state.artists, grid = grid, pad = pad, state = artistState,
+                        bottomInset = host.bottomContentInset, alpha = reveal, idOf = { it.id },
+                    ) { artist ->
                         ArtistCard(
                             bridge = bridge, artist = artist, tile = grid.tile,
                             onClick = { bridge.navigation.openMediaArtist(artist.id) },
@@ -250,10 +248,9 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
                             requestMoreIfNeeded()
                         }
                         ResultGrid(
-                            count = state.playlists.size, grid = grid, pad = pad, state = playlistState,
-                            bottomInset = host.bottomContentInset, alpha = reveal, keyOf = { "p$it-" + state.playlists[it].id },
-                        ) { i ->
-                            val playlist = state.playlists[i]
+                            results = state.playlists, grid = grid, pad = pad, state = playlistState,
+                            bottomInset = host.bottomContentInset, alpha = reveal, idOf = { it.id },
+                        ) { playlist ->
                             PlaylistCard(
                                 bridge = bridge, playlist = playlist, tile = grid.tile,
                                 onClick = {
@@ -348,29 +345,34 @@ private fun runSearchNowFor(search: dev.t1m3.qplayer.app.bridge.SearchBridge, mo
  * `pad + j·(tile + colGap)`, with a scroll bar above the bottom inset.
  */
 @Composable
-private fun ResultGrid(
-    count: Int,
+private fun <T> ResultGrid(
+    results: List<T>,
     grid: CardGrid,
     pad: Dp,
     state: LazyListState,
     bottomInset: Dp,
     alpha: Float,
-    keyOf: (Int) -> String,
-    card: @Composable (Int) -> Unit,
+    idOf: (T) -> String,
+    card: @Composable (T) -> Unit,
 ) {
-    val rows = grid.rows(count)
+    // Lazy layout may ask for keys before recomposition. Count, keys and
+    // cards must all use the same published list, not read live search state.
+    val count = results.size
     ScrollBarLazyColumn(
         Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
         trackPadding = PaddingValues(bottom = bottomInset),
         state = state,
         contentPadding = PaddingValues(top = Ui.space2, bottom = bottomInset),
     ) {
-        items(rows, key = { r -> keyOf(r * grid.cols) }) { r ->
+        items(grid.rows(count), key = { row ->
+            val first = row * grid.cols
+            "$first-${idOf(results[first])}"
+        }, contentType = { "searchResultRow" }) { r ->
             Box(Modifier.fillMaxWidth().height(grid.stride)) {
                 for (j in 0 until grid.cols) {
                     val i = r * grid.cols + j
                     if (i >= count) break
-                    Box(Modifier.offset(x = pad + (grid.tile + grid.colGap) * j)) { card(i) }
+                    Box(Modifier.offset(x = pad + (grid.tile + grid.colGap) * j)) { card(results[i]) }
                 }
             }
         }
