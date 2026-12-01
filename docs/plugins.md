@@ -151,6 +151,8 @@ native IDs, not canonical IDs.
 | `songDetails` | `{ids}` (at most 500) → song array (at most 500) |
 | `playlistDetails` | `{id}` → Playlist |
 | `artistDetails`, `albumDetails` | `{id}` → Artist/Album |
+| `artistSongs` | `{id,cursor,limit}` → song page in the provider's all-songs order |
+| `songComments` | `{id,sort,cursor,limit}` → `{items,nextCursor,totalCount?,supportsLatest?}` |
 | `recent` | `{limit}` (1–500) → song array (at most 500) |
 | `userPlaylists` | `{limit}` (1–500) → playlist array (at most 500) |
 | `savedAlbums` | `{cursor, limit}` (1–100) → `{items, nextCursor}`. Returns saved album summaries for the signed-in account. Requires `account` and `albumDetails` for the library entry. |
@@ -164,7 +166,7 @@ native IDs, not canonical IDs.
 | `playlistMutation` | `{operation,playlistId,songIds,name?}` → success, or the separate `create` form below |
 | `playlistReorder` | `{playlistId,songIds}` → success |
 | `playlistCover` | `{playlistId,imageBase64,filename,mimeType}` → success |
-| `scrobble` | `{id,playedMs,durationMs,completed}` → ignored result |
+| `scrobble` | `{id,playedMs,durationMs,completed,phase?}` → ignored result |
 | `heartRecommendation` | `{songId,playlistId,limit}` (1–500) → song array (at most 500) |
 | `share` | `{id,kind}` → nonempty string used as the share URL/text |
 | `matchSong` | Accepted capability, but no current host caller or defined argument/result parser |
@@ -173,6 +175,20 @@ For `savedAlbums`, the first request uses an empty cursor. Return an empty `next
 on the last page. The host passes other cursor values back unchanged.
 Album subscription handlers must return a boolean. Reject failed status lookups
 instead of reporting `false`. Return `true` only when a mutation succeeds.
+
+For `artistSongs` and `songComments`, start with an empty cursor. Return the next
+cursor as an opaque string, or an empty string at the end. The host stops if a
+response repeats the request cursor. Artist detail `songs` are the popular
+tracks, not the first page of `artistSongs`.
+
+For `songComments`, `sort` is `hot` or `latest`. Set `supportsLatest` to `false`
+if the source does not provide latest-first sorting. Each item has `content` and
+may include `id`, `author`, `avatarUrl`, `timeMs`, `timeText`, `likeCount`, `liked`,
+`ipLocation`, `replyToAuthor`, and `replyToContent`.
+
+For `scrobble`, `phase: "start"` reports a playback start with `playedMs: 0`.
+`phase: "finish"` reports the end or interruption of that playback, without
+repeating the start. Older hosts omit `phase` and send one report at the end.
 
 For other boolean mutations, return `true`/`false` or `{success:true}`/`{success:false}`.
 The `like` list accepts fewer than 100,000 distinct nonempty IDs; reaching
