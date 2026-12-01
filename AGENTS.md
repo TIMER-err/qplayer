@@ -53,6 +53,15 @@ On NixOS run desktop builds and the app inside `nix-shell shell.nix`; see
   APIs that need an X display, such as AWT windows, the AWT clipboard, or rasterized
   composable tray icons.
 
+## 本地化文本
+
+适用于 `.lang` 文件和 `kmp/core/src/main/resources/lang/*.properties` 中的界面文本。
+
+- 使用简洁、正式、完整的表达，不用缩写、简称或省字来压缩文案。同一功能在标签、设置和提示中使用同一个名称。
+- 设置说明优先写清开启或关闭后的实际效果。仅在影响使用时补充前置权限、平台限制、重启要求或其他适用条件。不要重复标题，也不要说明内部实现。
+- 短提示直接写明结果或下一步，如「已关闭屏幕常亮」。避免括注，不加句末句号，不用分号。必要的并列使用自然的逗号或换行。
+- 只修改不符合规范或与实际行为不符的文本，不批量改写其余内容。同步相关语言版本，保留资源键、`{0}` 等格式参数和必要的转义。
+
 ## Native desktop and verification
 
 The desktop distribution is a native executable, not a bundled JVM. Nucleus

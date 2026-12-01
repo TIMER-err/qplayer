@@ -54,7 +54,7 @@ ships as a GraalVM native image and needs no Java installation.
 <p align="center">
   Thank you to everyone supporting the continued development of QPlayer.<br><br>
   <a href="https://ifdian.net/a/TIMER_err"><img src="https://img.shields.io/badge/Afdian-Sponsor%20QPlayer-946CE6?style=for-the-badge&amp;logo=afdian&amp;logoColor=white" width="300" alt="Sponsor QPlayer on Afdian"></a><br><br>
-  <a href="https://ifdian.net/a/TIMER_err"><img src="https://raw.githubusercontent.com/TIMER-err/qplayer/out/sponsor/afdian-sponsor.svg" width="180" alt="Afdian sponsors"></a>
+  <a href="https://ifdian.net/a/TIMER_err"><img src="https://raw.githubusercontent.com/TIMER-err/qplayer/out/sponsor/afdian-sponsor.svg" width="540" alt="Afdian sponsors"></a>
 </p>
 
 ## Features
