@@ -121,6 +121,7 @@ public final class MprisControls implements DesktopMediaControls {
          *  hand-managing a builder struct and a pile of variadic calls. */
         Pointer g_variant_parse(Pointer type, String text, Pointer limit, Pointer endptr,
                                 Pointer[] error);
+        void g_variant_unref(Pointer value);
         double g_variant_get_double(Pointer value);
         boolean g_variant_get_boolean(Pointer value);
         Pointer g_variant_get_string(Pointer value, Pointer length);
@@ -529,19 +530,24 @@ public final class MprisControls implements DesktopMediaControls {
     }
 
     private void emitPlayerProperties(String properties) {
-        Pointer params = parse("('" + IFACE_PLAYER + "', " + properties + ", @as [])");
-        if (params != null) {
-            gio.g_dbus_connection_emit_signal(connection, null, OBJECT_PATH, IFACE_PROPS,
-                    "PropertiesChanged", params, new Pointer[1]);
-        }
+        emitSignal(IFACE_PROPS, "PropertiesChanged",
+                "('" + IFACE_PLAYER + "', " + properties + ", @as [])");
     }
 
     private void emitSeeked(long positionUs) {
         if (!registered || connection == null) return;
-        Pointer params = parse("(int64 " + positionUs + ",)");
-        if (params != null) {
-            gio.g_dbus_connection_emit_signal(connection, null, OBJECT_PATH, IFACE_PLAYER,
-                    "Seeked", params, new Pointer[1]);
+        emitSignal(IFACE_PLAYER, "Seeked", "(int64 " + positionUs + ",)");
+    }
+
+    private void emitSignal(String iface, String name, String body) {
+        Pointer params = parse(body);
+        if (params == null) return;
+        try {
+            gio.g_dbus_connection_emit_signal(connection, null, OBJECT_PATH, iface,
+                    name, params, null);
+        } finally {
+            // g_variant_parse returns a full reference; GDBus only takes floating ones.
+            glib.g_variant_unref(params);
         }
     }
 

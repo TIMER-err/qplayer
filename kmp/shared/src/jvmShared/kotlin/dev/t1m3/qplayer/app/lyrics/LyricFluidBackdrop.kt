@@ -8,19 +8,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import dev.t1m3.qplayer.lyric.AMLLMeshGradient
 import dev.t1m3.qplayer.util.Logger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 
 internal const val FLUID_PIXI = 0
 internal const val FLUID_MESH = 1
 internal const val FLUID_CLASSIC = 2
+private const val HIDDEN_COVER_WARMUP_MS = 300L
 
 @Composable
 internal fun LyricFluidBackdrop(
@@ -37,15 +41,21 @@ internal fun LyricFluidBackdrop(
     state.frozen = frozen
     val selectedStyle = if (style in FLUID_PIXI..FLUID_CLASSIC) style else FLUID_MESH
     val transitionDuration by rememberUpdatedState(if (selectedStyle == FLUID_MESH) 550_000_000L else 600_000_000L)
+    val visible by rememberUpdatedState(active)
     val animate by rememberUpdatedState(active && !staticMode)
     val decoder = remember { Dispatchers.Default.limitedParallelism(1) }
     LaunchedEffect(cover, trackKey) {
-        val art = if (cover == null || cover.isEmpty()) null else withContext(decoder) {
-            try {
-                FluidCover.decode(cover, trackKey)
-            } catch (error: RuntimeException) {
-                Logger.warn("Unable to prepare lyric cover: {}", error.message)
-                null
+        val art = cover?.takeIf { it.isNotEmpty() }?.let { encoded ->
+            // Warm the settled track, not every intermediate track while the page is closed.
+            // Opening the page wakes the same request immediately.
+            if (!visible) withTimeoutOrNull(HIDDEN_COVER_WARMUP_MS) { snapshotFlow { visible }.first { it } }
+            withContext(decoder) {
+                try {
+                    FluidCover.decode(encoded, trackKey)
+                } catch (error: RuntimeException) {
+                    Logger.warn("Unable to prepare lyric cover: {}", error.message)
+                    null
+                }
             }
         }
         state.setCover(art, animate)

@@ -12,16 +12,13 @@ import androidx.compose.ui.graphics.skiaShader
 import dev.t1m3.qplayer.lyric.AMLLMeshGradient
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.BlendMode
-import org.jetbrains.skia.Canvas as SkiaCanvas
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
-import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
-import org.jetbrains.skia.SurfaceProps
 import org.jetbrains.skia.VertexMode
 import top.yukonga.miuix.kmp.shader.RuntimeShader
 import top.yukonga.miuix.kmp.shader.asSkikoRuntimeShader
@@ -36,24 +33,31 @@ internal actual fun PlatformLyricFluidBackdrop(
 
 internal actual fun decodeFluidThumbnail(encoded: ByteArray): IntArray? {
     val size = FLUID_TEXTURE_SIZE
-    val info = fluidImageInfo()
+    val info = fluidImageInfo().withColorAlphaType(ColorAlphaType.PREMUL)
     Image.makeFromEncoded(encoded).use { source ->
         Bitmap().use { thumb ->
             if (!thumb.allocPixels(info)) return null
-            SkiaCanvas(thumb, SurfaceProps()).use { canvas ->
-                canvas.clear(FLUID_NEUTRAL)
-                canvas.drawImageRect(source, Rect.makeWH(source.width.toFloat(), source.height.toFloat()),
-                    Rect.makeWH(size.toFloat(), size.toFloat()), SamplingMode.LINEAR, null, true)
-            }
+            // The 32px result is reused; caching the full source raster is not useful.
+            val scaled = thumb.peekPixels()?.use { pixels ->
+                source.scalePixels(pixels, SamplingMode.LINEAR, false)
+            } ?: false
+            if (!scaled) return null
             val rgba = thumb.readPixels(info) ?: return null
             return IntArray(size * size) { i ->
                 val j = i * 4
-                (0xff shl 24) or ((rgba[j].toInt() and 255) shl 16) or
-                    ((rgba[j + 1].toInt() and 255) shl 8) or (rgba[j + 2].toInt() and 255)
+                val inverseAlpha = 255 - (rgba[j + 3].toInt() and 255)
+                // Composite the premultiplied sample over the same opaque neutral backdrop.
+                val r = compositeFluidChannel(rgba[j], FLUID_NEUTRAL ushr 16, inverseAlpha)
+                val g = compositeFluidChannel(rgba[j + 1], FLUID_NEUTRAL ushr 8, inverseAlpha)
+                val b = compositeFluidChannel(rgba[j + 2], FLUID_NEUTRAL, inverseAlpha)
+                FLUID_NEUTRAL and -0x1000000 or (r shl 16) or (g shl 8) or b
             }
         }
     }
 }
+
+private fun compositeFluidChannel(source: Byte, background: Int, inverseAlpha: Int): Int =
+    (source.toInt() and 255) + ((background and 255) * inverseAlpha + 127) / 255
 
 private fun fluidImageInfo() = ImageInfo(FLUID_TEXTURE_SIZE, FLUID_TEXTURE_SIZE,
     ColorType.RGBA_8888, ColorAlphaType.OPAQUE, ColorSpace.sRGB)
