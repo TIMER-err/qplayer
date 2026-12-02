@@ -1351,7 +1351,7 @@ public class PlayerControllerPlaybackTest {
             controller.playQueueIndex(1);
             assertTrue("the outgoing track's lyrics must be cleared",
                     controller.lyrics.peek().isEmpty());
-            assertFalse("hold the lyric layout while the next track's lyrics load",
+            assertTrue("show the cover while the next track's lyrics load",
                     controller.lyricsCoverOnly.peek());
 
             release.countDown();

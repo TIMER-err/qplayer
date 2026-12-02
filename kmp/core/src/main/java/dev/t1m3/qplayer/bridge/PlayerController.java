@@ -3601,17 +3601,11 @@ public final class PlayerController {
                 });
     }
 
-    /**
-     * Blank the column for a new track WITHOUT declaring "no lyrics" yet.
-     *
-     * <p>Holding the previous {@link #lyricsCoverOnly} avoids jumping to the centred
-     * cover layout while the next track's lyrics are still loading.</p>
-     */
+    /** Show the cover as soon as the outgoing track's lyrics stop applying. */
     void clearLyricsPending() {
         lyrics.set(Collections.emptyList());
         lyricIndex.set(-1);
-        // Deliberately NOT touching lyricsCoverOnly: keep the previous layout until the
-        // loader publishes an answer (including empty lyrics) or publishNoLyricsIfPending runs.
+        lyricsCoverOnly.set(true);
         wakeRenderer();
     }
 
