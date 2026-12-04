@@ -98,6 +98,7 @@ internal fun FilterField(
     enabled: Boolean,
     width: Dp,
     modifier: Modifier = Modifier,
+    label: String = bridge.text("playlist.searchInside"),
 ) {
     val colors = Ui.colors
     TextField(
@@ -106,12 +107,25 @@ internal fun FilterField(
         modifier = modifier.width(width),
         colors = TextFieldDefaults.textFieldColors(backgroundColor = colors.surfaceRaised, labelColor = colors.textSecondary),
         cornerRadius = Ui.radiusXl,
-        label = bridge.text("playlist.searchInside"),
+        label = label,
         enabled = enabled,
         singleLine = true,
         leadingIcon = {
             Glyph("search", Modifier.padding(start = 16.dp, end = 8.dp), size = 22.dp, color = colors.textSecondary)
         },
+        trailingIcon = if (text.isNotEmpty() && enabled) {
+            {
+                GlyphIconButton(
+                    icon = "close",
+                    onClick = { onTextChange("") },
+                    modifier = Modifier.padding(end = 6.dp),
+                    width = 36.dp,
+                    height = 36.dp,
+                    iconSize = 18.dp,
+                    contentColor = colors.textSecondary,
+                )
+            }
+        } else null,
     )
 }
 
