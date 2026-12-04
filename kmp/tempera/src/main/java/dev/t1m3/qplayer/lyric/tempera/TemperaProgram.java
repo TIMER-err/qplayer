@@ -631,10 +631,20 @@ public final class TemperaProgram {
                         .collect(Collectors.toList())
                     : outsideSlice;
             List<String> watermarkPool = new ArrayList<>();
+            List<String> fallbackWatermarkPool = new ArrayList<>();
             for (TemperaTypes.Segment s : decorPool) {
                 if (s.isWordLike) {
-                    watermarkPool.add(s.text);
+                    String cleaned = TemperaHeroWord.cleanWord(s.text);
+                    if (!cleaned.isEmpty()) {
+                        fallbackWatermarkPool.add(cleaned);
+                        if (TemperaHeroWord.isContentWord(cleaned)) {
+                            watermarkPool.add(cleaned);
+                        }
+                    }
                 }
+            }
+            if (watermarkPool.isEmpty()) {
+                watermarkPool = fallbackWatermarkPool;
             }
             TemperaTypes.DecorSpec decor = buildDecorSpec(
                     kind, shotKind, seed + ":" + paragraphIndex + ":" + shotIndex + ":decor",
