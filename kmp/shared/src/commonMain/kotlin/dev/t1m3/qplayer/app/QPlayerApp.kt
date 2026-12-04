@@ -353,7 +353,7 @@ fun QPlayerApp(
                     liquidGlass = liquidGlass,
                     onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                     onQueueRequested = nav::openQueue,
-                    modifier = miniBounds,
+                    modifier = miniBounds.keepAlive(!lyricFullyOpen),
                 )
 
                 // Now playing grows from the placed MiniPlayer, independently of the page preset.
