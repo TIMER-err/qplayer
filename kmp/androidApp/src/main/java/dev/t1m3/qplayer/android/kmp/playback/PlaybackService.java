@@ -176,10 +176,34 @@ public final class PlaybackService extends Service {
         if (intent != null && ACTION_TOGGLE_OVERLAY_LOCK.equals(intent.getAction())) {
             OverlayLyricWindow.toggleLocked();
         }
+        String action = intent != null ? intent.getAction() : null;
+        boolean widgetControl = PlaybackWidget.isControl(action);
         PlayerController c = controller;
+        if (widgetControl && c == null) {
+            // A launcher click may cold-start the process. Promote before restoring
+            // the controller, which can read the saved queue and load plugins.
+            startForeground(NOTIF_ID, buildNotification(null, false, null, 0));
+            c = ((QPlayerKmpApplication) getApplication()).getBridge().getController();
+        }
         if (c != null) {
             c.setPlaybackListener(selfListener);
             if (lyricon != null) lyricon.bind(c);
+        }
+        if (widgetControl && c != null) {
+            PlaybackSnapshot snapshot = c.playbackSnapshot();
+            if (snapshot.track() == null) {
+                // A fresh install has nothing to control. Don't leave an idle service.
+                startForeground(NOTIF_ID, buildNotification(null, false, null, 0));
+                PlaybackWidget.update(this, snapshot, null, false);
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            // These controller methods already dispatch their mutations to its owner.
+            switch (action) {
+                case PlaybackWidget.PREVIOUS -> c.prev();
+                case PlaybackWidget.TOGGLE -> c.toggle();
+                case PlaybackWidget.NEXT -> c.next();
+            }
         }
         try {
             refresh();
@@ -229,6 +253,7 @@ public final class PlaybackService extends Service {
         // hold at all if this method never runs (see onTaskRemoved / the crash
         // handler in QPlayerKmpApplication for the paths where it might not).
         clearNotification();
+        refreshWidgets(this, false);
         super.onDestroy();
     }
 
@@ -245,6 +270,16 @@ public final class PlaybackService extends Service {
 
     public static boolean isRunning() {
         return instance != null;
+    }
+
+    /** Launcher refreshes must not create a player or start playback. Main thread only. */
+    public static void refreshWidgets(Context context, boolean force) {
+        PlayerController c = controller;
+        PlaybackSnapshot snapshot = c != null ? c.playbackSnapshot() : null;
+        PlaybackService live = instance;
+        Bitmap art = live != null && snapshot != null && snapshot.track() != null
+                && live.artworkVersion == snapshot.track().artwork() ? live.artwork : null;
+        PlaybackWidget.update(context, snapshot, art, force);
     }
 
     /** Rebuild the media notification if this service is already foregrounded.
@@ -276,6 +311,7 @@ public final class PlaybackService extends Service {
         destroyLyricon();
         OverlayLyricWindow.detach();
         clearNotification();
+        refreshWidgets(this, false);
         stopSelf();
         super.onTaskRemoved(rootIntent);
     }
@@ -354,6 +390,7 @@ public final class PlaybackService extends Service {
         // from the background, which previously left controls stuck after a pause).
         // The notification is dismissible (setOngoing not set) and STOP fully exits.
         startForeground(NOTIF_ID, n);
+        PlaybackWidget.update(this, snapshot, art, false);
         if (lyricon != null) lyricon.push();
         OverlayLyricWindow.tick(c);
     }

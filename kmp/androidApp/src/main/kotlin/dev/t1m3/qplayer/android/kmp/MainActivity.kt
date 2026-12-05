@@ -49,6 +49,7 @@ import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
 import dev.t1m3.qplayer.android.kmp.lyrics.AndroidTemperaGraphics
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
+import dev.t1m3.qplayer.android.kmp.playback.PlaybackService
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
         AndroidFilePickers.register(this)
         // Removing the task clears the playback listener; a new activity reinstalls it.
         app.attachPlaybackService(bridge.controller)
+        PlaybackService.refreshWidgets(this, false)
         registerDebugReceiver()
         setContent {
             val bundledFont = rememberUiFontFamily { file, weight -> Font(file, weight) }
