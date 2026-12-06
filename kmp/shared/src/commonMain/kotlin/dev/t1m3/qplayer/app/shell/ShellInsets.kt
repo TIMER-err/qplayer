@@ -16,4 +16,5 @@ data class ShellInsets(
     val top: Dp = 0.dp,
     val right: Dp = 0.dp,
     val bottom: Dp = 0.dp,
+    val cornerRadius: Dp = 0.dp,
 )

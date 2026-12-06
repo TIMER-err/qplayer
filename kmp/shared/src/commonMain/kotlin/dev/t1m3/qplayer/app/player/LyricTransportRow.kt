@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -16,6 +15,7 @@ import dev.t1m3.qplayer.app.bridge.PlayMode
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.IconButtonType
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.components.pop
 import dev.t1m3.qplayer.app.components.rememberPop
 import dev.t1m3.qplayer.app.design.Ui
@@ -41,9 +41,18 @@ private fun lyricButtonSize(width: Dp): Dp {
  * hugging prev and like hugging next. Buttons shrink when even a zero gap would
  * overflow the row; the row is as tall as the play button.
  */
+private data class TransportState(
+    val playing: Boolean,
+    val playMode: Int,
+    val currentLiked: Boolean,
+    val currentLikeable: Boolean,
+)
+
 @Composable
 fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: Dp = 18.dp) {
-    val playback by bridge.playback.state.collectAsState()
+    val playback by bridge.playback.state.collectDerived {
+        TransportState(it.playing, it.playMode, it.currentLiked, it.currentLikeable)
+    }
     val interactive = LocalLyricInteractive.current
     val pausePop = rememberPop()
     val likePop = rememberPop()

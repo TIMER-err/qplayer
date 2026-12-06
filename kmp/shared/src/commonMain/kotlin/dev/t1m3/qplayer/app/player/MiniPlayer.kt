@@ -49,6 +49,7 @@ import dev.t1m3.qplayer.app.components.CoverImage
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.IconButtonType
 import dev.t1m3.qplayer.app.components.MarqueeText
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.components.pop
 import dev.t1m3.qplayer.app.components.rememberPop
 import dev.t1m3.qplayer.app.design.Ui
@@ -152,14 +153,12 @@ internal fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val bridge = host.bridge
-    val playback by bridge.playback.state.collectAsState()
+    val playback by bridge.playback.state.collectDerived { it.copy(positionMs = 0L) }
+    val lyricsOpen by bridge.lyrics.state.collectDerived { it.lyricsOpen }
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()
     val desktopVolume = system.isDesktop
 
-    val target = if (playback.durationMs > 0) {
-        (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
-    } else 0f
     val progress = rememberMiniProgress(playback.loading)
     val sweeping = playback.loading || progress.sweeping
     fun seekTo(ratio: Float) {
@@ -208,11 +207,11 @@ internal fun MiniPlayer(
             if (glassCompact) {
                 val ringOutset = 3.dp
                 ProgressRing(
-                    value = target,
                     sweeping = sweeping,
                     progress = progress,
                     coverSize = coverSize,
                     durationMs = playback.durationMs,
+                    active = !lyricsOpen,
                     playback = bridge.playback,
                     onLyricsRequested = onLyricsRequested,
                     modifier = Modifier.offset(coverX - ringOutset, coverY - ringOutset)
@@ -274,14 +273,14 @@ internal fun MiniPlayer(
                     modifier = Modifier.offset(clusterX + clusterW - 44.dp, clusterY + 2.dp).lyricSource(LyricPart.Next),
                 )
                 if (!liquidGlass) {
-                    SeekBar(
-                        value = target * progress.settled,
+                    CompactProgressBar(
+                        playback = bridge.playback,
+                        durationMs = playback.durationMs,
+                        active = !lyricsOpen,
+                        progress = progress,
+                        sweeping = sweeping,
                         onSeek = ::seekTo,
                         modifier = Modifier.offset(18.dp, h - 9.dp).width(w - 36.dp).height(8.dp).miniPlayerFade(),
-                        sweeping = sweeping,
-                        sweepPhase = { progress.phase },
-                        trackHeight = 2.dp,
-                        showThumb = false,
                     )
                 }
             }
@@ -293,7 +292,7 @@ internal fun MiniPlayer(
                 WideTransport(
                     width = wideW,
                     height = h,
-                    target = target,
+                    active = !lyricsOpen,
                     progress = progress,
                     sweeping = sweeping,
                     onSeek = ::seekTo,
@@ -331,12 +330,14 @@ internal fun MiniPlayer(
                     MarqueeText(
                         text = playback.title.ifEmpty { bridge.text("player.idle") },
                         style = uiText(Ui.textHeadline, color = Ui.colors.textPrimary),
+                        scrollingEnabled = !lyricsOpen,
                     )
                 },
                 second = {
                     MarqueeText(
                         text = playback.artist,
                         style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                        scrollingEnabled = !lyricsOpen,
                     )
                 },
             )
@@ -399,7 +400,7 @@ private fun CenteredPair(
 private fun WideTransport(
     width: Dp,
     height: Dp,
-    target: Float,
+    active: Boolean,
     progress: MiniProgress,
     sweeping: Boolean,
     onSeek: (Float) -> Unit,
@@ -407,7 +408,7 @@ private fun WideTransport(
     modifier: Modifier,
 ) {
     val bridge = host.bridge
-    val playback by bridge.playback.state.collectAsState()
+    val playback by bridge.playback.state.collectDerived { it.copy(positionMs = 0L) }
     var scrub by remember { mutableStateOf<Float?>(null) }
     val playPop = rememberPop()
     val likePop = rememberPop()
@@ -461,24 +462,77 @@ private fun WideTransport(
         )
 
         val timeStyle = uiText(Ui.textMicro, color = Ui.colors.textTertiary)
-        Box(Modifier.offset(0.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
-            BasicText(
-                text = Ui.formatTime(scrub?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs),
-                style = timeStyle.copy(textAlign = TextAlign.End),
-                maxLines = 1,
-            )
-        }
-        SeekBar(
-            value = target * progress.settled,
-            onSeek = onSeek,
-            modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp).miniPlayerFade(),
+        WideProgressRow(
+            playback = bridge.playback,
+            durationMs = playback.durationMs,
+            active = active,
+            width = width,
+            progress = progress,
             sweeping = sweeping,
-            sweepPhase = { progress.phase },
+            scrub = scrub,
             onScrub = { scrub = it },
+            onSeek = onSeek,
+            timeStyle = timeStyle,
         )
-        Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
-            BasicText(text = Ui.formatTime(playback.durationMs), style = timeStyle, maxLines = 1)
-        }
+    }
+}
+
+@Composable
+private fun CompactProgressBar(
+    playback: PlaybackBridge,
+    durationMs: Long,
+    active: Boolean,
+    progress: MiniProgress,
+    sweeping: Boolean,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier,
+) {
+    val target by playback.state.collectDerived {
+        if (!active || durationMs <= 0L) 0f else (it.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    }
+    SeekBar(
+        value = target * progress.settled,
+        onSeek = onSeek,
+        modifier = modifier,
+        sweeping = sweeping,
+        sweepPhase = { progress.phase },
+        trackHeight = 2.dp,
+        showThumb = false,
+    )
+}
+
+@Composable
+private fun WideProgressRow(
+    playback: PlaybackBridge,
+    durationMs: Long,
+    active: Boolean,
+    width: Dp,
+    progress: MiniProgress,
+    sweeping: Boolean,
+    scrub: Float?,
+    onScrub: (Float?) -> Unit,
+    onSeek: (Float) -> Unit,
+    timeStyle: androidx.compose.ui.text.TextStyle,
+) {
+    val positionMs by playback.state.collectDerived { if (active) it.positionMs else 0L }
+    val target = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    Box(Modifier.offset(0.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
+        BasicText(
+            text = Ui.formatTime(scrub?.let { (it * durationMs).toLong() } ?: positionMs),
+            style = timeStyle.copy(textAlign = TextAlign.End),
+            maxLines = 1,
+        )
+    }
+    SeekBar(
+        value = target * progress.settled,
+        onSeek = onSeek,
+        modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp).miniPlayerFade(),
+        sweeping = sweeping,
+        sweepPhase = { progress.phase },
+        onScrub = onScrub,
+    )
+    Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
+        BasicText(text = Ui.formatTime(durationMs), style = timeStyle, maxLines = 1)
     }
 }
 
@@ -488,15 +542,18 @@ private fun WideTransport(
  */
 @Composable
 private fun ProgressRing(
-    value: Float,
     sweeping: Boolean,
     progress: MiniProgress,
     coverSize: Dp,
     durationMs: Long,
+    active: Boolean,
     playback: PlaybackBridge,
     onLyricsRequested: () -> Unit,
     modifier: Modifier,
 ) {
+    val value by playback.state.collectDerived {
+        if (!active || durationMs <= 0L) 0f else (it.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+    }
     val track = Ui.colors.textPrimary.copy(alpha = 0.20f)
     val arc = Ui.colors.accent
     val duration by rememberUpdatedState(durationMs)

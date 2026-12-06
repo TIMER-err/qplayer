@@ -75,6 +75,16 @@ internal fun LyricColumn(
     val ink = remember(measurer) { LyricInk(measurer) }
     DisposableEffect(ink) { onDispose { ink.close() } }
     LaunchedEffect(ink) { ink.prepareShader() }
+    val latestVisible by rememberUpdatedState(visible)
+    LaunchedEffect(ink) {
+        var seen = LyricInkTrim.generation.value
+        LyricInkTrim.generation.collect { gen ->
+            if (gen != seen) {
+                seen = gen
+                if (!latestVisible) ink.clearRasters()
+            }
+        }
+    }
     val family = LocalLyricFontFamily.current
     val weight = lyricFontWeight(settings.int("lyricFontWeight", 2))
     val zoom = !settings.has("lyricScale") || settings.bool("lyricScale")
@@ -152,6 +162,7 @@ internal fun LyricColumn(
                         val change = event.changes.firstOrNull() ?: continue
                         if (change.isConsumed || abs(change.scrollDelta.x) > abs(change.scrollDelta.y)) continue
                         player.queueWheel(change.scrollDelta.y)
+                        frame.interactionTick++
                         change.consume()
                     }
                 }
@@ -165,6 +176,7 @@ internal fun LyricColumn(
                     player.scroll.pointerCancel()
                     player.stopWheel()
                     player.pressing = true
+                    frame.interactionTick++
                     var dragged = false
                     var released = false
                     try {
@@ -188,6 +200,7 @@ internal fun LyricColumn(
                             }
                             if (dragged) {
                                 player.scroll.pointerMove(y, System.nanoTime())
+                                frame.interactionTick++
                                 change.consume()
                             }
                         }
@@ -195,6 +208,7 @@ internal fun LyricColumn(
                         player.pressing = false
                         if (dragged) {
                             if (released) player.scroll.pointerUp(System.nanoTime()) else player.scroll.pointerCancel()
+                            frame.interactionTick++
                         }
                     }
                     if (released && !dragged) {
@@ -218,7 +232,7 @@ internal fun LyricColumn(
     ) {
         val now = frame.now
         val yScale = density.density
-        if (now == 0L || size.height <= 0f) return@Canvas
+        if (now == 0L || size.height <= 0f || frame.show <= 0.001f) return@Canvas
         player.step(now, frame.positionMs - lyricOffsetMs, frame.seekRevision, size.height / yScale, spring, edgeBlur)
         if (recorded == null || blurred == null) {
             layerCache.timeline = null

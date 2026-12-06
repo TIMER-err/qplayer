@@ -17,6 +17,9 @@ import dev.t1m3.qplayer.android.kmp.playback.PlaybackService
 import dev.t1m3.qplayer.android.kmp.settings.PrefsSettingsStore
 import dev.t1m3.qplayer.android.kmp.update.UpdateInstaller
 import dev.t1m3.qplayer.app.ControllerBridge
+import dev.t1m3.qplayer.app.configureCoilImageLoader
+import dev.t1m3.qplayer.app.player.lyrics.LyricInkTrim
+import dev.t1m3.qplayer.app.trimCoilMemoryCache
 import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.bridge.UpdateTarget
 import dev.t1m3.qplayer.library.CoverScaler
@@ -112,6 +115,7 @@ class QPlayerKmpApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        configureCoilImageLoader(this)
         // Credential protection must exist before anything reads stored credentials,
         // including a playback service the system restarts without an activity.
         AppDirs.setBase(filesDir.absolutePath)
@@ -132,6 +136,15 @@ class QPlayerKmpApplication : Application() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         OverlayLyricWindow.onConfigurationChanged()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            trimCoilMemoryCache(this)
+            LyricInkTrim.requestTrim()
+        }
     }
 
     /**

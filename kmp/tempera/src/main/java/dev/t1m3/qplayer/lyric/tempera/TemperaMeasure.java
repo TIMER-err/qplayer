@@ -12,7 +12,7 @@ import java.util.Map;
  * 得以保留，同时又允许逐字摆放。
  */
 public final class TemperaMeasure {
-    private static final int MEASURE_CACHE_LIMIT = 20000;
+    private static final int MEASURE_CACHE_LIMIT = 4096;
     record TextKey(int weight, float size, String text) { }
 
     private final TemperaGraphics graphics;

@@ -42,6 +42,7 @@ import dev.t1m3.qplayer.lyric.LyricTextLayout
 import dev.t1m3.qplayer.lyric.UnicodeBreaks
 import java.util.LinkedHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
 import kotlin.math.abs
@@ -134,11 +135,15 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
 
     fun prepareShader() { rowShader.value }
 
-    override fun close() {
-        if (rowShader.isInitialized()) rowShader.value?.close()
+    fun clearRasters() {
         for (raster in rasterCache.values) raster.closeTextures()
         rasterCache.clear()
         cachedBytes = 0L
+    }
+
+    override fun close() {
+        if (rowShader.isInitialized()) rowShader.value?.close()
+        clearRasters()
     }
 
     suspend fun prewarm(row: GlyphRow, shadow: Boolean, glow: Boolean) {
@@ -795,9 +800,17 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
     }
 
     private companion object {
-        const val CacheBytes = 24L * 1024 * 1024
+        const val CacheBytes = 12L * 1024 * 1024
         const val TextureSamples = 2
         val DepthSteps = floatArrayOf(0f, 2f, 4f, 6f, 9f, 13f, 19f, 27f)
         val BlurWeights = floatArrayOf(14f / 255f, 62f / 255f, 103f / 255f, 62f / 255f, 14f / 255f)
+    }
+}
+
+/** Signalled by mobile hosts on background memory pressure to evict hidden [LyricInk] rasters. */
+object LyricInkTrim {
+    internal val generation = MutableStateFlow(0L)
+    fun requestTrim() {
+        generation.value += 1L
     }
 }

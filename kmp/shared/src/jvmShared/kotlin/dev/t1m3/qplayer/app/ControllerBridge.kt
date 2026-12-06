@@ -206,6 +206,16 @@ class ControllerBridge(
         }
     }
 
+    @Volatile
+    private var uiActive = true
+
+    /** Called by mobile hosts on foreground/background transitions to throttle idle/background ticks. */
+    fun setUiActive(active: Boolean) {
+        if (uiActive == active) return
+        uiActive = active
+        if (active) onOwner { pumpAndPublish() }
+    }
+
     private fun pumpAndPublish() {
         if (closed) return
         controller.pump()
@@ -228,12 +238,22 @@ class ControllerBridge(
             desktopLyricImpl?.publish()
         }
         scheduledTick?.cancel(false)
-        val active = controller.playing.peek() == true || controller.loading.peek() == true
-        try {
-            val delay = if (active) ACTIVE_TICK_MS else IDLE_TICK_MS
-            scheduledTick = owner.schedule(Runnable { pumpAndPublish() }, delay, TimeUnit.MILLISECONDS)
-        } catch (_: RejectedExecutionException) {
-            // Closing.
+        val playing = controller.playing.peek() == true
+        val loading = controller.loading.peek() == true
+        val lyricsSurface = controller.lyricsOpen.peek() == true || controller.temperaOpen.peek() == true
+        val delay = when {
+            uiActive && (lyricsSurface || loading) -> LYRIC_TICK_MS
+            uiActive && playing -> PLAYBACK_TICK_MS
+            !uiActive && playing -> BACKGROUND_PLAY_TICK_MS
+            uiActive -> IDLE_TICK_MS
+            else -> -1L
+        }
+        if (delay > 0L) {
+            try {
+                scheduledTick = owner.schedule(Runnable { pumpAndPublish() }, delay, TimeUnit.MILLISECONDS)
+            } catch (_: RejectedExecutionException) {
+                // Closing.
+            }
         }
     }
 
@@ -251,8 +271,10 @@ class ControllerBridge(
     }
 
     private companion object {
-        const val ACTIVE_TICK_MS = 50L
-        const val IDLE_TICK_MS = 500L
+        const val LYRIC_TICK_MS = 50L
+        const val PLAYBACK_TICK_MS = 200L
+        const val BACKGROUND_PLAY_TICK_MS = 500L
+        const val IDLE_TICK_MS = 2000L
         const val REPO_URL = "https://github.com/TIMER-err/qplayer"
     }
 }

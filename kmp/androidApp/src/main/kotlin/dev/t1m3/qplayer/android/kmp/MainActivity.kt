@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
+import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
@@ -28,19 +29,24 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -151,12 +157,29 @@ class MainActivity : ComponentActivity() {
                 }
                 // Convert physical safe-area pixels at the same density used to lay out the app.
                 val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                val view = LocalView.current
+                val config = LocalConfiguration.current
+                var cornerRadiusPx by remember { mutableIntStateOf(readScreenCornerRadiusPx(view)) }
+                DisposableEffect(view, config) {
+                    val refresh = { cornerRadiusPx = readScreenCornerRadiusPx(view) }
+                    refresh()
+                    val listener = object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) {
+                            v.post(refresh)
+                        }
+                        override fun onViewDetachedFromWindow(v: View) = Unit
+                    }
+                    view.addOnAttachStateChangeListener(listener)
+                    if (view.isAttachedToWindow) view.post(refresh)
+                    onDispose { view.removeOnAttachStateChangeListener(listener) }
+                }
                 val insets = with(density) {
                     ShellInsets(
                         left = safe.getLeft(this, LayoutDirection.Ltr).toDp(),
                         top = safe.getTop(this).toDp(),
                         right = safe.getRight(this, LayoutDirection.Ltr).toDp(),
                         bottom = safe.getBottom(this).toDp(),
+                        cornerRadius = if (cornerRadiusPx > 0) cornerRadiusPx.toDp() else 0.dp,
                     )
                 }
                 LaunchedEffect(insets) {
@@ -179,10 +202,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        app.bridge.setUiActive(true)
         temperaScene.setActive(true)
     }
 
     override fun onStop() {
+        app.bridge.setUiActive(false)
         temperaScene.setActive(false)
         super.onStop()
     }
@@ -323,6 +348,23 @@ class MainActivity : ComponentActivity() {
             window.isStatusBarContrastEnforced = false
             window.isNavigationBarContrastEnforced = false
         }
+    }
+
+    private fun readScreenCornerRadiusPx(view: View): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val rootInsets = view.rootWindowInsets ?: window.decorView.rootWindowInsets
+            if (rootInsets != null) {
+                val radius = maxOf(
+                    rootInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
+                    rootInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0,
+                    rootInsets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
+                    rootInsets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0,
+                )
+                if (radius > 0) return radius
+            }
+        }
+        val resId = resources.getIdentifier("rounded_corner_radius", "dimen", "android")
+        return if (resId != 0) resources.getDimensionPixelSize(resId) else 0
     }
 
     /**

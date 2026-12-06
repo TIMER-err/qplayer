@@ -11,17 +11,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import dev.t1m3.qplayer.app.ControllerBridge
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.lyric.tempera.TemperaFrame
 import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics
 import dev.t1m3.qplayer.lyric.tempera.TemperaHostPage
 import dev.t1m3.qplayer.lyric.tempera.TemperaTuning
 import dev.t1m3.qplayer.settings.SettingsCatalog
+import kotlinx.coroutines.flow.first
 
 /** Shares the render loop, settings and fade. Each host binds only its native canvas. */
 class JvmTemperaScene<G : TemperaGraphics>(
@@ -47,10 +51,18 @@ class JvmTemperaScene<G : TemperaGraphics>(
             }
         }
         val started = hostActive
+        val playing by bridge.playback.state.collectDerived { it.playing }
+        val latestPlaying by rememberUpdatedState(playing)
+        val staticBg by bridge.settings.state.collectDerived { it.int(SettingsCatalog.BG_MODE_KEY, 0) == 1 }
+        val latestStatic by rememberUpdatedState(staticBg)
         LaunchedEffect(open, started, motion) {
             if (!started) return@LaunchedEffect
-            // The exit still completes while playback is paused.
+            // The exit still completes while playback is paused; active playback runs at native VSync.
             while (hostActive && (open || page.opacity() > 0f)) {
+                if (latestStatic && open && page.opacity() >= 1f && !latestPlaying) {
+                    snapshotFlow { latestPlaying || !latestStatic || !hostActive }.first { it }
+                    continue
+                }
                 withFrameNanos {
                     if (hostActive) {
                         page.advanceFade(open, it)
