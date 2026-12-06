@@ -47,6 +47,13 @@ class JvmTemperaScene<G : TemperaGraphics>(
             }
         }
         val started = hostActive
+        val seedRev = motion.temperaSeedRevision
+        LaunchedEffect(seedRev) {
+            if (seedRev > 0) {
+                page.shuffleSeed()
+                frame = System.nanoTime()
+            }
+        }
         LaunchedEffect(open, started, motion) {
             if (!started) return@LaunchedEffect
             // The exit still completes while playback is paused.
