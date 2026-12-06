@@ -1,6 +1,8 @@
 package dev.t1m3.qplayer.app.player.lyrics
 
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -58,6 +60,11 @@ internal class LyricColumnPlayback(
     private var wheelNotches = 0f
     private var wheelAt = 0L
     var pressing = false
+    var selectedLine = -1
+        private set
+    private var renderedSelectedLine = -1
+    private var selectProgress = 0f
+    private var selectLastNanos = 0L
     var framePosition = 0L
         private set
     var sharpTop = .26f
@@ -68,6 +75,8 @@ internal class LyricColumnPlayback(
     fun resetViewport() {
         scroll.reset()
         motion.reset()
+        clearSelection(immediate = true)
+        selectLastNanos = 0L
         seekRevision = Long.MIN_VALUE
         lastFrame = 0L
         bandTop = Float.NaN
@@ -76,6 +85,32 @@ internal class LyricColumnPlayback(
     }
 
     fun timeAt(screenY: Float): Long = scroll.timeAtScreenY(screenY, prepared.lines, tops, heights)
+
+    fun selectLine(index: Int) {
+        selectedLine = if (index in lines.indices) index else -1
+        if (selectedLine >= 0 && selectedLine != renderedSelectedLine) {
+            renderedSelectedLine = selectedLine
+            selectProgress = 0f
+        }
+    }
+
+    fun clearSelection(immediate: Boolean = false) {
+        selectedLine = -1
+        if (immediate) {
+            renderedSelectedLine = -1
+            selectProgress = 0f
+        }
+    }
+
+    fun lineIndexForTime(timeMs: Long, screenY: Float): Int {
+        for (i in viewFrom until viewTo) {
+            val y = motion.top(i)
+            if (timeline.rows[i].startMs == timeMs && screenY >= y && screenY <= y + heights[i]) {
+                return i
+            }
+        }
+        return timeline.rows.indexOfFirst { it.startMs == timeMs }
+    }
 
     fun upcomingInk(positionMs: Long): List<LyricInk.GlyphRow> {
         val groups = prepared.groups
@@ -97,6 +132,7 @@ internal class LyricColumnPlayback(
     }
 
     fun seekFromTap() {
+        clearSelection(immediate = true)
         scroll.cancel()
         motion.jumpOnNextStep()
         stopWheel()
@@ -207,6 +243,16 @@ internal class LyricColumnPlayback(
         motion.step(now, center, tops, lines.size, viewFrom, viewTo, view, user, anchor, spring)
         scroll.setLastRenderedOffset(motion.renderedOffset())
 
+        val selectDt = if (selectLastNanos == 0L) 0f else ((now - selectLastNanos) / 1_000_000_000f).coerceIn(0f, .05f)
+        selectLastNanos = now
+        val selectTarget = if (selectedLine >= 0 && selectedLine == renderedSelectedLine) 1f else 0f
+        if (renderedSelectedLine >= 0) {
+            val tau = if (selectTarget > selectProgress) 0.065f else 0.095f
+            val next = selectProgress + (selectTarget - selectProgress) * (1f - exp(-selectDt / tau))
+            selectProgress = if (abs(next - selectTarget) < 0.004f) selectTarget else next
+            if (selectProgress <= 0f && selectedLine < 0) renderedSelectedLine = -1
+        }
+
         if (!edgeBlur) return
         var top = Float.POSITIVE_INFINITY
         var bottom = Float.NEGATIVE_INFINITY
@@ -233,8 +279,17 @@ internal class LyricColumnPlayback(
         lastFrame = now
     }
 
-    fun draw(scope: DrawScope, ink: LyricInk, spring: Boolean, emphasis: Boolean, glow: Boolean, shadow: Boolean,
-             textWidth: Int, inset: Float, fallbackBlur: Float) = with(scope) {
+    fun draw(
+        scope: DrawScope,
+        ink: LyricInk,
+        spring: Boolean,
+        emphasis: Boolean,
+        glow: Boolean,
+        shadow: Boolean,
+        textWidth: Int,
+        inset: Float,
+        fallbackBlur: Float,
+    ) = with(scope) {
         val h = size.height / density
         val groups = prepared.groups
         for (i in viewFrom until viewTo) {
@@ -264,6 +319,67 @@ internal class LyricColumnPlayback(
             val width = 67.6f * density
             val y = (motion.top(interludeLine) - InterludeSlot * .5f + 4f) * density
             drawInterlude(inset + (textWidth - width) * align(timeline.rows[interludeLine].channel), y)
+        }
+    }
+
+    /** Draws the currently selected lyric line and its tight highlight pill smoothly above EdgeBands blur. */
+    fun drawSelected(
+        scope: DrawScope,
+        ink: LyricInk,
+        spring: Boolean,
+        emphasis: Boolean,
+        glow: Boolean,
+        shadow: Boolean,
+        textWidth: Int,
+        inset: Float,
+    ) = with(scope) {
+        val i = renderedSelectedLine
+        val k = selectProgress
+        if (i !in viewFrom until viewTo || k <= 0.004f) return@with
+        val h = size.height / density
+        val y = motion.top(i)
+        if (y + heights[i] < -32f || y > h + 32f) return@with
+        val groups = prepared.groups
+        val groupIndex = prepared.lineToGroup[i]
+        val group = groups[groupIndex]
+        val line = lines[i]
+        val channel = timeline.rows[i].channel
+        val active = LyricMotion.active(framePosition, group)
+        val background = channel.background
+        val zoom = if (background) LyricMotion.backgroundPresence(framePosition, group, timeline.releaseTimes[groupIndex])
+            else if (emphasis) .97f + .17f * active else 1f
+        if (zoom < .001f) return@with
+
+        val dy = y * density
+        val baseline = if (background) dy else dy + line.mainHeight * .5f
+        var minX = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        for (row in line.rows) {
+            if (row.width <= 0f || row.height <= 0f) continue
+            minX = min(minX, row.origin.x)
+            maxX = max(maxX, row.origin.x + row.width)
+            minY = min(minY, row.origin.y)
+            maxY = max(maxY, row.origin.y + row.height)
+        }
+
+        val selectScale = zoom * (0.97f + 0.03f * k)
+        scale(selectScale, selectScale, Offset(inset + textWidth * align(channel), baseline)) {
+            translate(inset, dy) {
+                if (minX < maxX && minY < maxY) {
+                    val padX = 12f * density
+                    val padY = 6f * density
+                    val radius = 12f * density
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.14f * k),
+                        topLeft = Offset(minX - padX, minY - padY),
+                        size = Size((maxX - minX) + padX * 2f, (maxY - minY) + padY * 2f),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                }
+                ink.draw(this, line, framePosition, active, 0.96f * k, spring, glow, shadow, 0f)
+            }
         }
     }
 
