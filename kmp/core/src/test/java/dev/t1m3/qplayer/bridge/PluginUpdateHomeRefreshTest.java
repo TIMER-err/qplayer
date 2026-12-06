@@ -293,6 +293,84 @@ public class PluginUpdateHomeRefreshTest {
         }
     }
 
+    @Test
+    public void pluginStreamFailureFallsBackAcrossEnabledProvidersAndSkipsWhenUnmatched() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("cross-source-fallback").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            RecordingAudioBackend backend = new RecordingAudioBackend();
+            PlayerController active = new PlayerController(backend, track -> { }, NeteaseClient.INSTANCE);
+            controller = active;
+
+            install(active, packageFile("sourcea.qplug", "1.0.0", "SourceA", manifest -> {
+                manifest.id = "sourcea";
+                manifest.name = "Source A";
+                manifest.capabilities.addAll(List.of("resolveStream", "albumDetails"));
+            }, "", """
+                resolveStream: function(args) {
+                  throw new Error('VIP song');
+                },
+                albumDetails: function(args) {
+                  if (args && args.id === '2') {
+                    return {
+                      id: '2',
+                      name: 'Unmatched Album',
+                      songs: [{ id: '2', title: 'Unmatched Song', artist: 'Artist B', durationMs: 180000 }]
+                    };
+                  }
+                  return {
+                    id: '1',
+                    name: 'VIP Album',
+                    songs: [{ id: '1', title: 'Matched Song', artist: 'Artist A', durationMs: 180000 }]
+                  };
+                }
+                """), "1.0.0");
+
+            install(active, packageFile("sourceb.qplug", "1.0.1", "SourceB", manifest -> {
+                manifest.id = "sourceb";
+                manifest.name = "Source B";
+                manifest.capabilities.addAll(List.of("matchSong", "resolveStream"));
+                manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+                manifest.networkDomains = List.of("127.0.0.1");
+            }, "", """
+                matchSong: function(args) {
+                  if (args && args.title === 'Matched Song') {
+                    return { id: 'b1', title: 'Matched Song', artist: 'Artist A', durationMs: 180000 };
+                  }
+                  return null;
+                },
+                resolveStream: function(args) {
+                  return { url: 'http://127.0.0.1/fallback.mp3', mimeType: 'audio/mpeg' };
+                }
+                """), "1.0.1");
+
+            // 1. Primary sourcea fails resolveStream -> automatically falls back to sourceb and plays.
+            active.openMediaAlbum("sourcea:album:1");
+            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 1
+                    && "Matched Song".equals(active.sourceAlbumTracks.peek().get(0).title));
+            active.playAlbumTrack(0);
+            awaitUi(active, () -> "http://127.0.0.1/fallback.mp3".equals(backend.lastSource));
+            assertEquals(1, backend.playCalls);
+
+            // 2. When no fallback provider matches, skips cleanly without looping or re-playing.
+            active.openMediaAlbum("sourcea:album:2");
+            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 1
+                    && "Unmatched Song".equals(active.sourceAlbumTracks.peek().get(0).title));
+            active.playAlbumTrack(0);
+            awaitUi(active, () -> Boolean.FALSE.equals(active.playing.peek())
+                    && Boolean.TRUE.equals(active.lyricsCoverOnly.peek()));
+            assertEquals(1, backend.playCalls);
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
     private static String awaitPlaylistName(PlayerController controller, String expected)
             throws Exception {
         long deadline = System.currentTimeMillis() + 10000L;
@@ -376,6 +454,28 @@ public class PluginUpdateHomeRefreshTest {
         StringBuilder out = new StringBuilder(value.length * 2);
         for (byte item : value) out.append(String.format(Locale.ROOT, "%02x", item & 0xff));
         return out.toString();
+    }
+
+    private static final class RecordingAudioBackend implements AudioBackend {
+        volatile String lastSource;
+        volatile int playCalls;
+        volatile boolean playing;
+
+        @Override public void play(String source, long startMs) {
+            lastSource = source;
+            playCalls++;
+            playing = true;
+        }
+        @Override public void pause() { playing = false; }
+        @Override public void resume() { playing = true; }
+        @Override public boolean isPlaying() { return playing; }
+        @Override public void seek(long ms) { }
+        @Override public long position() { return 0L; }
+        @Override public long duration() { return 180_000L; }
+        @Override public void setVolume(float volume) { }
+        @Override public void setOnComplete(Runnable callback) { }
+        @Override public void setOnStarted(Runnable callback) { }
+        @Override public void release() { }
     }
 
     private static final class SilentAudioBackend implements AudioBackend {

@@ -441,6 +441,51 @@ public final class PluginProviderService {
                 .thenApply(this::parseLyrics);
     }
 
+    /**
+     * Ask a provider advertising {@link ProviderCapability#MATCH_SONG} to locate a
+     * playable equivalent of a track by metadata. Returns null when no match is found.
+     */
+    public CompletableFuture<Song> matchSong(String provider, String title, String artist,
+                                             String album, long durationMs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("title", title != null ? title : "");
+        arguments.put("artist", artist != null ? artist : "");
+        arguments.put("album", album != null ? album : "");
+        arguments.put("durationMs", Math.max(0L, durationMs));
+        return manager.invoke(provider, ProviderCapability.MATCH_SONG.wireName(), arguments)
+                .thenApply(raw -> parseMatchedSong(provider, raw));
+    }
+
+    private Song parseMatchedSong(String provider, Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof List) {
+            List<Song> parsed = parseSongs(provider,
+                    boundedList(raw, "matchSong response", 20), "matchSong");
+            return pickBestMatchedSong(parsed);
+        }
+        Map<String, Object> object = map(raw, "matchSong response");
+        Object nestedSong = object.get("song");
+        if (nestedSong instanceof Map) {
+            return parseSong(provider, map(nestedSong, "matchSong.song"));
+        }
+        Object items = object.get("items");
+        if (items instanceof List) {
+            List<Song> parsed = parseSongs(provider,
+                    boundedList(items, "matchSong.items", 20), "matchSong");
+            return pickBestMatchedSong(parsed);
+        }
+        if (optionalString(object.get("id")).isEmpty()) return null;
+        return parseSong(provider, object);
+    }
+
+    private static Song pickBestMatchedSong(List<Song> candidates) {
+        if (candidates.isEmpty()) return null;
+        for (Song candidate : candidates) {
+            if (candidate.playable && !candidate.restricted) return candidate;
+        }
+        return candidates.get(0);
+    }
+
     private Page<Song> parseSongPage(String provider, Object raw) {
         Map<String, Object> object = map(raw, "searchSongs response");
         List<Object> items = boundedList(object.get("items"), "searchSongs.items", 200);
