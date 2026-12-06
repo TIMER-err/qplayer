@@ -44,6 +44,8 @@ import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.dialogs.MiuixDialog
+import dev.t1m3.qplayer.app.pages.detail.FilterField
+import dev.t1m3.qplayer.app.pages.detail.NoMatchesText
 import kotlinx.coroutines.launch
 
 /**
@@ -77,10 +79,35 @@ fun LyricQueuePanel(
     val listState = rememberVirtualListState()
     val scope = rememberCoroutineScope()
     var clearOpen by remember { mutableStateOf(false) }
+    var filterText by remember { mutableStateOf("") }
+    var pendingScrollIndex by remember { mutableStateOf(-1) }
+
+    val query = filterText.trim().lowercase()
+    val filteredEntries = remember(queue, query) {
+        queue.mapIndexedNotNull { idx, s ->
+            if (query.isEmpty() ||
+                s.title.lowercase().contains(query) ||
+                s.artist.lowercase().contains(query) ||
+                s.album.lowercase().contains(query)
+            ) idx to s else null
+        }
+    }
+    val filteredSongs = remember(filteredEntries) { filteredEntries.map { it.second } }
 
     LaunchedEffect(open) {
-        if (open && currentIndex >= 0) {
+        if (!open) {
+            filterText = ""
+            pendingScrollIndex = -1
+        } else if (currentIndex >= 0) {
             listState.scrollToIndex(currentIndex)
+        }
+    }
+
+    LaunchedEffect(pendingScrollIndex, filteredSongs.size) {
+        if (pendingScrollIndex >= 0 && query.isEmpty()) {
+            val target = pendingScrollIndex
+            pendingScrollIndex = -1
+            listState.scrollToIndex(target)
         }
     }
 
@@ -158,7 +185,15 @@ fun LyricQueuePanel(
                     icon = "my_location",
                     onClick = {
                         val idx = bridge.playback.state.value.currentIndex
-                        if (idx >= 0) scope.launch { listState.scrollToIndex(idx) }
+                        if (idx >= 0) {
+                            val visibleIdx = filteredEntries.indexOfFirst { it.first == idx }
+                            if (visibleIdx >= 0) {
+                                scope.launch { listState.scrollToIndex(visibleIdx) }
+                            } else {
+                                filterText = ""
+                                pendingScrollIndex = idx
+                            }
+                        }
                     },
                     enabled = currentIndex >= 0,
                     type = IconButtonType.Standard,
@@ -180,6 +215,19 @@ fun LyricQueuePanel(
 
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.colors.hairline))
 
+            if (!empty) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    FilterField(
+                        bridge = bridge,
+                        text = filterText,
+                        onTextChange = { filterText = it },
+                        enabled = true,
+                        width = (sheetW - 32.dp).coerceAtLeast(0.dp),
+                        label = bridge.text("queue.search"),
+                    )
+                }
+            }
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (empty) {
                     EmptyState(
@@ -188,20 +236,26 @@ fun LyricQueuePanel(
                         message = bridge.text("queue.empty.desc"),
                         modifier = Modifier.fillMaxSize().padding(24.dp),
                     )
+                } else if (query.isNotEmpty() && filteredSongs.isEmpty()) {
+                    NoMatchesText(
+                        bridge,
+                        Modifier.align(Alignment.TopCenter).padding(horizontal = 24.dp, vertical = 24.dp),
+                    )
                 } else {
                     VirtualSongList(
                         bridge = bridge,
-                        songs = queue,
+                        songs = filteredSongs,
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
                         rowInset = 8.dp,
                         bottomContentInset = if (landscape) 20.dp else bottomInset + 20.dp,
                         removable = true,
-                        reorderable = true,
+                        reorderable = query.isEmpty(),
                         queueList = true,
                         songMenu = true,
-                        onActivated = { i -> bridge.playback.playQueueIndex(i) },
-                        onRemove = { i -> bridge.playback.removeFromQueue(i) },
+                        queueIndexOf = { i -> filteredEntries.getOrNull(i)?.first ?: i },
+                        onActivated = { i -> filteredEntries.getOrNull(i)?.let { bridge.playback.playQueueIndex(it.first) } },
+                        onRemove = { i -> filteredEntries.getOrNull(i)?.let { bridge.playback.removeFromQueue(it.first) } },
                         onMove = { from, to -> bridge.playback.moveQueueItem(from, to) },
                     )
                 }

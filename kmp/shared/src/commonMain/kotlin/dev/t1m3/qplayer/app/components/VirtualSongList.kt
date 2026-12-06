@@ -126,6 +126,7 @@ fun VirtualSongList(
     onLoadMore: () -> Unit = {},
     onLikeClicked: () -> Unit = {},
     onDownloadClicked: () -> Unit = {},
+    queueIndexOf: ((Int) -> Int)? = null,
 ) {
     val density = LocalDensity.current
     val rowPx = with(density) { Ui.rowHeight.toPx() }
@@ -253,7 +254,7 @@ fun VirtualSongList(
                     inOwnedPlaylist = ownedPlaylist,
                     inCacheList = cacheList,
                     inQueue = queueList,
-                    queueIndex = index,
+                    queueIndex = queueIndexOf?.invoke(index) ?: index,
                     selectMode = selectMode,
                     selected = selectMode && selection.isSelected(song),
                     onSelectionToggle = { selection.toggle(song) },

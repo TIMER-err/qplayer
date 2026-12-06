@@ -98,6 +98,7 @@ internal fun FilterField(
     enabled: Boolean,
     width: Dp,
     modifier: Modifier = Modifier,
+    label: String = bridge.text("playlist.searchInside"),
 ) {
     val colors = Ui.colors
     TextField(
@@ -106,7 +107,7 @@ internal fun FilterField(
         modifier = modifier.width(width),
         colors = TextFieldDefaults.textFieldColors(backgroundColor = colors.surfaceRaised, labelColor = colors.textSecondary),
         cornerRadius = Ui.radiusXl,
-        label = bridge.text("playlist.searchInside"),
+        label = label,
         enabled = enabled,
         singleLine = true,
         leadingIcon = {
