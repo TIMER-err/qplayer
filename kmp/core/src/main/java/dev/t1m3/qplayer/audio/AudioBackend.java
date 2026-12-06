@@ -45,6 +45,15 @@ public interface AudioBackend {
     /** Linear gain 0.0–1.0. */
     void setVolume(float volume);
 
+    /** Playback speed multiplier (e.g. 0.5f–2.0f, default 1.0f). Default no-op. */
+    default void setPlaybackSpeed(float speed) { }
+
+    /** Equalizer preset index (0 = off). Default no-op. */
+    default void setEqualizerPreset(int presetIndex) { }
+
+    /** Loudness enhancer target gain in millibels (0 = off). Default no-op. */
+    default void setLoudnessGainMb(int gainMb) { }
+
     /**
      * Callback invoked when the current source plays through to its end
      * (not on pause/seek/manual replace). May fire on the audio thread —

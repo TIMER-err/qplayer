@@ -90,4 +90,10 @@ internal class ControllerSystemBridge(private val core: ControllerBridge) : Syst
         val window = core.hostWindow ?: return
         core.onOwner { window.close() }
     }
+
+    override fun saveImagePng(suggestedName: String, pngBytes: ByteArray, onResult: (Boolean) -> Unit) {
+        core.host.saveImagePng(suggestedName, pngBytes).whenComplete { ok, err ->
+            onResult(err == null && ok == true)
+        }
+    }
 }

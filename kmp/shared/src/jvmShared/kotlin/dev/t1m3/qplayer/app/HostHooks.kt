@@ -57,6 +57,9 @@ interface HostServices {
     /** Native backup pickers. Null means cancelled; the returned file access runs on an IO worker. */
     fun pickSettingsImport(): CompletableFuture<(() -> InputStream)?>
     fun pickSettingsExport(name: String): CompletableFuture<((ByteArray) -> Unit)?>
+
+    /** Saves a generated PNG image (e.g. lyric poster) to the platform gallery or file picker. */
+    fun saveImagePng(suggestedName: String, pngBytes: ByteArray): CompletableFuture<Boolean>
 }
 
 /** A platform directory chooser. */

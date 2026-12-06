@@ -52,6 +52,13 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             currentLiked = c.currentLiked.peek() == true,
             currentLikeable = c.currentLikeable.peek() == true,
             sleepTimerRemainingMinutes = c.sleepTimerRemainingMinutes.peek() ?: 0,
+            sleepTimerFinishTrack = c.sleepTimerFinishTrack.peek() == true,
+            sleepTimerWaitingTrackEnd = c.sleepTimerWaitingTrackEnd.peek() == true,
+            currentQuality = c.currentQuality.peek().orEmpty().ifEmpty { "exhigh" },
+            currentProvider = c.currentProvider.peek().orEmpty(),
+            availableCrossSources = c.availableCrossSources.peek() ?: emptyList(),
+            abLoopStartMs = c.abLoopStartMs.peek() ?: -1L,
+            abLoopEndMs = c.abLoopEndMs.peek() ?: -1L,
         )
     }
 
@@ -64,6 +71,11 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
     override fun setVolume(volume: Float) = core.act { c.setVolume(volume) }
     override fun toggleLike() = core.act { c.toggleLike() }
     override fun setSleepTimer(minutes: Int) = core.act { c.setSleepTimer(minutes) }
+    override fun setSleepTimerFinishTrack(enabled: Boolean) = core.act { c.setSleepTimerFinishTrack(enabled) }
+    override fun switchCurrentQuality(level: String) = core.act { c.switchCurrentQuality(level) }
+    override fun switchCurrentSource(providerId: String) = core.act { c.switchCurrentSource(providerId) }
+    override fun setAbLoop(startMs: Long, endMs: Long) = core.act { c.setAbLoop(startMs, endMs) }
+    override fun clearAbLoop() = core.act { c.clearAbLoop() }
     override fun playQueueIndex(index: Int) = core.act { c.playQueueIndex(index) }
     override fun removeFromQueue(position: Int) = core.act { c.removeFromQueue(position) }
     override fun moveQueueItem(from: Int, to: Int) = core.act { c.moveQueueItem(from, to) }
@@ -170,7 +182,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             if (changed || running && now - previous.clock.sampledAtNanos() >= 75_000_000L) {
                 val position = c.lyricClockPosition()
                 if (changed || position != previous.observedMs) {
-                    val clock = previous.clock.sample(position, System.nanoTime(), running, reset)
+                    val clock = previous.clock.sample(position, System.nanoTime(), running, reset, c.playbackSpeed().toDouble())
                     mutableClock.value = LyricRenderClock(clock, position, running, playbackRevision, seekRevision)
                 }
             }

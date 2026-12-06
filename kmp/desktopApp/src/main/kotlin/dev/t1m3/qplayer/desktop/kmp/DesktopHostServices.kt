@@ -69,6 +69,17 @@ class DesktopHostServices(private val hideToTray: () -> Unit) : HostServices {
 
     override fun pickSettingsExport(name: String) = DesktopFilePickers.pickSettingsExport(name)
 
+    override fun saveImagePng(suggestedName: String, pngBytes: ByteArray): CompletableFuture<Boolean> {
+        val safeName = suggestedName.ifBlank { "qplayer_lyric" }
+            .let { if (it.endsWith(".png", ignoreCase = true)) it else "$it.png" }
+        return DesktopFilePickers.pickSettingsExport(safeName).thenApply { writer ->
+            if (writer == null) false else {
+                writer(pngBytes)
+                true
+            }
+        }
+    }
+
     /**
      * Installs the controller's own host hooks: clipboard, playlist cover, plugin import,
      * audio save, playlist import/export and the web login launchers.

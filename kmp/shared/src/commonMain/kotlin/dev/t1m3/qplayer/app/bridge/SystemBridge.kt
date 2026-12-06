@@ -133,4 +133,9 @@ interface SystemBridge {
     fun minimizeWindow()
     fun toggleMaximizeWindow()
     fun closeWindow()
+
+    /** Saves a PNG image (e.g. lyric poster) to the OS gallery or via file picker. */
+    fun saveImagePng(suggestedName: String, pngBytes: ByteArray, onResult: (Boolean) -> Unit = {}) {
+        onResult(false)
+    }
 }

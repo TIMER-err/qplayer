@@ -133,6 +133,18 @@ private fun JvmLyricBody(
             lyricOffsetMs = lyrics.lyricOffsetMs,
             landscapeHalf = if (landscape) landscapeHalf else 0.dp,
             seek = bridge.playback::seek,
+            onLongPressLine = { startMs, endMs ->
+                val cur = bridge.playback.state.value
+                val clampedEnd = if (cur.durationMs > 0L) endMs.coerceAtMost(cur.durationMs) else endMs
+                val sameActiveLine = cur.abLoopStartMs >= 0L &&
+                    abs(cur.abLoopStartMs - startMs) <= 250L &&
+                    abs(cur.abLoopEndMs - clampedEnd) <= 250L
+                if (sameActiveLine) {
+                    bridge.playback.clearAbLoop()
+                } else if (clampedEnd > startMs + 300L) {
+                    bridge.playback.setAbLoop(startMs, clampedEnd)
+                }
+            },
         )
     }
 }

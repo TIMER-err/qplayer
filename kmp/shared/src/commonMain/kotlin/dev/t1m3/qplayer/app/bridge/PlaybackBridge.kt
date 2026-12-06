@@ -50,6 +50,13 @@ data class PlaybackState(
     val currentLiked: Boolean = false,
     val currentLikeable: Boolean = false,
     val sleepTimerRemainingMinutes: Int = 0,
+    val sleepTimerFinishTrack: Boolean = false,
+    val sleepTimerWaitingTrackEnd: Boolean = false,
+    val currentQuality: String = "exhigh",
+    val currentProvider: String = "",
+    val availableCrossSources: List<String> = emptyList(),
+    val abLoopStartMs: Long = -1L,
+    val abLoopEndMs: Long = -1L,
 )
 
 interface PlaybackBridge {
@@ -72,6 +79,13 @@ interface PlaybackBridge {
 
     /** @param minutes 0 cancels */
     fun setSleepTimer(minutes: Int)
+    fun setSleepTimerFinishTrack(enabled: Boolean) = Unit
+
+    fun switchCurrentQuality(level: String) = Unit
+    fun switchCurrentSource(providerId: String) = Unit
+
+    fun setAbLoop(startMs: Long, endMs: Long) = Unit
+    fun clearAbLoop() = Unit
 
     /** Plays [PlaybackState.queue] at [index]. */
     fun playQueueIndex(index: Int)

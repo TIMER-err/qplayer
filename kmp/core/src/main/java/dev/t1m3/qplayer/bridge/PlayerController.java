@@ -399,9 +399,10 @@ public final class PlayerController {
     // while audio keeps playing, and a frame-driven ramp would then remain stuck at a
     // small intermediate gain indefinitely.
     private volatile boolean fadeEnabled = false;
-    private static final long FADE_IN_MS = 700;
-    private static final long FADE_OUT_MS = 900;
+    private static final long DEFAULT_FADE_MS = 600;
     private static final long FADE_TICK_MS = 16;
+    private volatile long fadeDurationMs = DEFAULT_FADE_MS;
+    private volatile float playbackSpeed = 1.0f;
     private final ScheduledExecutorService fadeWorker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "qplayer-volume-fade");
         t.setDaemon(true);
@@ -417,7 +418,7 @@ public final class PlayerController {
     private long fadeGeneration;
     private boolean fadeRunning;
     private long fadeStartNs;
-    private long fadeDurationNs = TimeUnit.MILLISECONDS.toNanos(FADE_IN_MS);
+    private long fadeDurationNs = TimeUnit.MILLISECONDS.toNanos(DEFAULT_FADE_MS);
     private float fadeFromGain = 1f;
     private float fadeToGain = 1f;
     private float fadeCurrentGain = 1f;
@@ -492,6 +493,13 @@ public final class PlayerController {
     public final Property<Float> volume = new Property<>(0.8f);
     /** Zero disables the session-only sleep timer. Rounded up for its UI label. */
     public final Property<Integer> sleepTimerRemainingMinutes = new Property<>(0);
+    public final Property<Boolean> sleepTimerFinishTrack = new Property<>(false);
+    public final Property<Boolean> sleepTimerWaitingTrackEnd = new Property<>(false);
+    public final Property<String> currentQuality = new Property<>("exhigh");
+    public final Property<String> currentProvider = new Property<>("");
+    public final Property<List<String>> availableCrossSources = new Property<>(Collections.emptyList());
+    public final Property<Long> abLoopStartMs = new Property<>(-1L);
+    public final Property<Long> abLoopEndMs = new Property<>(-1L);
     public final Property<Boolean> currentLiked = new Property<>(false);
     /** Whether the current track can be liked — netease only; local files have no
      *  server-side "我喜欢的音乐", so the player's like button binds enabled to this. */
@@ -3170,7 +3178,7 @@ public final class PlayerController {
             cancelFadeAtGain(1f);
             return;
         }
-        startVolumeFade(0f, 1f, FADE_IN_MS, null);
+        startVolumeFade(0f, 1f, fadeDurationMs, null);
     }
 
     /** Ramp toward silence over {@code durationMs} starting from wherever the
@@ -3370,9 +3378,12 @@ public final class PlayerController {
         long dur = backend.duration();
         if (dur <= 0) return;
         long remaining = dur - backend.position();
-        if (remaining >= 0 && remaining <= FADE_OUT_MS) {
+        float speed = Math.max(0.5f, playbackSpeed);
+        long triggerWindowMs = Math.round(fadeDurationMs * speed);
+        if (remaining >= 0 && remaining <= triggerWindowMs) {
             fadeOutDoneForTrack = true;
-            startVolumeFade(currentFadeGain(), 0f, Math.max(1L, remaining), null);
+            long wallDurationMs = Math.max(1L, Math.round(remaining / speed));
+            startVolumeFade(currentFadeGain(), 0f, wallDurationMs, null);
         }
     }
 
@@ -3404,6 +3415,11 @@ public final class PlayerController {
                 long pos = backend.position();
                 positionMs.set(pos);
                 updateLyricIndex(pos - LyricConfig.instance.offsetMs.getValue());
+                long loopStart = abLoopStartMs.peek();
+                long loopEnd = abLoopEndMs.peek();
+                if (loopStart >= 0 && loopEnd > loopStart && pos >= loopEnd) {
+                    mediaSeek(loopStart);
+                }
             }
         }
         // Rebuild the debug log text only while the overlay is open. Otherwise every
@@ -6241,7 +6257,7 @@ public final class PlayerController {
         pendingResumeMs = 0L;
         playbackSession.startPositionMs = resumeMs;
         beginLyricClockLoad(resumeMs);
-        if (fadeEnabled && backend.isPlaying()) startFadeOut(FADE_OUT_MS, backend::pause);
+        if (fadeEnabled && backend.isPlaying()) startFadeOut(fadeDurationMs, backend::pause);
         else backend.pause();
         loading.set(true);
         playing.set(desiredPlaying);
@@ -6256,6 +6272,14 @@ public final class PlayerController {
             clearLyricsPending();
             coverModeManual.set(false);
         }
+        if (outgoing == null || !outgoing.canonicalId().equals(track.canonicalId())) {
+            abLoopStartMs.set(-1L);
+            abLoopEndMs.set(-1L);
+        }
+        String prov = track.source == Track.Source.LOCAL ? "" : providerOf(track);
+        currentProvider.set(prov);
+        currentQuality.set(playLevel);
+        availableCrossSources.set(prov.isEmpty() ? Collections.emptyList() : crossSourcePlaybackCandidates(prov));
         applyTrackLyricOffset(track);
         index.set(requestedIndex);
         currentFilePath.set(track.source == Track.Source.LOCAL ? orEmpty(track.filePath) : "");
@@ -6529,10 +6553,20 @@ public final class PlayerController {
             long generation = ++sleepTimerGeneration;
             if (sleepTimerTask != null) sleepTimerTask.cancel(false);
             sleepTimerTask = null;
+            sleepTimerWaitingTrackEnd.set(false);
             sleepTimerRemainingMinutes.set(minutes);
             if (minutes == 0) return;
             sleepTimerDeadlineNs = System.nanoTime() + TimeUnit.MINUTES.toNanos(minutes);
             scheduleSleepTimerTick(generation, TimeUnit.MINUTES.toNanos(1));
+        }
+    }
+
+    /** When enabled, sleep timer expiry waits until the current track finishes before pausing. */
+    public void setSleepTimerFinishTrack(boolean enabled) {
+        synchronized (ControllerLock.MONITOR) {
+            if (appShuttingDown) return;
+            sleepTimerFinishTrack.set(enabled);
+            if (!enabled) sleepTimerWaitingTrackEnd.set(false);
         }
     }
 
@@ -6548,7 +6582,13 @@ public final class PlayerController {
             if (remainingNs <= 0) {
                 sleepTimerTask = null;
                 sleepTimerRemainingMinutes.set(0);
-                mediaPause();
+                if (Boolean.TRUE.equals(sleepTimerFinishTrack.peek())
+                        && playbackSession.playing
+                        && currentTrack() != null) {
+                    sleepTimerWaitingTrackEnd.set(true);
+                } else {
+                    mediaPause();
+                }
                 return;
             }
             long minuteNs = TimeUnit.MINUTES.toNanos(1);
@@ -6677,6 +6717,18 @@ public final class PlayerController {
     // doesn't fight a user's manual skip. Already on the main thread (onComplete).
     private void autoAdvance() {
         if (playbackSession.queue.isEmpty()) return;
+        long loopStart = abLoopStartMs.peek();
+        long loopEnd = abLoopEndMs.peek();
+        if (loopStart >= 0 && loopEnd > loopStart) {
+            mediaSeek(loopStart);
+            return;
+        }
+        if (Boolean.TRUE.equals(sleepTimerWaitingTrackEnd.peek())) {
+            sleepTimerWaitingTrackEnd.set(false);
+            mediaPause();
+            notifyPlayback();
+            return;
+        }
         Track ending = currentTrack();
         if (ending != null
                 && ending.durationMs > 0
@@ -6817,7 +6869,89 @@ public final class PlayerController {
 
     public void setPlayLevel(String level) {
         synchronized (ControllerLock.MONITOR) {
-            if (level != null && !level.isEmpty()) playLevel = level;
+            if (level != null && !level.isEmpty()) {
+                playLevel = level;
+                currentQuality.set(level);
+            }
+        }
+    }
+
+    /** Set an A-B repeat loop [startMs, endMs] on the current track. */
+    public void setAbLoop(long startMs, long endMs) {
+        synchronized (ControllerLock.MONITOR) {
+            if (appShuttingDown || startMs < 0 || endMs <= startMs + 300L) return;
+            abLoopStartMs.set(startMs);
+            abLoopEndMs.set(endMs);
+            long pos = backend.isPlaying() ? backend.position() : positionMs.peek();
+            if (pos < startMs || pos >= endMs) {
+                mediaSeek(startMs);
+            }
+        }
+    }
+
+    /** Clear any active A-B repeat loop. */
+    public void clearAbLoop() {
+        synchronized (ControllerLock.MONITOR) {
+            abLoopStartMs.set(-1L);
+            abLoopEndMs.set(-1L);
+        }
+    }
+
+    /** Switch streaming quality for the currently playing plugin track, keeping playback position. */
+    public void switchCurrentQuality(String level) {
+        synchronized (ControllerLock.MONITOR) {
+            if (appShuttingDown) return;
+            String sanitized = sanitizeDownloadQuality(level, "standard");
+            playLevel = sanitized;
+            currentQuality.set(sanitized);
+            Track current = currentTrack();
+            if (current == null || current.source == Track.Source.LOCAL) return;
+            final MediaId id;
+            try {
+                id = MediaId.parse(current.canonicalId());
+            } catch (IllegalArgumentException ignored) {
+                return;
+            }
+            if (!pluginHasCapability(id.provider(), ProviderCapability.RESOLVE_STREAM)) return;
+            long pos = Math.max(0L, mediaSessionPosition());
+            playbackSession.startPositionMs = pos;
+            playbackSession.resolving = true;
+            long request = playbackSession.request();
+            requestPluginStream(id, sanitized, request, current, coverRevision.get());
+        }
+    }
+
+    /** Switch the currently playing track to another enabled provider, keeping playback position. */
+    public void switchCurrentSource(String providerId) {
+        synchronized (ControllerLock.MONITOR) {
+            if (appShuttingDown || providerId == null || providerId.isEmpty()) return;
+            Track current = currentTrack();
+            if (current == null) return;
+            long pos = Math.max(0L, mediaSessionPosition());
+            playbackSession.startPositionMs = pos;
+            playbackSession.resolving = true;
+            long request = playbackSession.request();
+            long expectedCoverRev = coverRevision.get();
+            matchTrackAcrossProviders(current, Collections.singletonList(providerId))
+                    .whenComplete((matched, matchErr) -> onMain(() -> {
+                        if (!playbackSession.accepts(request, current)) return;
+                        MediaId fallbackId = null;
+                        if (matchErr == null && matched != null && matched.id != null && !matched.id.isEmpty()) {
+                            try {
+                                fallbackId = MediaId.parse(matched.id);
+                            } catch (IllegalArgumentException ignored) {
+                                fallbackId = null;
+                            }
+                        }
+                        if (fallbackId != null) {
+                            currentProvider.set(fallbackId.provider());
+                            availableCrossSources.set(crossSourcePlaybackCandidates(fallbackId.provider()));
+                            requestPluginStream(fallbackId, playLevel, request, current, expectedCoverRev);
+                        } else {
+                            playbackSession.resolving = false;
+                            showToast(I18n.tr("toast.rematch.notFound"));
+                        }
+                    }));
         }
     }
 
@@ -6843,6 +6977,44 @@ public final class PlayerController {
             if (!enabled) {
                 cancelFadeAtGain(1f);
             }
+        }
+    }
+
+    /** Settings option: fade-in and fade-out ramp duration in milliseconds. */
+    public void setFadeDurationMs(int durationMs) {
+        synchronized (ControllerLock.MONITOR) {
+            this.fadeDurationMs = Math.max(50L, Math.min(5000L, durationMs));
+        }
+    }
+
+    public long fadeDurationMs() {
+        return fadeDurationMs;
+    }
+
+    /** Settings option: playback speed multiplier (0.5x–2.0x). */
+    public void setPlaybackSpeed(float speed) {
+        synchronized (ControllerLock.MONITOR) {
+            float clamped = Math.max(0.5f, Math.min(2.0f, speed));
+            this.playbackSpeed = clamped;
+            backend.setPlaybackSpeed(clamped);
+        }
+    }
+
+    public float playbackSpeed() {
+        return playbackSpeed;
+    }
+
+    /** Settings option (Android): equalizer preset index (0 = off). */
+    public void setEqualizerPreset(int presetIndex) {
+        synchronized (ControllerLock.MONITOR) {
+            backend.setEqualizerPreset(Math.max(0, presetIndex));
+        }
+    }
+
+    /** Settings option (Android): loudness enhancer target gain in millibels (0 = off). */
+    public void setLoudnessGainMb(int gainMb) {
+        synchronized (ControllerLock.MONITOR) {
+            backend.setLoudnessGainMb(Math.max(0, gainMb));
         }
     }
 
@@ -7117,6 +7289,41 @@ public final class PlayerController {
                 });
         notifyPlayback();
         cachePluginAudioAfterStart(track);
+    }
+
+    private List<String> crossSourcePlaybackCandidates(String excludedProvider) {
+        String primary = pluginRegistry.primaryProvider();
+        List<String> candidates = new ArrayList<>();
+        for (PluginManifest manifest : pluginManager.enabledProviders()) {
+            if (!manifest.capabilitySet().contains(ProviderCapability.MATCH_SONG)) continue;
+            if (!manifest.capabilitySet().contains(ProviderCapability.RESOLVE_STREAM)) continue;
+            if (excludedProvider != null && excludedProvider.equals(manifest.id)) continue;
+            if (manifest.id.equals(primary)) candidates.add(0, manifest.id);
+            else candidates.add(manifest.id);
+        }
+        return candidates;
+    }
+
+    private CompletableFuture<Song> matchTrackAcrossProviders(Track source, List<String> candidates) {
+        if (source == null || candidates == null || candidates.isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        String titleText = source.title != null ? source.title : "";
+        String artistText = source.artist != null ? source.artist : "";
+        String albumText = source.album != null ? source.album : "";
+        long duration = Math.max(0L, source.durationMs);
+        CompletableFuture<Song> chain = CompletableFuture.completedFuture(null);
+        for (final String providerId : candidates) {
+            chain = chain.thenCompose(found -> {
+                if (found != null) return CompletableFuture.completedFuture(found);
+                return pluginProviders.matchSong(providerId, titleText, artistText, albumText, duration)
+                        .exceptionally(error -> {
+                            Logger.warn("plugin {} matchSong failed: {}", providerId, safeMessage(error));
+                            return null;
+                        });
+            });
+        }
+        return chain;
     }
 
     /**
@@ -10328,7 +10535,7 @@ public final class PlayerController {
             // pause ramps down instead of cutting audio hard.
             if (allowFade && fadeEnabled && (playbackStarted || backend.isPlaying())) {
                 startFadeOut(
-                        FADE_OUT_MS,
+                        fadeDurationMs,
                         () -> {
                             if (!playbackSession.playing) backend.pause();
                         });
@@ -10374,13 +10581,13 @@ public final class PlayerController {
             // pause's fade-out is still in flight, otherwise fade in from silence.
             if (isFadeRunning() && backend.isPlaying()) {
                 if (fadeEnabled) {
-                    startVolumeFade(currentFadeGain(), 1f, FADE_IN_MS, null);
+                    startVolumeFade(currentFadeGain(), 1f, fadeDurationMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }
             } else {
                 if (fadeEnabled) {
-                    startVolumeFade(0f, 1f, FADE_IN_MS, null);
+                    startVolumeFade(0f, 1f, fadeDurationMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }

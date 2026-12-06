@@ -22,18 +22,31 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.shell.NoticeStackState
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.coroutines.coroutineContext
 
 @Composable
-internal fun LyricBackdrop(bridge: PlayerBridge, scene: LyricScene, motion: LyricMotion) {
+internal fun LyricBackdrop(
+    bridge: PlayerBridge,
+    scene: LyricScene,
+    motion: LyricMotion,
+    panelBackdrop: LayerBackdrop? = null,
+) {
     val playback by bridge.playback.state.collectAsState()
     val lyrics by bridge.lyrics.state.collectAsState()
     val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
     val frozen by remember(motion) { derivedStateOf { motion.slide > 0.001f && motion.slide < 0.999f } }
     val viewport = remember { LyricAnchor() }
-    Box(Modifier.fillMaxSize().lyricContainer(motion, viewport)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (panelBackdrop != null) Modifier.layerBackdrop(panelBackdrop) else Modifier)
+            .lyricContainer(motion, viewport),
+    ) {
         scene.backdrop(playback, bridge, lyrics.lyricsOpen || shown, frozen)
     }
 }
@@ -62,6 +75,8 @@ fun LyricPage(
     toasts: NoticeStackState,
     onCloseRequested: () -> Unit,
     modifier: Modifier = Modifier,
+    panelBackdrop: Backdrop? = null,
+    onPanelBackdropNeededChanged: (Boolean) -> Unit = {},
 ) {
     val playback by bridge.playback.state.collectAsState()
     val lyrics by bridge.lyrics.state.collectAsState()
@@ -122,6 +137,8 @@ fun LyricPage(
                         topPad = if (system.hostWindow.available) 6.dp else (insets.top.dp + 6.dp).coerceAtLeast(12.dp),
                         onCloseRequested = onCloseRequested,
                         modifier = Modifier.padding(start = insets.left.dp, end = insets.right.dp),
+                        panelBackdrop = panelBackdrop,
+                        onPanelBackdropNeededChanged = onPanelBackdropNeededChanged,
                     )
                 }
             }

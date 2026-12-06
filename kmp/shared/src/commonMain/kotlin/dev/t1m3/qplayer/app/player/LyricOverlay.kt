@@ -3,10 +3,13 @@ package dev.t1m3.qplayer.app.player
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,7 +18,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
+import dev.t1m3.qplayer.app.design.PlaybackPanelTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -26,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -45,6 +51,8 @@ import dev.t1m3.qplayer.app.shell.BackPriority
 import dev.t1m3.qplayer.app.shell.NoticeStack
 import dev.t1m3.qplayer.app.shell.NoticeStackState
 import dev.t1m3.qplayer.app.shell.ShellBackHandler
+import kotlinx.coroutines.delay
+import top.yukonga.miuix.kmp.blur.Backdrop
 import kotlin.math.roundToLong
 
 // Chrome palette: the page always sits on a dark backdrop, so controls are white in both themes.
@@ -88,6 +96,8 @@ fun LyricOverlay(
     topPad: Dp,
     onCloseRequested: () -> Unit,
     modifier: Modifier = Modifier,
+    panelBackdrop: Backdrop? = null,
+    onPanelBackdropNeededChanged: (Boolean) -> Unit = {},
 ) {
     val playback by bridge.playback.state.collectAsState()
     val lyrics by bridge.lyrics.state.collectAsState()
@@ -102,23 +112,52 @@ fun LyricOverlay(
 
     var offsetPanelOpen by remember { mutableStateOf(false) }
     var queuePanelOpen by remember { mutableStateOf(false) }
+    var effectsPanelOpen by remember { mutableStateOf(false) }
+    var posterSheetOpen by remember { mutableStateOf(false) }
     var panelSynced by remember { mutableStateOf(false) }
+    val anyPanelOpen = offsetPanelOpen || queuePanelOpen || effectsPanelOpen || posterSheetOpen || lyrics.songCommentsPanelOpen
+    val rightChromeAlpha by animateFloatAsState(if (anyPanelOpen) 0f else 1f, tween(Ui.motionFast))
+    val abLoopActive = playback.abLoopStartMs >= 0L && playback.abLoopEndMs > playback.abLoopStartMs
+    var panelBackdropNeeded by remember { mutableStateOf(false) }
+    LaunchedEffect(anyPanelOpen, lyrics.lyricsOpen) {
+        if (!lyrics.lyricsOpen) {
+            panelBackdropNeeded = false
+        } else if (anyPanelOpen) {
+            panelBackdropNeeded = true
+        } else {
+            delay(Ui.motionBase.toLong() + 60L)
+            panelBackdropNeeded = false
+        }
+    }
+    LaunchedEffect(panelBackdropNeeded) { onPanelBackdropNeededChanged(panelBackdropNeeded) }
     LaunchedEffect(offsetPanelOpen) {
         if (panelSynced || offsetPanelOpen) bridge.lyrics.setLyricOffsetPanelOpen(offsetPanelOpen)
         panelSynced = true
+    }
+    LaunchedEffect(lyrics.songCommentsPanelOpen) {
+        if (lyrics.songCommentsPanelOpen) {
+            offsetPanelOpen = false
+            queuePanelOpen = false
+            effectsPanelOpen = false
+            posterSheetOpen = false
+        }
     }
     // Host actions can close the page too; drop the local panel with it.
     LaunchedEffect(lyrics.lyricsOpen) {
         if (!lyrics.lyricsOpen) {
             offsetPanelOpen = false
             queuePanelOpen = false
+            effectsPanelOpen = false
+            posterSheetOpen = false
             if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
         }
     }
     ShellBackHandler(
         BackPriority.LyricOverlay,
-        enabled = (offsetPanelOpen || lyrics.songCommentsPanelOpen || queuePanelOpen) && interactive,
+        enabled = anyPanelOpen && interactive,
     ) {
+        if (posterSheetOpen) posterSheetOpen = false
+        if (effectsPanelOpen) effectsPanelOpen = false
         if (offsetPanelOpen) offsetPanelOpen = false
         if (queuePanelOpen) queuePanelOpen = false
         if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
@@ -186,17 +225,36 @@ fun LyricOverlay(
         }
         var rightSlot = 1
         GlyphIconButton(
+            icon = "tune",
+            onClick = {
+                val next = !effectsPanelOpen
+                effectsPanelOpen = next
+                if (next) {
+                    offsetPanelOpen = false
+                    queuePanelOpen = false
+                    posterSheetOpen = false
+                    if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
+                }
+            },
+            modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+            enabled = interactive && !anyPanelOpen,
+            containerColor = if (effectsPanelOpen || abLoopActive) ChromeActiveFill else Color.Transparent,
+            contentColor = ChromeFg,
+        )
+        GlyphIconButton(
             icon = "sync",
             onClick = {
                 val next = !offsetPanelOpen
                 offsetPanelOpen = next
                 if (next) {
                     queuePanelOpen = false
+                    effectsPanelOpen = false
+                    posterSheetOpen = false
                     if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
                 }
             },
-            modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion),
-            enabled = interactive,
+            modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+            enabled = interactive && !anyPanelOpen,
             containerColor = if (offsetPanelOpen || lyrics.lyricOffsetMs != 0) ChromeActiveFill else Color.Transparent,
             contentColor = ChromeFg,
         )
@@ -207,11 +265,13 @@ fun LyricOverlay(
                 queuePanelOpen = next
                 if (next) {
                     offsetPanelOpen = false
+                    effectsPanelOpen = false
+                    posterSheetOpen = false
                     if (lyrics.songCommentsPanelOpen) bridge.lyrics.setSongCommentsPanelOpen(false)
                 }
             },
-            modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion),
-            enabled = interactive,
+            modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+            enabled = interactive && !anyPanelOpen,
             containerColor = if (queuePanelOpen) ChromeActiveFill else Color.Transparent,
             contentColor = ChromeFg,
         )
@@ -219,8 +279,8 @@ fun LyricOverlay(
             GlyphIconButton(
                 icon = "image",
                 onClick = { bridge.lyrics.setCoverMode(true) },
-                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion),
-                enabled = interactive,
+                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+                enabled = interactive && !anyPanelOpen,
                 contentColor = ChromeFg,
             )
         }
@@ -230,8 +290,8 @@ fun LyricOverlay(
             GlyphIconButton(
                 icon = if (wide) "fullscreen_exit" else "fullscreen",
                 onClick = { bridge.settings.setValue(FullWidthKey, !wide) },
-                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion),
-                enabled = interactive,
+                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+                enabled = interactive && !anyPanelOpen,
                 containerColor = if (wide) ChromeActiveFill else Color.Transparent,
                 contentColor = ChromeFg,
             )
@@ -244,14 +304,47 @@ fun LyricOverlay(
                     if (next) {
                         offsetPanelOpen = false
                         queuePanelOpen = false
+                        effectsPanelOpen = false
+                        posterSheetOpen = false
                     }
                     bridge.lyrics.setSongCommentsPanelOpen(next)
                 },
-                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion),
-                enabled = interactive,
+                modifier = Modifier.offset(w - 46.dp * rightSlot++, topPad).lyricChrome(motion).graphicsLayer { alpha = rightChromeAlpha },
+                enabled = interactive && !anyPanelOpen,
                 containerColor = if (lyrics.songCommentsPanelOpen) ChromeActiveFill else Color.Transparent,
                 contentColor = ChromeFg,
             )
+        }
+        if (abLoopActive) {
+            val pillShape = RoundedCornerShape(16.dp)
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topPad + 6.dp)
+                    .lyricChrome(motion)
+                    .graphicsLayer { alpha = rightChromeAlpha }
+                    .clip(pillShape)
+                    .background(Color(0x66000000), pillShape)
+                    .border(1.dp, Color(0x40FFFFFF), pillShape)
+                    .clickable(enabled = interactive && !anyPanelOpen) { bridge.playback.clearAbLoop() }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = bridge.text(
+                        "abLoop.active",
+                        Ui.formatTime(playback.abLoopStartMs),
+                        Ui.formatTime(playback.abLoopEndMs),
+                    ),
+                    style = uiText(Ui.textMicro, bold = true, color = ChromeFg),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(6.dp))
+                BasicText(
+                    text = "\u00D7",
+                    style = uiText(Ui.textCaption, bold = true, color = ChromeFgSecondary),
+                )
+            }
         }
 
         if (!landscape) {
@@ -303,40 +396,66 @@ fun LyricOverlay(
             }
         }
 
-        // ---- offset panel ------------------------------------------------------------
-        if (offsetPanelOpen && interactive) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(interactionSource = null, indication = null) { offsetPanelOpen = false },
-            )
-        }
+        // ---- panels ------------------------------------------------------------------
         if (interactive) {
-            LyricOffsetPanel(
-                bridge = bridge,
-                open = offsetPanelOpen,
-                offsetMs = lyrics.lyricOffsetMs,
-                parentWidth = w,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = topPad + 48.dp, end = 6.dp),
-            )
-            SongCommentsPanel(
-                bridge = bridge,
-                lyrics = lyrics,
-                topPad = topPad,
-                bottomInset = bottomInset,
-                onDismiss = { bridge.lyrics.setSongCommentsPanelOpen(false) },
-                modifier = Modifier.fillMaxSize(),
-            )
-            LyricQueuePanel(
-                bridge = bridge,
-                open = queuePanelOpen,
-                topPad = topPad,
-                bottomInset = bottomInset,
-                onDismiss = { queuePanelOpen = false },
-                modifier = Modifier.fillMaxSize(),
-            )
+            PlaybackPanelTheme(settings.appearance) {
+                LyricOffsetPanel(
+                    bridge = bridge,
+                    open = offsetPanelOpen,
+                    offsetMs = lyrics.lyricOffsetMs,
+                    parentWidth = w,
+                    topPad = topPad,
+                    onDismiss = { offsetPanelOpen = false },
+                    backdrop = panelBackdrop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                SongCommentsPanel(
+                    bridge = bridge,
+                    lyrics = lyrics,
+                    topPad = topPad,
+                    bottomInset = bottomInset,
+                    onDismiss = { bridge.lyrics.setSongCommentsPanelOpen(false) },
+                    backdrop = panelBackdrop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                LyricQueuePanel(
+                    bridge = bridge,
+                    open = queuePanelOpen,
+                    topPad = topPad,
+                    bottomInset = bottomInset,
+                    onDismiss = { queuePanelOpen = false },
+                    backdrop = panelBackdrop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                PlaybackEffectsPanel(
+                    bridge = bridge,
+                    playback = playback,
+                    open = effectsPanelOpen,
+                    canExportPoster = lyrics.lyrics.isNotEmpty(),
+                    topPad = topPad,
+                    bottomInset = bottomInset,
+                    onOpenPoster = {
+                        effectsPanelOpen = false
+                        posterSheetOpen = true
+                    },
+                    onDismiss = { effectsPanelOpen = false },
+                    backdrop = panelBackdrop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                LyricPosterSheet(
+                    bridge = bridge,
+                    playback = playback,
+                    rows = lyrics.lyrics,
+                    activeLyricIndex = lyrics.lyricIndex,
+                    open = posterSheetOpen,
+                    toasts = toasts,
+                    topPad = topPad,
+                    bottomInset = bottomInset,
+                    onDismiss = { posterSheetOpen = false },
+                    backdrop = panelBackdrop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         NoticeStack(toasts, Modifier.fillMaxSize().lyricChrome(motion), bottomInset = 24.dp)
