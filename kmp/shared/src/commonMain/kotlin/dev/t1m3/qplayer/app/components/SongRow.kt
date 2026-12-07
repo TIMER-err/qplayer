@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -109,6 +110,7 @@ fun SongRow(
     showDownloadButton: Boolean = false,
     onDownload: () -> Unit = {},
     onMenuDownload: () -> Unit = {},
+    cardStyle: Boolean = false,
 ) {
     val colors = Ui.colors
     val desktop = bridge.system.state.collectDerived { it.isDesktop }.value
@@ -164,11 +166,17 @@ fun SongRow(
             tween(Ui.motionFast, easing = Ui.easeEnter),
             label = "songRowWash",
         )
-        val washShape = RoundedCornerShape(Ui.radiusMd)
+        val washShape = remember(cardStyle) { RoundedCornerShape(if (cardStyle) 16.dp else Ui.radiusMd) }
+        val cardBoundsModifier = if (cardStyle) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.offset(wash, 4.dp).size(maxOf(0.dp, w - wash * 2), h - 8.dp)
+        }
+        if (cardStyle) {
+            Box(Modifier.fillMaxSize().background(colors.surfaceRaised, washShape))
+        }
         Box(
-            Modifier
-                .offset(wash, 4.dp)
-                .size(maxOf(0.dp, w - wash * 2), h - 8.dp)
+            cardBoundsModifier
                 .alpha(washAlpha)
                 .background(if (dragging) colors.surfaceRaised else colors.accentSoft, washShape)
                 .then(if (dragging) Modifier.border(2.dp, colors.accent, washShape) else Modifier),
