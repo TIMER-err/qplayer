@@ -157,6 +157,36 @@ public final class SettingsCatalog {
      *  open, the one surface people leave up for a whole song. */
     public static final String KEEP_SCREEN_ON_KEY = "keepScreenOnPlayerPage";
 
+    /** Crossfade ramp duration preset index (150ms / 300ms / 600ms / 1000ms). */
+    public static final String FADE_DURATION_MS_KEY = "fadeDurationMs";
+    public static final int FADE_DURATION_150 = 0;
+    public static final int FADE_DURATION_300 = 1;
+    public static final int FADE_DURATION_600 = 2;
+    public static final int FADE_DURATION_1000 = 3;
+
+    /** Android playback speed preset index (0.5x / 0.75x / 1.0x / 1.25x / 1.5x / 2.0x). */
+    public static final String PLAYBACK_SPEED_KEY = "playbackSpeed";
+    public static final int PLAYBACK_SPEED_0_5X = 0;
+    public static final int PLAYBACK_SPEED_0_75X = 1;
+    public static final int PLAYBACK_SPEED_1_0X = 2;
+    public static final int PLAYBACK_SPEED_1_25X = 3;
+    public static final int PLAYBACK_SPEED_1_5X = 4;
+    public static final int PLAYBACK_SPEED_2_0X = 5;
+
+    /** Android Equalizer preset index (0 = Off). */
+    public static final String EQ_PRESET_KEY = "equalizerPreset";
+    public static final int EQ_PRESET_OFF = 0;
+    public static final int EQ_PRESET_POP = 1;
+    public static final int EQ_PRESET_ROCK = 2;
+    public static final int EQ_PRESET_JAZZ = 3;
+    public static final int EQ_PRESET_CLASSICAL = 4;
+    public static final int EQ_PRESET_VOCAL = 5;
+    public static final int EQ_PRESET_BASS_BOOST = 6;
+
+    /** Android LoudnessEnhancer toggle and target gain in dB (converted to millibels). */
+    public static final String LOUDNESS_NORMALIZATION_KEY = "loudnessNormalization";
+    public static final String LOUDNESS_GAIN_DB_KEY = "loudnessGainDb";
+
     private SettingsCatalog() {}
 
     public static List<SettingSpec> specs() {
@@ -248,9 +278,50 @@ public final class SettingsCatalog {
                 .desc("settings.fade.desc")
                 .group("audio")
                 .build());
+        out.add(SettingSpec.segmented(FADE_DURATION_MS_KEY, PLAYBACK,
+                        "settings.fadeDuration.title", FADE_DURATION_600,
+                        "settings.fadeDuration.150", "settings.fadeDuration.300",
+                        "settings.fadeDuration.600", "settings.fadeDuration.1000")
+                .desc("settings.fadeDuration.desc")
+                .dependsOn("fade")
+                .group("audio")
+                .build());
+        out.add(SettingSpec.dropdown(PLAYBACK_SPEED_KEY, PLAYBACK,
+                        "settings.playbackSpeed.title", PLAYBACK_SPEED_1_0X,
+                        "settings.playbackSpeed.0_5x", "settings.playbackSpeed.0_75x",
+                        "settings.playbackSpeed.1_0x", "settings.playbackSpeed.1_25x",
+                        "settings.playbackSpeed.1_5x", "settings.playbackSpeed.2_0x")
+                .desc("settings.playbackSpeed.desc")
+                .onlyOn(ANDROID)
+                .group("audio")
+                .build());
         out.add(SettingSpec.toggle("highQuality", PLAYBACK, "settings.highQuality.title", true)
                 .desc("settings.highQuality.desc")
                 .group("audio")
+                .build());
+        out.add(SettingSpec.dropdown(EQ_PRESET_KEY, PLAYBACK,
+                        "settings.equalizerPreset.title", EQ_PRESET_OFF,
+                        "settings.equalizerPreset.off", "settings.equalizerPreset.pop",
+                        "settings.equalizerPreset.rock", "settings.equalizerPreset.jazz",
+                        "settings.equalizerPreset.classical", "settings.equalizerPreset.vocal",
+                        "settings.equalizerPreset.bassBoost")
+                .desc("settings.equalizerPreset.desc")
+                .onlyOn(ANDROID)
+                .group("audioEffects")
+                .build());
+        out.add(SettingSpec.toggle(LOUDNESS_NORMALIZATION_KEY, PLAYBACK,
+                        "settings.loudnessNormalization.title", false)
+                .desc("settings.loudnessNormalization.desc")
+                .onlyOn(ANDROID)
+                .group("audioEffects")
+                .build());
+        out.add(SettingSpec.slider(LOUDNESS_GAIN_DB_KEY, PLAYBACK,
+                        "settings.loudnessGainDb.title", 5, 1, 12, 1)
+                .desc("settings.loudnessGainDb.desc")
+                .unit(" dB").dots()
+                .onlyOn(ANDROID)
+                .dependsOn(LOUDNESS_NORMALIZATION_KEY)
+                .group("audioEffects")
                 .build());
         // 播放页常亮: the value says how the PAGE behaves while a track plays, and
         // the lyric page toggles it from its own top row (LyricOverlay's

@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.exp
 
@@ -68,6 +69,7 @@ internal fun LyricColumn(
     lyricOffsetMs: Int,
     landscapeHalf: Dp,
     seek: (Long) -> Unit,
+    onLongPressLine: ((Long, Long) -> Unit)? = null,
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
@@ -114,6 +116,7 @@ internal fun LyricColumn(
     }
     val offset by rememberUpdatedState(lyricOffsetMs)
     val onSeek by rememberUpdatedState(seek)
+    val onLongPress by rememberUpdatedState(onLongPressLine)
     val enabled by rememberUpdatedState(interactive)
     val spring = !settings.has("lyricSpring") || settings.bool("lyricSpring")
     val glow = !settings.has("lyricGlow") || settings.bool("lyricGlow")
@@ -167,12 +170,42 @@ internal fun LyricColumn(
                     player.pressing = true
                     var dragged = false
                     var released = false
+                    var longPressed = false
+                    val longPressTimeoutMs = 450L
                     try {
                         while (true) {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            val event = if (!dragged && !longPressed && onLongPress != null) {
+                                val elapsedMs = (System.nanoTime() - downTime) / 1_000_000L
+                                val remainingMs = (longPressTimeoutMs - elapsedMs).coerceAtLeast(1L)
+                                withTimeoutOrNull(remainingMs) { awaitPointerEvent() }
+                            } else {
+                                awaitPointerEvent()
+                            }
+                            if (event == null) {
+                                if (!enabled) break
+                                val hitStart = player.timeAt(downY)
+                                if (hitStart >= 0L) {
+                                    val rows = current.timeline.rows
+                                    val idx = rows.indexOfFirst { it.startMs == hitStart }
+                                    if (idx >= 0) {
+                                        val row = rows[idx]
+                                        val rawEnd = when {
+                                            row.endMs > row.startMs + 300L -> row.endMs
+                                            idx + 1 < rows.size && rows[idx + 1].startMs > row.startMs + 300L -> rows[idx + 1].startMs
+                                            else -> row.startMs + 4000L
+                                        }
+                                        val loopStart = (row.startMs + offset).coerceAtLeast(0L)
+                                        val loopEnd = (rawEnd + offset).coerceAtLeast(loopStart + 300L)
+                                        onLongPress?.invoke(loopStart, loopEnd)
+                                        longPressed = true
+                                    }
+                                }
+                                continue
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (change.isConsumed || !enabled) break
                             val y = change.position.y / density.density
-                            if (!dragged) {
+                            if (!dragged && !longPressed) {
                                 val dx = abs(change.position.x - down.position.x) / density.density
                                 val dy = abs(y - downY)
                                 if (dx > 12f && dx > dy) break
@@ -197,7 +230,7 @@ internal fun LyricColumn(
                             if (released) player.scroll.pointerUp(System.nanoTime()) else player.scroll.pointerCancel()
                         }
                     }
-                    if (released && !dragged) {
+                    if (released && !dragged && !longPressed) {
                         val time = player.timeAt(downY)
                         if (time >= 0L) {
                             player.seekFromTap()

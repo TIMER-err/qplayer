@@ -4,11 +4,15 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.files.AndroidSongDownloads
@@ -19,7 +23,9 @@ import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.settings.SettingsCatalog
 import dev.t1m3.qplayer.settings.SettingsCore
 import dev.t1m3.qplayer.util.Logger
+import java.io.File
 import java.lang.ref.WeakReference
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 
 /**
@@ -74,6 +80,45 @@ class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : Host
     override fun pickSettingsImport() = AndroidFilePickers.pickSettingsImport()
 
     override fun pickSettingsExport(name: String) = AndroidFilePickers.pickSettingsExport(name)
+
+    override fun saveImagePng(suggestedName: String, pngBytes: ByteArray): CompletableFuture<Boolean> {
+        val safeName = suggestedName.replace(Regex("[^a-zA-Z0-9._\\-\\u4e00-\\u9fa5]"), "_")
+            .ifBlank { "qplayer_lyric" }
+            .let { if (it.endsWith(".png", ignoreCase = true)) it else "$it.png" }
+        return CompletableFuture.supplyAsync {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/QPlayer")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@supplyAsync false
+                    try {
+                        resolver.openOutputStream(uri)?.use { it.write(pngBytes) } ?: return@supplyAsync false
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        true
+                    } catch (e: Throwable) {
+                        resolver.delete(uri, null, null)
+                        Logger.warn("saveImagePng failed: {}", e.toString())
+                        false
+                    }
+                } else {
+                    val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "QPlayer")
+                    if (!dir.exists()) dir.mkdirs()
+                    File(dir, safeName).writeBytes(pngBytes)
+                    true
+                }
+            } catch (e: Throwable) {
+                Logger.warn("saveImagePng failed: {}", e.toString())
+                false
+            }
+        }
+    }
 
     /**
      * Installs the controller's own host hooks: clipboard, playlist cover, plugin import,

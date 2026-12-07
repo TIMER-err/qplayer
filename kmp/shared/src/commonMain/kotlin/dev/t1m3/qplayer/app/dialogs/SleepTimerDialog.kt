@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.PageHost
+import top.yukonga.miuix.kmp.basic.Switch
 
 private val SleepDurations = listOf(15, 30, 45, 60, 90, 120)
 
@@ -43,6 +45,8 @@ private val SleepDurations = listOf(15, 30, 45, 60, 90, 120)
 internal fun SleepTimerDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit) {
     val bridge = host.bridge
     val remaining by bridge.playback.state.collectDerived { it.sleepTimerRemainingMinutes }
+    val finishTrack by bridge.playback.state.collectDerived { it.sleepTimerFinishTrack }
+    val waitingTrackEnd by bridge.playback.state.collectDerived { it.sleepTimerWaitingTrackEnd }
     val running = remaining > 0
 
     MiuixDialog(
@@ -50,7 +54,11 @@ internal fun SleepTimerDialog(host: PageHost, active: Boolean, onDismiss: () -> 
         onDismissRequest = onDismiss,
         icon = "bedtime",
         title = bridge.text("sleepTimer.title"),
-        text = if (running) bridge.text("sleepTimer.remaining", remaining) else bridge.text("sleepTimer.description"),
+        text = when {
+            waitingTrackEnd -> bridge.text("sleepTimer.waitingTrackEnd")
+            running -> bridge.text("sleepTimer.remaining", remaining)
+            else -> bridge.text("sleepTimer.description")
+        },
         showAcceptButton = false,
         rejectText = bridge.text("common.close"),
     ) {
@@ -66,8 +74,31 @@ internal fun SleepTimerDialog(host: PageHost, active: Boolean, onDismiss: () -> 
                     }
                 }
             }
-            if (running) {
-                Spacer(Modifier.height(Ui.space4))
+            Spacer(Modifier.height(Ui.space3))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Ui.colors.surfaceRaised, RoundedCornerShape(Ui.radiusMd))
+                    .clickable(interactionSource = null, indication = null) {
+                        bridge.playback.setSleepTimerFinishTrack(!finishTrack)
+                    }
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .padding(horizontal = Ui.space3, vertical = Ui.space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                BasicText(
+                    text = bridge.text("sleepTimer.finishTrack"),
+                    style = uiText(Ui.textBody, color = Ui.colors.textPrimary),
+                    modifier = Modifier.weight(1f).padding(end = Ui.space2),
+                )
+                Switch(
+                    checked = finishTrack,
+                    onCheckedChange = bridge.playback::setSleepTimerFinishTrack,
+                )
+            }
+            if (running || waitingTrackEnd) {
+                Spacer(Modifier.height(Ui.space3))
                 MiuixButton(
                     text = bridge.text("sleepTimer.cancel"),
                     onClick = {

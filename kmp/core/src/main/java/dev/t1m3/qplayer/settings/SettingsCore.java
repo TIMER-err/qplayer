@@ -602,13 +602,53 @@ public final class SettingsCore implements LyricSettings {
         switch (key) {
             case "mirror": controller.setUpdateMirror(bool(key)); break;
             case "fade": controller.setFadeEnabled(bool(key)); break;
+            case SettingsCatalog.FADE_DURATION_MS_KEY:
+                controller.setFadeDurationMs(fadeDurationMsForOption(intOf(key)));
+                break;
             case "highQuality": controller.setHighQualityEnabled(bool(key)); break;
+            case SettingsCatalog.PLAYBACK_SPEED_KEY:
+                controller.setPlaybackSpeed(playbackSpeedForOption(intOf(key)));
+                break;
+            case SettingsCatalog.EQ_PRESET_KEY:
+                controller.setEqualizerPreset(intOf(key));
+                break;
+            case SettingsCatalog.LOUDNESS_NORMALIZATION_KEY:
+            case SettingsCatalog.LOUDNESS_GAIN_DB_KEY:
+                applyLoudnessSetting();
+                break;
             case "maxCacheSizeMB": controller.setCacheMaxSizeMB(intOf(key)); break;
             case SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY:
                 controller.setHomePlaylistLimit(intOf(key));
                 break;
             default: break;
         }
+    }
+
+    private static int fadeDurationMsForOption(int option) {
+        return switch (option) {
+            case SettingsCatalog.FADE_DURATION_150 -> 150;
+            case SettingsCatalog.FADE_DURATION_300 -> 300;
+            case SettingsCatalog.FADE_DURATION_1000 -> 1000;
+            default -> 600;
+        };
+    }
+
+    private static float playbackSpeedForOption(int option) {
+        return switch (option) {
+            case SettingsCatalog.PLAYBACK_SPEED_0_5X -> 0.5f;
+            case SettingsCatalog.PLAYBACK_SPEED_0_75X -> 0.75f;
+            case SettingsCatalog.PLAYBACK_SPEED_1_25X -> 1.25f;
+            case SettingsCatalog.PLAYBACK_SPEED_1_5X -> 1.5f;
+            case SettingsCatalog.PLAYBACK_SPEED_2_0X -> 2.0f;
+            default -> 1.0f;
+        };
+    }
+
+    private void applyLoudnessSetting() {
+        if (controller == null) return;
+        boolean enabled = bool(SettingsCatalog.LOUDNESS_NORMALIZATION_KEY);
+        int gainDb = intOf(SettingsCatalog.LOUDNESS_GAIN_DB_KEY);
+        controller.setLoudnessGainMb(enabled ? Math.max(0, gainDb) * 100 : 0);
     }
 
     private void applyLanguage() {

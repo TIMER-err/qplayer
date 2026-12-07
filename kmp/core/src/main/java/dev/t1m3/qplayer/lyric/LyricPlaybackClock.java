@@ -14,12 +14,18 @@ public record LyricPlaybackClock(double anchorMs, long sampledAtNanos, double ra
     }
 
     public LyricPlaybackClock sample(long positionMs, long nowNanos, boolean playing, boolean discontinuity) {
-        if (discontinuity) return new LyricPlaybackClock(positionMs, nowNanos, playing ? 1.0 : 0.0);
+        return sample(positionMs, nowNanos, playing, discontinuity, 1.0);
+    }
+
+    public LyricPlaybackClock sample(
+            long positionMs, long nowNanos, boolean playing, boolean discontinuity, double speed) {
+        double baseSpeed = speed > 0.0 ? speed : 1.0;
+        if (discontinuity) return new LyricPlaybackClock(positionMs, nowNanos, playing ? baseSpeed : 0.0);
         double predicted = precisePositionAt(nowNanos);
         if (!playing) return new LyricPlaybackClock(Math.max(predicted, positionMs), nowNanos, 0.0);
         double correction = (positionMs - predicted) / CORRECTION_MS;
         return new LyricPlaybackClock(predicted, nowNanos,
-                1.0 + Math.max(-MAX_SLEW, Math.min(MAX_SLEW, correction)));
+                baseSpeed * (1.0 + Math.max(-MAX_SLEW, Math.min(MAX_SLEW, correction))));
     }
 
     private double precisePositionAt(long nowNanos) {

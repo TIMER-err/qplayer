@@ -71,7 +71,7 @@ class ControllerBridge(
     val settingsCore: SettingsCore,
     store: SettingsStore,
     platform: String,
-    private val host: HostServices,
+    internal val host: HostServices,
     internal val hostWindow: HostWindow? = null,
     desktopLyricHost: HostDesktopLyric? = null,
 ) : PlayerBridge, AutoCloseable {
