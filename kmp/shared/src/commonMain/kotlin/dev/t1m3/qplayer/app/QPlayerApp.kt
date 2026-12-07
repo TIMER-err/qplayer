@@ -62,6 +62,7 @@ import dev.t1m3.qplayer.app.player.LocalLyricTransition
 import dev.t1m3.qplayer.app.player.MiniPlayer
 import dev.t1m3.qplayer.app.player.MiniPlayerSurface
 import dev.t1m3.qplayer.app.player.TemperaLayer
+import dev.t1m3.qplayer.app.player.lyricEase
 import dev.t1m3.qplayer.app.player.miniPlayerHeight
 import dev.t1m3.qplayer.app.settings.PluginSettingsPage
 import dev.t1m3.qplayer.app.settings.SettingsPage
@@ -330,7 +331,15 @@ fun QPlayerApp(
                 }
 
                 val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
-                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).hideWhenLyricFull(lyricMotion))
+                MiniPlayerSurface(
+                    liquidGlass = liquidGlass,
+                    backdrop = backdrop,
+                    modifier = miniBounds.height(miniHeight),
+                    fadeAlpha = {
+                        val p = lyricEase(lyricMotion.slide)
+                        if (lyricMotion.slide >= 0.999f || p >= 0.16f) 0f else 1f - (p / 0.16f).coerceIn(0f, 1f)
+                    },
+                )
 
                 if (!wide) {
                     BottomNav(
