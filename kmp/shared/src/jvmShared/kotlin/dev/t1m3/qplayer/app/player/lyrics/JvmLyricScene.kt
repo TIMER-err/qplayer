@@ -12,17 +12,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackState
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.lyrics.LyricFluidBackdrop
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricScene
 import dev.t1m3.qplayer.app.player.lyricBackdropTransition
 import dev.t1m3.qplayer.settings.SettingsCatalog
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -65,6 +68,11 @@ private fun JvmLyricBody(
     val active = lyrics.lyricsOpen || visible
     val coverOnly = lyrics.lyricsCoverOnly || lyrics.coverModeManual
     val duration by rememberUpdatedState(playback.durationMs)
+    val latestPlaying by rememberUpdatedState(playback.playing)
+    val latestOffset by rememberUpdatedState(lyrics.lyricOffsetMs)
+    val latestTimeline by rememberUpdatedState(timeline)
+    val clockSeekRev by bridge.lyricRenderClock.collectDerived { it.seekRevision }
+    val latestSeekRev by rememberUpdatedState(clockSeekRev)
     val visual = remember { LyricVisualFrame() }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -83,7 +91,35 @@ private fun JvmLyricBody(
             // (or the position where the previous visit left the viewport).
             visual.warmPositionMs = bridge.lyricRenderClock.value.positionAt(System.nanoTime()) / 1_000L * 1_000L
             var previous = 0L
+            var lastActiveNanos = System.nanoTime()
+            var seenSeekRev = latestSeekRev
+            var seenOffset = latestOffset
+            var seenTimeline = latestTimeline
+            var seenInteraction = visual.interactionTick
             while (true) {
+                val wideTarget = if (latestWide) 1f else 0f
+                val showTarget = if (latestCover) 0f else 1f
+                val settled = !latestPlaying &&
+                    motion.fullWidth == wideTarget &&
+                    visual.show == showTarget &&
+                    latestSeekRev == seenSeekRev &&
+                    latestOffset == seenOffset &&
+                    latestTimeline === seenTimeline &&
+                    visual.interactionTick == seenInteraction
+                if (settled && previous != 0L && System.nanoTime() - lastActiveNanos >= 1_500_000_000L) {
+                    snapshotFlow {
+                        latestPlaying ||
+                            (if (latestWide) 1f else 0f) != motion.fullWidth ||
+                            (if (latestCover) 0f else 1f) != visual.show ||
+                            latestSeekRev != seenSeekRev ||
+                            latestOffset != seenOffset ||
+                            latestTimeline !== seenTimeline ||
+                            visual.interactionTick != seenInteraction
+                    }.first { it }
+                    previous = 0L
+                    lastActiveNanos = System.nanoTime()
+                    continue
+                }
                 withFrameNanos {
                     // The frame clock's epoch is platform-specific. Use the same
                     // monotonic source as the controller's playback baseline.
@@ -101,9 +137,23 @@ private fun JvmLyricBody(
                     visual.seekRevision = clock.seekRevision
                     motion.progress = if (duration > 0L) position.toFloat() / duration else 0f
                     visual.now = now
+                    if (latestPlaying || motion.fullWidth != wide || visual.show != show ||
+                        clock.seekRevision != seenSeekRev || latestOffset != seenOffset ||
+                        latestTimeline !== seenTimeline || visual.interactionTick != seenInteraction
+                    ) {
+                        lastActiveNanos = now
+                        seenSeekRev = clock.seekRevision
+                        seenOffset = latestOffset
+                        seenTimeline = latestTimeline
+                        seenInteraction = visual.interactionTick
+                    }
                     previous = now
                 }
             }
+        }
+
+        val columnVisible by remember(active, coverOnly, visual) {
+            derivedStateOf { active && (visual.show > 0.001f || !coverOnly) }
         }
 
         val centered by remember(motion, targetWide, active) {
@@ -128,7 +178,7 @@ private fun JvmLyricBody(
             centered = centered,
             frame = visual,
             motion = motion,
-            visible = active,
+            visible = columnVisible,
             interactive = lyrics.lyricsOpen && !coverOnly && !lyrics.lyricOffsetPanelOpen,
             lyricOffsetMs = lyrics.lyricOffsetMs,
             landscapeHalf = if (landscape) landscapeHalf else 0.dp,
@@ -141,6 +191,7 @@ internal class LyricVisualFrame {
     var now by mutableLongStateOf(0L)
     var warmPositionMs by mutableLongStateOf(0L)
     var show by mutableFloatStateOf(1f)
+    var interactionTick by mutableLongStateOf(0L)
     var positionMs = 0L
     var seekRevision = 0L
 }

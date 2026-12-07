@@ -42,6 +42,8 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.CoverImage
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
+import kotlin.math.asin
+import kotlin.math.sin
 
 /**
  * Per-frame lyric slide, playback progress, full-width layout and Tempera fade.
@@ -88,6 +90,10 @@ private fun ComposeLyricBackdrop(playback: PlaybackState) {
 
 /** Smoothstep of the open progress, the curve the page slides with (`transitionEase`). */
 internal fun lyricEase(slide: Float): Float = slide * slide * (3f - 2f * slide)
+
+/** Exact inverse of [lyricEase] on `[0, 1]`, for linear visual tracking during interactive drags. */
+internal fun inverseLyricEase(p: Float): Float =
+    (0.5f - sin(asin((1f - 2f * p.coerceIn(0f, 1f)).coerceIn(-1f, 1f)) / 3f)).coerceIn(0f, 1f)
 
 /**
  * Space the portrait chrome claims above the lyric column below `topPad`: back

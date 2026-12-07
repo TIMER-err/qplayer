@@ -17,14 +17,16 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -33,7 +35,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -55,6 +59,7 @@ internal class LyricTransition(val motion: LyricMotion, val coverLayer: Graphics
     var coverTargetScale: () -> Float = { 1f }
     var coverTargetBlend by mutableStateOf<() -> Float>({ 1f })
     var barRadius by mutableStateOf(0.dp)
+    var screenCornerRadius by mutableStateOf(Ui.radiusMd)
     var barUsesGlass by mutableStateOf(false)
     private val sources = LyricPart.entries.map { LyricAnchor() }
     fun source(part: LyricPart): LyricAnchor = sources[part.ordinal]
@@ -234,33 +239,50 @@ internal fun Modifier.lyricBackdropTransition(): Modifier {
     }
 }
 
-/** Reveal the lyric scene inside the card expanding out of the placed bar. No viewport-sized saveLayer. */
+/** Reveal the lyric scene inside the card expanding out of the placed bar. Hardware RRect outline clip. */
 @Composable
 internal fun Modifier.lyricContainer(motion: LyricMotion, viewport: LyricAnchor): Modifier {
     val transition = LocalLyricTransition.current
-    return onPlaced(viewport::place).drawWithCache {
-        val outline = Path()
-        onDrawWithContent {
-            val p = lyricEase(motion.slide)
-            if (p >= 1f) {
-                drawContent()
-            } else if (p > 0f) {
-                val bar = transition?.bar?.bounds
-                val root = viewport.bounds
-                if (transition == null || bar == null || root == null || !bar.overlaps(root)) {
-                    // Standalone lyrics (or a not-yet-placed bar) keep the ordinary bottom reveal.
-                    clipRect { translate(top = size.height * (1f - p)) { this@onDrawWithContent.drawContent() } }
-                } else {
-                    val from = bar.translate(-root.topLeft)
-                    val to = Rect(Offset.Zero, size)
-                    val radius = transition.barRadius.toPx() * (1f - p)
-                    outline.rewind()
-                    outline.addRoundRect(RoundRect(lerp(from, to, p), CornerRadius(radius)))
-                    clipPath(outline) { this@onDrawWithContent.drawContent() }
-                }
+    return onPlaced(viewport::place).graphicsLayer {
+        val p = lyricEase(motion.slide)
+        if (p <= 0f) {
+            alpha = 0f
+            clip = false
+            shape = RectangleShape
+            translationY = 0f
+        } else if (p >= 1f) {
+            alpha = 1f
+            clip = false
+            shape = RectangleShape
+            translationY = 0f
+        } else {
+            alpha = 1f
+            clip = true
+            val bar = transition?.bar?.bounds
+            val root = viewport.bounds
+            if (transition == null || bar == null || root == null || !bar.overlaps(root)) {
+                // Standalone lyrics (or a not-yet-placed bar) keep the ordinary bottom reveal.
+                translationY = size.height * (1f - p)
+                val fallbackRadius = (transition?.screenCornerRadius ?: Ui.radiusMd).toPx()
+                shape = LyricClipShape(Rect(Offset.Zero, size), fallbackRadius)
+            } else {
+                translationY = 0f
+                val from = bar.translate(-root.topLeft)
+                val to = Rect(Offset.Zero, size)
+                val rect = lerp(from, to, p)
+                val startRadius = transition.screenCornerRadius.toPx()
+                val endRadius = transition.barRadius.toPx()
+                val radius = (endRadius + (startRadius - endRadius) * p)
+                    .coerceAtMost(minOf(rect.width, rect.height) / 2f)
+                shape = LyricClipShape(rect, radius)
             }
         }
     }
+}
+
+private data class LyricClipShape(val rect: Rect, val radius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+        Outline.Rounded(RoundRect(rect, CornerRadius(radius)))
 }
 
 /** The source art bridges to the page's larger cover; in a lyrics-only layout it fades on its way in. */

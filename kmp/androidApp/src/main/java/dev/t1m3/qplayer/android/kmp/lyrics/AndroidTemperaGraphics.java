@@ -19,6 +19,7 @@ import androidx.annotation.RequiresApi;
 import dev.t1m3.qplayer.lyric.tempera.TemperaGraphics;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 
 /** The Tempera drawing vocabulary on Android's public Canvas API, with no Skiko JNI. */
 public final class AndroidTemperaGraphics implements TemperaGraphics {
@@ -30,6 +31,30 @@ public final class AndroidTemperaGraphics implements TemperaGraphics {
     private final Typeface bold;
     private final Typeface heavy;
     private Canvas canvas;
+    private static final int RADIAL_CACHE_SIZE = 4;
+    private final RadialEntry[] radialCache = new RadialEntry[RADIAL_CACHE_SIZE];
+    private int radialCursor;
+
+    private static final class RadialEntry {
+        final float cx, cy, radius;
+        final int[] colors;
+        final float[] stops;
+        final RadialGradient shader;
+
+        RadialEntry(float cx, float cy, float radius, int[] colors, float[] stops, RadialGradient shader) {
+            this.cx = cx;
+            this.cy = cy;
+            this.radius = radius;
+            this.colors = colors.clone();
+            this.stops = stops != null ? stops.clone() : null;
+            this.shader = shader;
+        }
+
+        boolean matches(float cx, float cy, float radius, int[] colors, float[] stops) {
+            return this.cx == cx && this.cy == cy && this.radius == radius
+                    && Arrays.equals(this.colors, colors) && Arrays.equals(this.stops, stops);
+        }
+    }
 
     public AndroidTemperaGraphics(AssetManager assets, Typeface regular) {
         this.regular = regular;
@@ -141,7 +166,20 @@ public final class AndroidTemperaGraphics implements TemperaGraphics {
 
     @Override public void drawRadial(float w, float h, float cx, float cy, float radius,
                                      int[] colors, float[] stops, float alpha) {
-        paint.setShader(new RadialGradient(cx, cy, radius, colors, stops, Shader.TileMode.CLAMP));
+        RadialGradient shader = null;
+        for (int i = 0; i < RADIAL_CACHE_SIZE; i++) {
+            RadialEntry entry = radialCache[i];
+            if (entry != null && entry.matches(cx, cy, radius, colors, stops)) {
+                shader = entry.shader;
+                break;
+            }
+        }
+        if (shader == null) {
+            shader = new RadialGradient(cx, cy, radius, colors, stops, Shader.TileMode.CLAMP);
+            radialCache[radialCursor] = new RadialEntry(cx, cy, radius, colors, stops, shader);
+            radialCursor = (radialCursor + 1) % RADIAL_CACHE_SIZE;
+        }
+        paint.setShader(shader);
         try {
             activeCanvas().drawRect(0f, 0f, w, h, setup(Color.WHITE, alpha, 0f));
         } finally {
@@ -191,7 +229,7 @@ public final class AndroidTemperaGraphics implements TemperaGraphics {
         BitmapFactory.decodeFile(file, options);
         if (options.outWidth <= 0 || options.outHeight <= 0) return null;
         options.inSampleSize = 1;
-        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 2048) {
+        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1024) {
             options.inSampleSize *= 2;
         }
         options.inJustDecodeBounds = false;

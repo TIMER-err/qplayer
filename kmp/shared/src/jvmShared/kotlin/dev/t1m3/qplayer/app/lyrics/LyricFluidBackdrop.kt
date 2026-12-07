@@ -36,6 +36,7 @@ internal fun LyricFluidBackdrop(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     frozen: Boolean = false,
+    paused: Boolean = false,
 ) {
     val state = remember { LyricFluidState() }
     state.frozen = frozen
@@ -61,7 +62,9 @@ internal fun LyricFluidBackdrop(
         state.setCover(art, animate)
     }
 
-    val needsFrames = active && !staticMode && !frozen && state.artwork.let { it.current != null || it.previous != null }
+    val needsFrames = active && !staticMode && !frozen &&
+        state.artwork.let { it.current != null || it.previous != null } &&
+        (!paused || state.artwork.previous != null)
     LaunchedEffect(needsFrames, active, staticMode) {
         if (!active || staticMode) state.finishTransition()
         if (needsFrames) {

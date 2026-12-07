@@ -120,6 +120,9 @@ fun QPlayerApp(
     val registry = remember { ShellBackRegistry() }
     val miniCoverLayer = rememberGraphicsLayer()
     val lyricTransition = remember(lyricMotion, miniCoverLayer) { LyricTransition(lyricMotion, miniCoverLayer) }
+    SideEffect {
+        lyricTransition.screenCornerRadius = if (insets.cornerRadius > 0.dp) insets.cornerRadius else Ui.radiusMd
+    }
     val actions = rememberAppActions(bridge)
 
     val focusManager = LocalFocusManager.current
@@ -228,12 +231,11 @@ fun QPlayerApp(
                 val overlay = nav.currentOverlay
                 val rootEnabled = overlay == null && !lyrics.lyricsOpen
                 val backdrop = if (liquidGlass) rememberLayerBackdrop() else null
-                val lyricFullyOpen by remember(lyricMotion) { derivedStateOf { lyricMotion.slide >= 0.999f } }
 
                 // ---- the page layer (recorded for the glass chrome when it is on) -------
                 Box(
                     Modifier.fillMaxSize()
-                        .keepAlive(!lyricFullyOpen)
+                        .hideWhenLyricFull(lyricMotion)
                         .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
                         .background(colors.background),
                 ) {
@@ -330,7 +332,7 @@ fun QPlayerApp(
                 }
 
                 val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
-                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen))
+                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).hideWhenLyricFull(lyricMotion))
 
                 if (!wide) {
                     BottomNav(
@@ -342,7 +344,7 @@ fun QPlayerApp(
                         onNavigate = nav::switchToIndex,
                         modifier = Modifier.align(Alignment.BottomStart)
                             .padding(start = railRight, end = insets.right)
-                            .keepAlive(!lyricFullyOpen),
+                            .hideWhenLyricFull(lyricMotion),
                     )
                 }
 
@@ -353,7 +355,7 @@ fun QPlayerApp(
                     liquidGlass = liquidGlass,
                     onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                     onQueueRequested = nav::openQueue,
-                    modifier = miniBounds,
+                    modifier = miniBounds.hideWhenLyricFull(lyricMotion),
                 )
 
                 // Now playing grows from the placed MiniPlayer, independently of the page preset.
@@ -433,6 +435,11 @@ private fun Modifier.rootMotion(nav: ShellNavigator): Modifier = graphicsLayer {
     scaleY = motion.contentScale
     translationX = motion.contentX * density
     translationY = motion.contentY * density
+}
+
+/** Draw-phase hide while the lyric page covers the shell, avoiding Frame-1 re-measure/layout storms. */
+private fun Modifier.hideWhenLyricFull(motion: LyricMotion): Modifier = graphicsLayer {
+    alpha = if (motion.slide >= 0.999f) 0f else 1f
 }
 
 /** Composed but neither measured nor drawn while hidden, like a QML `visible: false` page. */

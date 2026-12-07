@@ -97,7 +97,7 @@ public final class TemperaTextView {
     }
 
     /** Shaped lines own their glyph runs independently of the measuring font cache. */
-    private static final int LINE_CACHE_LIMIT = 8192;
+    private static final int LINE_CACHE_LIMIT = 2048;
     private final LinkedHashMap<TextKey, Text> lines = new LinkedHashMap<>(64, 0.75f, true);
     private long generation;
 
