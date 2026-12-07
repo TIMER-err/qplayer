@@ -10256,7 +10256,9 @@ public final class PlayerController {
                                 orEmpty(track.coverUrl),
                                 orEmpty(coverPath.peek()),
                                 track.durationMs,
-                                snapshotArtwork);
+                                snapshotArtwork,
+                                currentLikeable.peek(),
+                                currentLiked.peek());
             }
             if (track == null) {
                 snapshotArtworkSource = null;

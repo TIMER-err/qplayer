@@ -36,9 +36,12 @@ public final class PlaybackSnapshot {
         private final String coverPath;
         private final long durationMs;
         private final Artwork artwork;
+        private final boolean likeable;
+        private final boolean liked;
 
         TrackMetadata(String canonicalId, String title, String artist, String album, String filePath,
-                      String coverUrl, String coverPath, long durationMs, Artwork artwork) {
+                      String coverUrl, String coverPath, long durationMs, Artwork artwork,
+                      boolean likeable, boolean liked) {
             this.canonicalId = canonicalId;
             this.title = title;
             this.artist = artist;
@@ -48,6 +51,8 @@ public final class PlaybackSnapshot {
             this.coverPath = coverPath;
             this.durationMs = durationMs;
             this.artwork = artwork;
+            this.likeable = likeable;
+            this.liked = liked;
         }
 
         public String canonicalId() { return canonicalId; }
@@ -59,6 +64,8 @@ public final class PlaybackSnapshot {
         public String coverPath() { return coverPath; }
         public long durationMs() { return durationMs; }
         public Artwork artwork() { return artwork; }
+        public boolean likeable() { return likeable; }
+        public boolean liked() { return liked; }
     }
 
     /** Immutable artwork, shared by snapshots until the actual cover bytes change. */

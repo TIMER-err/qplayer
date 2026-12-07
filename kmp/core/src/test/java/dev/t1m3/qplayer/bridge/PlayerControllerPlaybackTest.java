@@ -224,6 +224,10 @@ public class PlayerControllerPlaybackTest {
 
             assertFalse("legacy metadata is not an installed source capability", controller.currentLikeable.peek());
             assertFalse(controller.currentLiked.peek());
+            PlaybackSnapshot.TrackMetadata track = controller.playbackSnapshot().track();
+            assertEquals("restored", track.title());
+            assertFalse(track.likeable());
+            assertFalse(track.liked());
             assertEquals(0, backend.playCalls);
         } finally {
             if (controller != null) lifecycle.close(controller);

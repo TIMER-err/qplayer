@@ -8,4 +8,6 @@
     <string name="widget_play">播放</string>
     <string name="widget_pause">暂停</string>
     <string name="widget_next">下一首</string>
+    <string name="widget_like">收藏</string>
+    <string name="widget_unlike">取消收藏</string>
 </resources>

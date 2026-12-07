@@ -5,7 +5,8 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="12dp">
+    android:paddingHorizontal="8dp"
+    android:paddingVertical="12dp">
 
     <ImageView
         android:id="@+id/widget_cover"
@@ -49,28 +50,42 @@
 
     <ImageButton
         android:id="@+id/widget_previous"
-        android:layout_width="48dp"
+        android:layout_width="40dp"
         android:layout_height="48dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_previous"
-        android:padding="12dp"
+        android:padding="8dp"
+        android:scaleType="centerInside"
         android:src="@drawable/ic_overlay_prev" />
 
     <ImageButton
         android:id="@+id/widget_toggle"
-        android:layout_width="48dp"
+        android:layout_width="40dp"
         android:layout_height="48dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_play"
-        android:padding="12dp"
+        android:padding="8dp"
+        android:scaleType="centerInside"
         android:src="@drawable/ic_overlay_play" />
 
     <ImageButton
         android:id="@+id/widget_next"
-        android:layout_width="48dp"
+        android:layout_width="40dp"
         android:layout_height="48dp"
         android:background="@android:color/transparent"
         android:contentDescription="@string/widget_next"
-        android:padding="12dp"
+        android:padding="8dp"
+        android:scaleType="centerInside"
         android:src="@drawable/ic_overlay_next" />
+
+    <ImageButton
+        android:id="@+id/widget_favorite"
+        android:layout_width="40dp"
+        android:layout_height="48dp"
+        android:background="@android:color/transparent"
+        android:contentDescription="@string/widget_like"
+        android:padding="8dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_widget_heart_outline"
+        android:visibility="gone" />
 </LinearLayout>
