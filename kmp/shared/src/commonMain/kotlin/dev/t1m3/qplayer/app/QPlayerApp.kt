@@ -62,6 +62,7 @@ import dev.t1m3.qplayer.app.player.LocalLyricTransition
 import dev.t1m3.qplayer.app.player.MiniPlayer
 import dev.t1m3.qplayer.app.player.MiniPlayerSurface
 import dev.t1m3.qplayer.app.player.TemperaLayer
+import dev.t1m3.qplayer.app.player.lyricEase
 import dev.t1m3.qplayer.app.player.miniPlayerHeight
 import dev.t1m3.qplayer.app.settings.PluginSettingsPage
 import dev.t1m3.qplayer.app.settings.SettingsPage
@@ -330,7 +331,7 @@ fun QPlayerApp(
                 }
 
                 val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
-                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen))
+                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).fadeOutOnLyricExpand(lyricMotion, end = 0.16f))
 
                 if (!wide) {
                     BottomNav(
@@ -342,7 +343,7 @@ fun QPlayerApp(
                         onNavigate = nav::switchToIndex,
                         modifier = Modifier.align(Alignment.BottomStart)
                             .padding(start = railRight, end = insets.right)
-                            .keepAlive(!lyricFullyOpen),
+                            .fadeOutOnLyricExpand(lyricMotion, end = 0.22f),
                     )
                 }
 
@@ -353,7 +354,7 @@ fun QPlayerApp(
                     liquidGlass = liquidGlass,
                     onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                     onQueueRequested = nav::openQueue,
-                    modifier = miniBounds,
+                    modifier = miniBounds.hideWhenLyricFull(lyricMotion),
                 )
 
                 // Now playing grows from the placed MiniPlayer, independently of the page preset.
@@ -433,6 +434,17 @@ private fun Modifier.rootMotion(nav: ShellNavigator): Modifier = graphicsLayer {
     scaleY = motion.contentScale
     translationX = motion.contentX * density
     translationY = motion.contentY * density
+}
+
+/** Draw-phase hide while the lyric page covers the shell, avoiding Frame-1 re-measure/layout storms. */
+private fun Modifier.hideWhenLyricFull(motion: LyricMotion): Modifier = graphicsLayer {
+    alpha = if (motion.slide >= 0.999f) 0f else 1f
+}
+
+/** Smoothly fade bottom shell chrome away early during lyric-page expansion without a pop at 0.999. */
+private fun Modifier.fadeOutOnLyricExpand(motion: LyricMotion, end: Float): Modifier = graphicsLayer {
+    val p = lyricEase(motion.slide)
+    alpha = if (motion.slide >= 0.999f || p >= end) 0f else 1f - (p / end).coerceIn(0f, 1f)
 }
 
 /** Composed but neither measured nor drawn while hidden, like a QML `visible: false` page. */
