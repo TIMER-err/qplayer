@@ -40,6 +40,7 @@ public final class SettingsCatalog {
      *  is desktop-only. A category with no rows on the running host is dropped —
      *  see {@link SettingsCore#categories()} — so Android never shows this. */
     public static final String DESKTOP_LYRIC = "desktopLyric";
+    public static final String LIQUID_GLASS_EFFECTS_STYLE_KEY = "liquidGlassEffectsStyle";
     public static final String LOCAL = "local";
     public static final String PLUGINS = "plugins";
     public static final String ABOUT = "about";
@@ -196,6 +197,13 @@ public final class SettingsCatalog {
         out.add(SettingSpec.toggle("liquidGlassNavigation", APPEARANCE,
                         "settings.liquidGlassEffects.title", false)
                 .desc("settings.liquidGlassEffects.desc")
+                .group("interface")
+                .build());
+        out.add(SettingSpec.segmented(LIQUID_GLASS_EFFECTS_STYLE_KEY, APPEARANCE,
+                        "settings.liquidGlassEffectsStyle.title", 0,
+                        "settings.liquidGlassEffectsStyle.style1", "settings.liquidGlassEffectsStyle.style2")
+                .desc("settings.liquidGlassEffectsStyle.desc")
+                .dependsOn("liquidGlassNavigation")
                 .group("interface")
                 .build());
         out.add(SettingSpec.action("pickFont", APPEARANCE, "settings.font.title",

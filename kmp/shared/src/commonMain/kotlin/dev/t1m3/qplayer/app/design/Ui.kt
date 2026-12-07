@@ -113,6 +113,7 @@ object Ui {
 @Immutable
 data class UiColors(
     val dark: Boolean,
+    val monet: Boolean = true,
     val background: Color,
     val surfaceRaised: Color,
     val surfaceSunken: Color,
@@ -141,10 +142,11 @@ data class UiColors(
 
 @Composable
 @ReadOnlyComposable
-internal fun uiColors(dark: Boolean): UiColors {
+internal fun uiColors(dark: Boolean, monet: Boolean): UiColors {
     val c = MiuixTheme.colorScheme
     return UiColors(
         dark = dark,
+        monet = monet,
         background = c.surface,
         surfaceRaised = c.surfaceContainer,
         surfaceSunken = if (dark) Color(0x14FFFFFF) else Color(0x0A000000),

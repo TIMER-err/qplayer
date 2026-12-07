@@ -102,9 +102,10 @@ fun BottomNav(
     backdrop: Backdrop?,
     onNavigate: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    glassEffectStyle: Int = 0,
 ) {
     if (liquidGlass) {
-        LiquidGlassNavigation(items, currentIndex, bottomInset, backdrop, onNavigate, modifier)
+        LiquidGlassNavigation(items, currentIndex, bottomInset, backdrop, onNavigate, modifier, glassEffectStyle)
         return
     }
     val colors = Ui.colors
@@ -163,9 +164,19 @@ fun LiquidGlassNavigation(
     backdrop: Backdrop?,
     onNavigate: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    glassEffectStyle: Int = 0,
 ) {
     if (items.isEmpty()) return
     val colors = Ui.colors
+    val gaussianBlur = glassEffectStyle == 1
+    val barHorizontalPadding = 24.dp
+    val barHeight = if (gaussianBlur) 58.dp else 64.dp
+    val indicatorHeight = if (gaussianBlur) 50.dp else 56.dp
+    val iconSize = if (gaussianBlur) 20.dp else 22.dp
+    val enableTabScaleAnimation = !gaussianBlur
+    val enablePanelScaleAnimation = !gaussianBlur
+    val enableIndicatorSliding = !gaussianBlur
+    val enablePressEffect = !gaussianBlur
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val navigate by rememberUpdatedState(onNavigate)
     val scope = rememberCoroutineScope()
@@ -177,37 +188,52 @@ fun LiquidGlassNavigation(
         navigate(index)
     }
     val panelLayer: GraphicsLayerScope.() -> Unit = {
-        translationX = motion.panelOffset(size.width, 4.dp.toPx())
-        val factor = motion.panelScale(size.width, 16.dp.toPx())
-        scaleX = factor
-        scaleY = factor
+        if (enablePanelScaleAnimation) {
+            translationX = motion.panelOffset(size.width, 4.dp.toPx())
+            val factor = motion.panelScale(size.width, 16.dp.toPx())
+            scaleX = factor
+            scaleY = factor
+        } else {
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+        }
     }
     val glass = backdrop?.takeIf { isRuntimeShaderSupported() }
     Box(modifier.fillMaxWidth().height(bottomNavBarHeight(bottomInset, true))) {
         BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(64.dp)
+            Modifier.fillMaxWidth().padding(horizontal = barHorizontalPadding).height(barHeight)
                 .glassTabGestures(motion, items.size, rtl) { navigate(it) },
         ) {
             val tabWidth = ((maxWidth - 8.dp) / items.size).coerceAtLeast(0.dp)
             val indicatorLayer: GraphicsLayerScope.() -> Unit = {
-                val shift = motion.slot * tabWidth.toPx() * if (rtl) -1f else 1f
-                translationX = shift + motion.panelOffset(size.width * items.size + 8.dp.toPx(), 4.dp.toPx())
-                scaleX = motion.scaleX
-                scaleY = motion.scaleY
+                if (enableIndicatorSliding) {
+                    val shift = motion.slot * tabWidth.toPx() * if (rtl) -1f else 1f
+                    translationX = shift + motion.panelOffset(size.width * items.size + 8.dp.toPx(), 4.dp.toPx())
+                    scaleX = motion.scaleX
+                    scaleY = motion.scaleY
+                } else {
+                    val shift = selectedIndex * tabWidth.toPx() * if (rtl) -1f else 1f
+                    translationX = shift
+                    scaleX = 1f
+                    scaleY = 1f
+                }
             }
             val indicator = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
-                .width(tabWidth).height(56.dp)
+                .width(tabWidth).height(indicatorHeight)
             val selectionFill = colors.textPrimary.copy(alpha = if (colors.dark) 0.12f else 0.06f)
             if (glass == null) {
-                Box(Modifier.fillMaxSize().graphicsLayer(panelLayer).playbackGlass(null, CircleShape))
+                Box(Modifier.fillMaxSize().graphicsLayer(panelLayer).playbackGlass(null, CircleShape, glassEffectStyle = glassEffectStyle))
                 Box(indicator.graphicsLayer(indicatorLayer).background(selectionFill, CircleShape))
             }
             GlassTabsRow(
                 items, selectedIndex, activate, colors.textPrimary,
                 modifier = if (glass != null) {
-                    Modifier.playbackGlass(glass, CircleShape, panelLayer).glassPressLight(motion, tabWidth, rtl)
+                    Modifier.playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle).glassPressLight(motion, tabWidth, rtl)
                 } else Modifier.graphicsLayer(panelLayer),
                 selectedTint = if (glass == null) colors.accent else colors.textPrimary,
+                enableTabScaleAnimation = enableTabScaleAnimation,
+                iconSize = iconSize,
             )
             if (glass != null && tabWidth > 0.dp) {
                 // Refract the accent-colored tabs, not an independent second selection indicator.
@@ -216,30 +242,42 @@ fun LiquidGlassNavigation(
                 GlassTabsRow(
                     items, selectedIndex, null, colors.accent,
                     modifier = Modifier.clearAndSetSemantics {}.alpha(0f).layerBackdrop(accentLayer)
-                        .playbackGlass(glass, CircleShape, panelLayer).glassPressLight(motion, tabWidth, rtl),
+                        .playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle).glassPressLight(motion, tabWidth, rtl),
                     motion = motion,
+                    enableTabScaleAnimation = enableTabScaleAnimation,
+                    iconSize = iconSize,
                 )
                 Box(
                     indicator.drawBackdrop(
                         backdrop = selectionBackdrop,
                         shape = { CircleShape },
                         effects = {
-                            val press = motion.progress
-                            capsuleLens(10.dp.toPx() * press, 14.dp.toPx() * press, depth = true, dispersion = 0.5f)
+                            if (enablePressEffect) {
+                                val press = motion.progress
+                                capsuleLens(10.dp.toPx() * press, 14.dp.toPx() * press, depth = true, dispersion = 0.5f)
+                            }
                         },
                         highlight = {
-                            motion.progress.takeIf { it > 0f }?.let { SelectionGlow.copy(alpha = it) }
+                            if (enablePressEffect) {
+                                motion.progress.takeIf { it > 0f }?.let { SelectionGlow.copy(alpha = it) }
+                            } else null
                         },
                         layerBlock = indicatorLayer,
                         onDrawSurface = {
                             val press = motion.progress
                             drawRect(selectionFill, alpha = 1f - press)
-                            drawRect(Color.Black, alpha = 0.03f * press)
+                            if (enablePressEffect) {
+                                drawRect(Color.Black, alpha = 0.03f * press)
+                            }
                         },
                     ).innerShadow(CircleShape) {
-                        radius = 8.dp.toPx() * motion.progress
-                        color = Color.Black.copy(alpha = 0.15f)
-                        alpha = motion.progress
+                        if (enablePressEffect) {
+                            radius = 8.dp.toPx() * motion.progress
+                            color = Color.Black.copy(alpha = 0.15f)
+                            alpha = motion.progress
+                        } else {
+                            alpha = 0f
+                        }
                     },
                 )
             }
@@ -256,6 +294,8 @@ private fun GlassTabsRow(
     modifier: Modifier,
     selectedTint: Color = tint,
     motion: GlassTabMotion? = null,
+    enableTabScaleAnimation: Boolean = true,
+    iconSize: Dp = 22.dp,
 ) {
     Row(modifier.fillMaxSize().padding(4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
@@ -278,16 +318,18 @@ private fun GlassTabsRow(
             } else Modifier
             Column(
                 modifier = tab.weight(1f).fillMaxHeight().padding(horizontal = 2.dp).then(
-                    if (motion == null) Modifier else Modifier.graphicsLayer {
-                        val factor = 1f + 0.2f * motion.progress
-                        scaleX = factor
-                        scaleY = factor
-                    },
+                    if (motion != null && enableTabScaleAnimation) {
+                        Modifier.graphicsLayer {
+                            val factor = 1f + 0.2f * motion.progress
+                            scaleX = factor
+                            scaleY = factor
+                        }
+                    } else Modifier,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
-                Icon(NavIcons.forGlyph(item.icon), null, Modifier.size(22.dp), tint = color)
+                Icon(NavIcons.forGlyph(item.icon), null, Modifier.size(iconSize), tint = color)
                 BasicText(
                     text = item.text,
                     style = uiText(Ui.textMicro, bold = selected, color = color),
