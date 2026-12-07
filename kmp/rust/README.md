@@ -5,6 +5,10 @@
 ## Accelerated Paths
 
 - `EmbeddedLyrics` (`extract` + `extractFromFd`): seeks directly past large ID3v2 `APIC` / FLAC `PADDING` & `PICTURE` blocks via `dup(fd)` instead of buffering up to 4 MB into Java `byte[]`.
+- `AudioMeta` (`readAudioMetaPath` + `readAudioMetaFd` / `AndroidMetadataReader`): reads tags, duration, and primary cover art in-process via `lofty`, avoiding cross-process `MediaMetadataRetriever` Binder IPC (falling back to `MediaMetadataRetriever` for unsupported containers).
+- `LyricParsers` (`parseYrc` + `parseLrc` / `LyricLinesCodec`): zero-regex state-machine YRC, LRC, and enhanced-LRC parsers serialized into a compact binary stream.
+- `LibraryIndex` (`LibraryCache` binary `library.qbin` + `filterPackedTracks`): binary library index cache (with automatic legacy `library.json` migration fallback) and case-insensitive UTF-8 search across packed track metadata.
+- `AudioDSP` (`dspCreate`/`dspConfigure`/`dspProcessPcm16` / `RustDspAudioProcessor`): zero-copy in-place 5-band RBJ biquad equalizer + loudness gain + tanh soft-clipper on PCM16 `DirectByteBuffer`s (ready to attach to ExoPlayer's `DefaultAudioSink` pipeline).
 - `AndroidColorExtractor` (`dominantRgb`): saturation*value weighted 24-bin HSV hue histogram matching `SkRGBToHSV` with zero per-pixel JNI calls.
 - `OpenTypeFace` (`readFontFace`): reads only `name` and `OS/2` OpenType tables via `seek + read_exact`, avoiding full-file `mmap` of multi-megabyte CJK fonts.
 - `LyricHaloBlur` (`blur`): 3-pass separable box blur with reusable `thread_local!` scratch buffers, row-by-row stride-1 vertical accumulation, and exact fixed-point reciprocal division.

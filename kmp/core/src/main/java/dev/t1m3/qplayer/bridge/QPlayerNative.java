@@ -2,6 +2,8 @@ package dev.t1m3.qplayer.bridge;
 
 import dev.t1m3.qplayer.util.Logger;
 
+import java.nio.ByteBuffer;
+
 /**
  * Optional JNI bridge to {@code libqplayer_native.so} (Rust).
  *
@@ -68,6 +70,53 @@ public final class QPlayerNative {
         return nativeBuildAmllMesh(cpFlat, width, height, subdivisions, positions, texCoords);
     }
 
+    public static byte[] readAudioMetaFd(int fd) {
+        if (!AVAILABLE || fd < 0) return null;
+        return nativeReadAudioMetaFd(fd);
+    }
+
+    public static byte[] readAudioMetaPath(String path) {
+        if (!AVAILABLE || path == null || path.isEmpty()) return null;
+        return nativeReadAudioMetaPath(path);
+    }
+
+    public static byte[] parseYrc(String content) {
+        if (!AVAILABLE || content == null) return null;
+        return nativeParseYrc(content);
+    }
+
+    public static byte[] parseLrc(String content) {
+        if (!AVAILABLE || content == null) return null;
+        return nativeParseLrc(content);
+    }
+
+    public static int[] filterPackedTracks(byte[] haystack, String query) {
+        if (!AVAILABLE || haystack == null || query == null) return null;
+        return nativeFilterPackedTracks(haystack, query);
+    }
+
+    public static long dspCreate() {
+        return AVAILABLE ? nativeDspCreate() : 0L;
+    }
+
+    public static void dspDestroy(long handle) {
+        if (AVAILABLE && handle != 0L) nativeDspDestroy(handle);
+    }
+
+    public static void dspConfigure(long handle, int sampleRate, int channels, int preset, int loudnessMb) {
+        if (AVAILABLE && handle != 0L) nativeDspConfigure(handle, sampleRate, channels, preset, loudnessMb);
+    }
+
+    public static void dspResetFilters(long handle) {
+        if (AVAILABLE && handle != 0L) nativeDspResetFilters(handle);
+    }
+
+    public static void dspProcessPcm16(long handle, ByteBuffer directBuf, int byteCount) {
+        if (AVAILABLE && handle != 0L && directBuf != null && directBuf.isDirect() && byteCount > 0) {
+            nativeDspProcessPcm16(handle, directBuf, byteCount);
+        }
+    }
+
     private static native boolean nativeHaloBlur(int[] pixels, int width, int height, float sigma);
 
     private static native int nativeDominantRgb(int[] pixels);
@@ -86,4 +135,24 @@ public final class QPlayerNative {
             float[] positions,
             float[] texCoords
     );
+
+    private static native byte[] nativeReadAudioMetaFd(int fd);
+
+    private static native byte[] nativeReadAudioMetaPath(String path);
+
+    private static native byte[] nativeParseYrc(String content);
+
+    private static native byte[] nativeParseLrc(String content);
+
+    private static native int[] nativeFilterPackedTracks(byte[] haystack, String query);
+
+    private static native long nativeDspCreate();
+
+    private static native void nativeDspDestroy(long handle);
+
+    private static native void nativeDspConfigure(long handle, int sampleRate, int channels, int preset, int loudnessMb);
+
+    private static native void nativeDspResetFilters(long handle);
+
+    private static native void nativeDspProcessPcm16(long handle, ByteBuffer directBuf, int byteCount);
 }

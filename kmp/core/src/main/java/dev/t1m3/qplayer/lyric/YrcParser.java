@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.lyric;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -33,6 +35,16 @@ public final class YrcParser {
     private YrcParser() {}
 
     public static List<LyricLine> parse(String content) {
+        if (content == null) return new ArrayList<>();
+        if (QPlayerNative.isAvailable()) {
+            byte[] blob = QPlayerNative.parseYrc(content);
+            if (blob != null) return LyricLinesCodec.decode(blob);
+        }
+        return parseJava(content);
+    }
+
+    /** Pure-Java reference implementation kept as fallback when native library is unavailable. */
+    private static List<LyricLine> parseJava(String content) {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
         for (String raw : content.split("\\r?\\n")) {

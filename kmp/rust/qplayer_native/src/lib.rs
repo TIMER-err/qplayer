@@ -1,11 +1,16 @@
 mod amll_mesh;
+mod audio_dsp;
+mod audio_meta;
 mod color_extract;
 mod embedded_lyrics;
 mod halo_blur;
+mod library_index;
+mod lyric_parser;
 mod opentype;
 
-use jni::objects::{JByteArray, JClass, JDoubleArray, JFloatArray, JIntArray, JString, ReleaseMode};
-use jni::sys::{jboolean, jfloat, jint, jstring, JNI_FALSE, JNI_TRUE};
+use audio_dsp::DspState;
+use jni::objects::{JByteArray, JByteBuffer, JClass, JDoubleArray, JFloatArray, JIntArray, JString, ReleaseMode};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jintArray, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::path::Path;
 
@@ -157,4 +162,180 @@ pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeB
         tc_elems.discard();
         JNI_FALSE
     }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeReadAudioMetaFd(
+    env: JNIEnv,
+    _class: JClass,
+    fd: jint,
+) -> jbyteArray {
+    let Some(bytes) = audio_meta::read_from_fd(fd) else {
+        return std::ptr::null_mut();
+    };
+    env.byte_array_from_slice(&bytes)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeReadAudioMetaPath(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jbyteArray {
+    if path.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(p) = env.get_string(&path) else {
+        return std::ptr::null_mut();
+    };
+    let ps: String = p.into();
+    let Some(bytes) = audio_meta::read_from_path(Path::new(&ps)) else {
+        return std::ptr::null_mut();
+    };
+    env.byte_array_from_slice(&bytes)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeParseYrc(
+    mut env: JNIEnv,
+    _class: JClass,
+    content: JString,
+) -> jbyteArray {
+    if content.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(s) = env.get_string(&content) else {
+        return std::ptr::null_mut();
+    };
+    let text: String = s.into();
+    let blob = lyric_parser::parse_yrc(&text);
+    env.byte_array_from_slice(&blob)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeParseLrc(
+    mut env: JNIEnv,
+    _class: JClass,
+    content: JString,
+) -> jbyteArray {
+    if content.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(s) = env.get_string(&content) else {
+        return std::ptr::null_mut();
+    };
+    let text: String = s.into();
+    let blob = lyric_parser::parse_lrc(&text);
+    env.byte_array_from_slice(&blob)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeFilterPackedTracks(
+    mut env: JNIEnv,
+    _class: JClass,
+    haystack: JByteArray,
+    query: JString,
+) -> jintArray {
+    if haystack.is_null() || query.is_null() {
+        return std::ptr::null_mut();
+    }
+    let Ok(q_jstr) = env.get_string(&query) else {
+        return std::ptr::null_mut();
+    };
+    let q_str: String = q_jstr.into();
+    let Ok(elems) = env.get_array_elements(&haystack, ReleaseMode::NoCopyBack) else {
+        return std::ptr::null_mut();
+    };
+    let slice = std::slice::from_raw_parts(elems.as_ptr() as *const u8, elems.len());
+    let matches = library_index::filter_packed_tracks(slice, &q_str);
+    let Ok(arr) = env.new_int_array(matches.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if !matches.is_empty() && env.set_int_array_region(&arr, 0, &matches).is_err() {
+        return std::ptr::null_mut();
+    }
+    arr.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeDspCreate(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jlong {
+    Box::into_raw(Box::new(DspState::new())) as jlong
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeDspDestroy(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        drop(Box::from_raw(handle as *mut DspState));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeDspConfigure(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    sample_rate: jint,
+    channels: jint,
+    preset: jint,
+    loudness_mb: jint,
+) {
+    if handle == 0 {
+        return;
+    }
+    let state = &mut *(handle as *mut DspState);
+    state.configure(sample_rate, channels, preset, loudness_mb);
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeDspResetFilters(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let state = &mut *(handle as *mut DspState);
+    state.reset_filters();
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_dev_t1m3_qplayer_bridge_QPlayerNative_nativeDspProcessPcm16(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    direct_buf: JByteBuffer,
+    byte_count: jint,
+) {
+    if handle == 0 || direct_buf.is_null() || byte_count <= 0 {
+        return;
+    }
+    let state = &mut *(handle as *mut DspState);
+    if state.is_passthrough() {
+        return;
+    }
+    let Ok(ptr) = env.get_direct_buffer_address(&direct_buf) else {
+        return;
+    };
+    let Ok(cap) = env.get_direct_buffer_capacity(&direct_buf) else {
+        return;
+    };
+    let len = (byte_count as usize).min(cap);
+    let slice = std::slice::from_raw_parts_mut(ptr, len);
+    state.process_pcm16_bytes(slice);
 }
