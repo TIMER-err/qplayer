@@ -73,13 +73,13 @@ fun HomeDailyHero(
     val colors = Ui.colors
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val spread by animateFloatAsState(if (hovered) 1f else 0f, tween(Ui.motionBase, easing = Ui.easeMove), label = "heroSpread")
-    val washAlpha by animateFloatAsState(if (hovered) 1f else 0f, tween(Ui.motionFast, easing = Ui.easeEnter), label = "heroWash")
+    val spread by animateFloatAsState(if (hovered) 1f else 0f, Ui.springSpatial(visibilityThreshold = 0.001f), label = "heroSpread")
+    val washAlpha by animateFloatAsState(if (hovered) 1f else 0f, Ui.springSnappy(visibilityThreshold = 0.001f), label = "heroWash")
     val shape = RoundedCornerShape(Ui.radiusLg)
     fun coverOf(i: Int): String = if (songCount <= i) "" else songs.getOrNull(i)?.cover.orEmpty()
     val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
 
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier.hyperPressScale(source, pressedScale = 0.98f)) {
         val w = maxWidth
         val h = maxHeight
         val inset = if (compact) Ui.space5 else Ui.space6
