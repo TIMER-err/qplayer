@@ -971,7 +971,11 @@ public final class PlayerController {
                             pluginAppUnavailable(pluginId);
                         }
                     });
-            credentialOwnerOnlyFallback.set(pluginHostApi.usesOwnerOnlyCredentialProtection());
+            credentialOwnerOnlyFallback.set(false);
+            worker.submit(() -> {
+                boolean ownerOnly = pluginHostApi.usesOwnerOnlyCredentialProtection();
+                post(() -> credentialOwnerOnlyFallback.set(ownerOnly));
+            });
             backend.setVolume(volume.peek());
 
             // Re-baseline the media session's position once audio actually starts (the

@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.android.kmp.fonts
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Typeface
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 
 /**
  * The core's font seam on Android, over [AndroidFontIndex] (installed families) and
@@ -24,6 +27,15 @@ object AndroidLyricFontHost : LyricFontHost {
     private val imported = ImportedFonts()
     private val selectionState = MutableStateFlow("")
     private val revisionState = MutableStateFlow(0)
+    @Volatile private var cachePrefs: SharedPreferences? = null
+    @Volatile private var familiesChangedCallback: (() -> Unit)? = null
+    @Volatile private var indexPostProcessed = false
+
+    fun init(context: Context) {
+        if (cachePrefs == null) {
+            cachePrefs = context.applicationContext.getSharedPreferences("qplayer.font_cache", Context.MODE_PRIVATE)
+        }
+    }
 
     /** The font selection: a family, [LyricFontHost.SYSTEM], [LyricFontHost.BUNDLED] or "" (bundled). */
     val selection: StateFlow<String> = selectionState.asStateFlow()
@@ -36,19 +48,42 @@ object AndroidLyricFontHost : LyricFontHost {
      * picker's list should be republished (`SettingsCore.refreshFontFamilies`).
      */
     fun startIndex(onFamiliesChanged: () -> Unit) {
-        AndroidFontIndex.instance().scanAsync {
-            revisionState.update { it + 1 }
+        familiesChangedCallback = onFamiliesChanged
+        if (AndroidFontIndex.instance().isReady() && indexPostProcessed) {
             onFamiliesChanged()
+            return
         }
+        AndroidFontIndex.instance().scanAsync {
+            completeIndexScan()
+        }
+    }
+
+    private fun completeIndexScan() {
+        val active = selectionState.value
+        val before400 = cachedFile(active, 400)?.absolutePath
+        val before600 = cachedFile(active, 600)?.absolutePath
+        imported.reload()
+        indexPostProcessed = true
+        val custom = active.isNotEmpty() && active != LyricFontHost.BUNDLED && active != LyricFontHost.SYSTEM
+        val after400 = if (custom) file(active, 400)?.absolutePath else null
+        val after600 = if (custom) file(active, 600)?.absolutePath else null
+        if (custom && (after400 != before400 || after600 != before600)) {
+            revisionState.update { it + 1 }
+        }
+        familiesChangedCallback?.invoke()
     }
 
     override fun setSelection(selection: String?) {
         selectionState.value = selection.orEmpty()
     }
 
-    /** The UI resolves the selected family from the index; make sure its scan is running. */
+    /** Only trigger an immediate pre-first-frame scan on a cache miss for a custom family. */
     override fun warmupFromConfig() {
-        AndroidFontIndex.instance().scanAsync(null)
+        val active = selectionState.value
+        val custom = active.isNotEmpty() && active != LyricFontHost.BUNDLED && active != LyricFontHost.SYSTEM
+        if (custom && cachedFile(active, 400) == null) {
+            AndroidFontIndex.instance().scanAsync { completeIndexScan() }
+        }
     }
 
     override fun reloadFileIndex() {
@@ -61,7 +96,7 @@ object AndroidLyricFontHost : LyricFontHost {
     override fun listFamilies(): Array<String> {
         val seen = HashSet<String>()
         val out = ArrayList<String>()
-        for (family in AndroidFontIndex.instance().families() + imported.families()) {
+        for (family in AndroidFontIndex.instance().families() + imported.familiesIfLoaded()) {
             if (seen.add(family.lowercase())) out += family
         }
         return out.toTypedArray()
@@ -94,6 +129,25 @@ object AndroidLyricFontHost : LyricFontHost {
         return Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
-    private fun file(family: String, weight: Int) =
-        AndroidFontIndex.instance().file(family, weight) ?: imported.file(family, weight)
+    private fun cachedFile(family: String, weight: Int): File? {
+        val path = cachePrefs?.getString("$family|$weight", null) ?: return null
+        val file = File(path)
+        return if (file.isFile) file else null
+    }
+
+    private fun cacheFile(family: String, weight: Int, file: File) {
+        val prefs = cachePrefs ?: return
+        val key = "$family|$weight"
+        val path = file.absolutePath
+        if (prefs.getString(key, null) == path) return
+        prefs.edit().putString(key, path).apply()
+    }
+
+    private fun file(family: String, weight: Int): File? {
+        val resolved = AndroidFontIndex.instance().file(family, weight)
+            ?: cachedFile(family, weight)
+            ?: imported.file(family, weight)
+        if (resolved != null) cacheFile(family, weight, resolved)
+        return resolved
+    }
 }

@@ -3,6 +3,7 @@ package dev.t1m3.qplayer.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -23,6 +24,23 @@ import java.io.File
  */
 @Composable
 fun rememberUiFontFamily(font: (File, FontWeight) -> Font): FontFamily {
+    val cached = remember {
+        val regular = BundledFonts.cachedFile(BundledFonts.Weight.REGULAR)?.toFile()
+        val medium = BundledFonts.cachedFile(BundledFonts.Weight.MEDIUM)?.toFile()
+        if (regular != null && medium != null) {
+            try {
+                FontFamily(
+                    font(regular, FontWeight.Normal),
+                    font(medium, FontWeight.SemiBold),
+                )
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+    }
+    if (cached != null) return cached
     val family by produceState<FontFamily>(FontFamily.Default) {
         value = withContext(Dispatchers.IO) {
             try {

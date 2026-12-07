@@ -96,7 +96,7 @@ class ControllerBridge(
     private val accountImpl = ControllerAccountBridge(this)
     private val pluginsImpl = ControllerPluginsBridge(this)
     private val systemImpl = ControllerSystemBridge(this)
-    private val settingsImpl = ControllerSettingsBridge(this, platform, host, hostScope)
+    private val settingsImpl = ControllerSettingsBridge(this, store, platform, host, hostScope)
     private val desktopLyricImpl = desktopLyricHost?.let { ControllerDesktopLyricBridge(this, it) }
 
     override val playback: PlaybackBridge get() = playbackImpl
@@ -125,14 +125,15 @@ class ControllerBridge(
     @Volatile private var closed = false
 
     init {
-        // Queued before the controller can wake the owner, so every pump (and so every
-        // snapshot) runs after the settings are loaded.
+        // Hydrate persisted personalization settings synchronously (~2 ms SharedPreferences / JSON read)
+        // before the first UI frame renders, leaving full pump/publish async on the owner thread.
+        synchronized(ControllerLock.MONITOR) {
+            registerSettingsHost()
+            settingsCore.attach(controller)
+            settingsCore.load(store, platform)
+            settingsImpl.publish()
+        }
         owner.execute {
-            synchronized(ControllerLock.MONITOR) {
-                registerSettingsHost()
-                settingsCore.attach(controller)
-                settingsCore.load(store, platform)
-            }
             pumpAndPublish()
         }
         controller.setUrlOpener { url -> host.openUrl(url) }

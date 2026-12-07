@@ -114,6 +114,11 @@ final class ImportedFonts {
         return table.families();
     }
 
+    /** Returns already-loaded imported families without parsing disk files on startup. */
+    synchronized String[] familiesIfLoaded() {
+        return loaded ? table.families() : new String[0];
+    }
+
     synchronized File file(String family, int weight) {
         ensureLoaded();
         return table.nearest(family, weight);

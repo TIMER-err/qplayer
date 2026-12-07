@@ -51,6 +51,7 @@ public final class NeteaseClient {
     private final List<CredentialEvent> pendingEvents = new ArrayList<>();
     private volatile CredentialListener credentialListener;
     private boolean credentialUnlockPending;
+    private volatile boolean cookiesLoaded;
 
     private NeteaseClient() {
         this(AppDirs.credentialsFile("netease-cookies.enc"),
@@ -66,7 +67,16 @@ public final class NeteaseClient {
         this.cookieFile = cookieFile;
         this.legacyCookieFile = legacyCookieFile;
         this.cookieCipher = cookieCipher;
-        loadCookies(false);
+    }
+
+    private void ensureCookiesLoaded() {
+        if (cookiesLoaded) return;
+        synchronized (this) {
+            if (!cookiesLoaded) {
+                loadCookies(false);
+                cookiesLoaded = true;
+            }
+        }
     }
 
     public void setErrorListener(ErrorListener ignored) { }
@@ -83,6 +93,7 @@ public final class NeteaseClient {
     }
 
     public boolean consumeCredentialUnlock() {
+        ensureCookiesLoaded();
         synchronized (eventLock) {
             boolean value = credentialUnlockPending;
             credentialUnlockPending = false;
@@ -146,7 +157,10 @@ public final class NeteaseClient {
         return raw == null ? null : raw.replace("http://", "https://");
     }
 
-    public boolean hasCookie(String name) { return cookies.containsKey(name); }
+    public boolean hasCookie(String name) {
+        ensureCookiesLoaded();
+        return cookies.containsKey(name);
+    }
     public boolean isLoggedIn() { return hasLoginCredential(); }
 
     /** Whether an older QPlayer installation left a credential envelope that a
@@ -157,11 +171,13 @@ public final class NeteaseClient {
     }
 
     private boolean hasLoginCredential() {
+        ensureCookiesLoaded();
         String value = cookies.get("MUSIC_U");
         return value != null && !value.isEmpty();
     }
 
     public synchronized void clearCookies() {
+        cookiesLoaded = true;
         cookies.clear();
         synchronized (eventLock) { credentialUnlockPending = false; }
         try { Files.deleteIfExists(cookieFile); } catch (IOException ignored) { }
@@ -210,6 +226,7 @@ public final class NeteaseClient {
 
     /** One-way handoff to the selected external plugin. */
     public String legacyCookieHeaderForMigration() {
+        ensureCookiesLoaded();
         StringBuilder value = new StringBuilder();
         for (Map.Entry<String, String> entry : cookies.entrySet()) {
             if (value.length() > 0) value.append("; ");
@@ -219,6 +236,7 @@ public final class NeteaseClient {
     }
 
     private synchronized boolean loadCookies(boolean interactive) {
+        cookiesLoaded = true;
         boolean encrypted = Files.isRegularFile(cookieFile);
         Path source = encrypted ? cookieFile : legacyCookieFile;
         if (!Files.isRegularFile(source)) return false;

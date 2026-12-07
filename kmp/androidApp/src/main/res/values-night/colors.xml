@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="app_surface">#1a1f26</color>
+    <bool name="app_light_status_bar">false</bool>
+</resources>
