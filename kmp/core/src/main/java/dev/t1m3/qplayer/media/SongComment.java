@@ -1,5 +1,8 @@
 package dev.t1m3.qplayer.media;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** A single user comment on a song, supplied by a source plugin. */
 public final class SongComment {
     public String id = "";
@@ -13,4 +16,7 @@ public final class SongComment {
     public String ipLocation = "";
     public String replyToAuthor = "";
     public String replyToContent = "";
+    public long replyCount = 0L;
+    public List<SongComment> replies = new ArrayList<>();
+    public List<String> images = new ArrayList<>();
 }

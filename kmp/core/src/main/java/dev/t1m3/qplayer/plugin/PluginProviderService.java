@@ -187,7 +187,24 @@ public final class PluginProviderService {
         arguments.put("cursor", cursor != null ? cursor : "");
         arguments.put("limit", Math.max(1, Math.min(100, limit)));
         return manager.invoke(id.provider(), ProviderCapability.SONG_COMMENTS.wireName(), arguments)
-                .thenApply(raw -> parseCommentPage(id.provider(), raw));
+                .thenApply(raw -> parseCommentPage(id.provider(), raw, true));
+    }
+
+    /** Fetch a cursor page of replies for a specific song comment from its owning plugin. */
+    public CompletableFuture<SongCommentPage> songCommentReplies(MediaId id, String commentId,
+                                                                 String cursor, int limit) {
+        id.requireKind(MediaKind.SONG);
+        String targetCommentId = commentId != null ? commentId.trim() : "";
+        if (targetCommentId.isEmpty()) {
+            throw new IllegalArgumentException("commentId is required");
+        }
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("id", id.nativeId());
+        arguments.put("commentId", targetCommentId);
+        arguments.put("cursor", cursor != null ? cursor : "");
+        arguments.put("limit", Math.max(1, Math.min(100, limit)));
+        return manager.invoke(id.provider(), ProviderCapability.SONG_COMMENT_REPLIES.wireName(), arguments)
+                .thenApply(raw -> parseCommentPage(id.provider(), raw, false));
     }
 
     public CompletableFuture<Album> album(MediaId id) {
@@ -439,6 +456,51 @@ public final class PluginProviderService {
         return manager.invoke(id.provider(), ProviderCapability.LYRICS.wireName(),
                 Collections.<String, Object>singletonMap("id", id.nativeId()))
                 .thenApply(this::parseLyrics);
+    }
+
+    /**
+     * Ask a provider advertising {@link ProviderCapability#MATCH_SONG} to locate a
+     * playable equivalent of a track by metadata. Returns null when no match is found.
+     */
+    public CompletableFuture<Song> matchSong(String provider, String title, String artist,
+                                             String album, long durationMs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("title", title != null ? title : "");
+        arguments.put("artist", artist != null ? artist : "");
+        arguments.put("album", album != null ? album : "");
+        arguments.put("durationMs", Math.max(0L, durationMs));
+        return manager.invoke(provider, ProviderCapability.MATCH_SONG.wireName(), arguments)
+                .thenApply(raw -> parseMatchedSong(provider, raw));
+    }
+
+    private Song parseMatchedSong(String provider, Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof List) {
+            List<Song> parsed = parseSongs(provider,
+                    boundedList(raw, "matchSong response", 20), "matchSong");
+            return pickBestMatchedSong(parsed);
+        }
+        Map<String, Object> object = map(raw, "matchSong response");
+        Object nestedSong = object.get("song");
+        if (nestedSong instanceof Map) {
+            return parseSong(provider, map(nestedSong, "matchSong.song"));
+        }
+        Object items = object.get("items");
+        if (items instanceof List) {
+            List<Song> parsed = parseSongs(provider,
+                    boundedList(items, "matchSong.items", 20), "matchSong");
+            return pickBestMatchedSong(parsed);
+        }
+        if (optionalString(object.get("id")).isEmpty()) return null;
+        return parseSong(provider, object);
+    }
+
+    private static Song pickBestMatchedSong(List<Song> candidates) {
+        if (candidates.isEmpty()) return null;
+        for (Song candidate : candidates) {
+            if (candidate.playable && !candidate.restricted) return candidate;
+        }
+        return candidates.get(0);
     }
 
     private Page<Song> parseSongPage(String provider, Object raw) {
@@ -811,32 +873,15 @@ public final class PluginProviderService {
     }
 
     private SongCommentPage parseCommentPage(String provider, Object raw) {
+        return parseCommentPage(provider, raw, true);
+    }
+
+    private SongCommentPage parseCommentPage(String provider, Object raw, boolean allowNestedReplies) {
         Map<String, Object> root = map(raw, "comment page");
         SongCommentPage page = new SongCommentPage();
         List<Object> rawItems = boundedList(root.get("items"), "comment items", 100);
         for (Object entry : rawItems) {
-            Map<String, Object> item = map(entry, "comment item");
-            SongComment comment = new SongComment();
-            comment.id = boundedString(item.get("id"), 256, "comment.id", false);
-            comment.author = boundedString(item.get("author"), 256, "comment.author", false);
-            comment.avatarUrl = allowedUrl(provider,
-                    boundedString(item.get("avatarUrl"), 4096, "comment.avatarUrl", false));
-            comment.content = boundedString(item.get("content"), MAX_COMMENT_TEXT_CHARS,
-                    "comment.content", true);
-            comment.timeMs = longValue(item.get("timeMs"), 0L);
-            comment.timeText = boundedString(item.get("timeText"), 128, "comment.timeText", false);
-            if (comment.timeText.isEmpty() && comment.timeMs > 0L) {
-                comment.timeText = COMMENT_TIME_FMT.format(
-                        Instant.ofEpochMilli(comment.timeMs).atZone(ZoneId.systemDefault()));
-            }
-            comment.likeCount = Math.max(0L, longValue(item.get("likeCount"), 0L));
-            comment.liked = Boolean.TRUE.equals(item.get("liked"));
-            comment.ipLocation = boundedString(item.get("ipLocation"), 128, "comment.ipLocation", false);
-            comment.replyToAuthor = boundedString(item.get("replyToAuthor"), 256,
-                    "comment.replyToAuthor", false);
-            comment.replyToContent = boundedString(item.get("replyToContent"), 4096,
-                    "comment.replyToContent", false);
-            page.items.add(comment);
+            page.items.add(parseCommentItem(provider, map(entry, "comment item"), allowNestedReplies));
         }
         page.nextCursor = boundedString(root.get("nextCursor"), MAX_CURSOR_CHARS,
                 "comment.nextCursor", false);
@@ -844,6 +889,67 @@ public final class PluginProviderService {
         Object supportsLatest = root.get("supportsLatest");
         page.supportsLatest = supportsLatest == null || Boolean.TRUE.equals(supportsLatest);
         return page;
+    }
+
+    private SongComment parseCommentItem(String provider, Map<String, Object> item, boolean allowNestedReplies) {
+        SongComment comment = new SongComment();
+        comment.id = boundedString(item.get("id"), 256, "comment.id", false);
+        comment.author = boundedString(item.get("author"), 256, "comment.author", false);
+        comment.avatarUrl = allowedUrl(provider,
+                boundedString(item.get("avatarUrl"), 4096, "comment.avatarUrl", false));
+        comment.content = boundedString(item.get("content"), MAX_COMMENT_TEXT_CHARS,
+                "comment.content", true);
+        comment.timeMs = longValue(item.get("timeMs"), 0L);
+        comment.timeText = boundedString(item.get("timeText"), 128, "comment.timeText", false);
+        if (comment.timeText.isEmpty() && comment.timeMs > 0L) {
+            comment.timeText = COMMENT_TIME_FMT.format(
+                    Instant.ofEpochMilli(comment.timeMs).atZone(ZoneId.systemDefault()));
+        }
+        comment.likeCount = Math.max(0L, longValue(item.get("likeCount"), 0L));
+        comment.liked = Boolean.TRUE.equals(item.get("liked"));
+        comment.ipLocation = boundedString(item.get("ipLocation"), 128, "comment.ipLocation", false);
+        comment.replyToAuthor = boundedString(item.get("replyToAuthor"), 256,
+                "comment.replyToAuthor", false);
+        comment.replyToContent = boundedString(item.get("replyToContent"), 4096,
+                "comment.replyToContent", false);
+        comment.replyCount = Math.max(0L, longValue(item.get("replyCount"), 0L));
+        Object rawImages = item.get("images");
+        if (rawImages instanceof List) {
+            java.util.Set<String> seenImages = new java.util.LinkedHashSet<>();
+            for (Object imgEntry : (List<?>) rawImages) {
+                if (seenImages.size() >= 9) break;
+                String rawUrl = extractCommentImageUrl(imgEntry);
+                if (rawUrl.isEmpty() || rawUrl.length() > 4096) continue;
+                String allowed = allowedUrl(provider, rawUrl);
+                if (!allowed.isEmpty()) seenImages.add(allowed);
+            }
+            comment.images.addAll(seenImages);
+        }
+        if (allowNestedReplies && item.get("replies") != null) {
+            List<Object> rawReplies = boundedList(item.get("replies"), "comment.replies", 20);
+            for (Object replyEntry : rawReplies) {
+                comment.replies.add(parseCommentItem(provider, map(replyEntry, "comment reply"), false));
+            }
+        }
+        comment.replyCount = Math.max(comment.replyCount, comment.replies.size());
+        return comment;
+    }
+
+    private static String extractCommentImageUrl(Object entry) {
+        if (entry instanceof String) {
+            return ((String) entry).trim();
+        }
+        if (entry instanceof Map) {
+            Map<?, ?> obj = (Map<?, ?>) entry;
+            for (String key : new String[]{"originUrl", "url", "picUrl", "pcSquareUrl"}) {
+                Object val = obj.get(key);
+                if (val instanceof String) {
+                    String s = ((String) val).trim();
+                    if (!s.isEmpty()) return s;
+                }
+            }
+        }
+        return "";
     }
 
     private static String requiredOperation(String value) {

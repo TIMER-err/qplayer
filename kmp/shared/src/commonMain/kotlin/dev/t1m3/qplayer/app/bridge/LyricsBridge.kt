@@ -35,6 +35,17 @@ data class SongCommentItem(
     val ipLocation: String = "",
     val replyToAuthor: String = "",
     val replyToContent: String = "",
+    val replyCount: Long = 0L,
+    val replies: List<SongCommentItem> = emptyList(),
+    val images: List<String> = emptyList(),
+)
+
+data class SongCommentRepliesState(
+    val items: List<SongCommentItem> = emptyList(),
+    val totalCount: Long = -1L,
+    val hasMore: Boolean = false,
+    val loading: Boolean = false,
+    val error: String = "",
 )
 
 /**
@@ -72,6 +83,8 @@ data class LyricsState(
     val songCommentsTotal: Long = -1L,
     val songCommentsHasMore: Boolean = false,
     val songComments: List<SongCommentItem> = emptyList(),
+    val songCommentRepliesSupported: Boolean = false,
+    val songCommentReplies: Map<String, SongCommentRepliesState> = emptyMap(),
 )
 
 interface LyricsBridge {
@@ -93,4 +106,5 @@ interface LyricsBridge {
     fun setSongCommentsSort(sort: String)
     fun reloadSongComments()
     fun loadMoreSongComments()
+    fun loadSongCommentReplies(commentId: String, append: Boolean = false) {}
 }

@@ -153,6 +153,7 @@ native IDs, not canonical IDs.
 | `artistDetails`, `albumDetails` | `{id}` → Artist/Album |
 | `artistSongs` | `{id,cursor,limit}` → song page in the provider's all-songs order |
 | `songComments` | `{id,sort,cursor,limit}` → `{items,nextCursor,totalCount?,supportsLatest?}` |
+| `songCommentReplies` | `{id,commentId,cursor,limit}` → `{items,nextCursor,totalCount?}` |
 | `recent` | `{limit}` (1–500) → song array (at most 500) |
 | `userPlaylists` | `{limit}` (1–500) → playlist array (at most 500) |
 | `savedAlbums` | `{cursor, limit}` (1–100) → `{items, nextCursor}`. Returns saved album summaries for the signed-in account. Requires `account` and `albumDetails` for the library entry. |
@@ -184,7 +185,11 @@ tracks, not the first page of `artistSongs`.
 For `songComments`, `sort` is `hot` or `latest`. Set `supportsLatest` to `false`
 if the source does not provide latest-first sorting. Each item has `content` and
 may include `id`, `author`, `avatarUrl`, `timeMs`, `timeText`, `likeCount`, `liked`,
-`ipLocation`, `replyToAuthor`, and `replyToContent`.
+`ipLocation`, `replyToAuthor`, `replyToContent`, `replyCount`, inline `replies`
+(up to 20 child items; nesting stops at depth 1), and `images` (up to 9 image URLs
+or objects with `originUrl`/`url`/`picUrl`/`pcSquareUrl`, filtered against
+`networkDomains`). Declare optional `songCommentReplies` to support paginated
+reply loading for a parent `commentId`.
 
 For `scrobble`, `phase: "start"` reports a playback start with `playedMs: 0`.
 `phase: "finish"` reports the end or interruption of that playback, without
