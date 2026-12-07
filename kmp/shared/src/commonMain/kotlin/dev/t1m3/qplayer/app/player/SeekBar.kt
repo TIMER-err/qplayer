@@ -51,18 +51,40 @@ fun SeekBar(
     trackHeight: Dp = 4.dp,
     showThumb: Boolean = true,
     onScrub: (Float?) -> Unit = {},
+) = SeekBar(
+    value = { value },
+    onSeek = onSeek,
+    modifier = modifier,
+    sweeping = sweeping,
+    sweepPhase = sweepPhase,
+    interactive = interactive,
+    trackHeight = trackHeight,
+    showThumb = showThumb,
+    onScrub = onScrub,
+)
+
+@Composable
+fun SeekBar(
+    value: () -> Float,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    sweeping: Boolean = false,
+    sweepPhase: () -> Float = { 0f },
+    interactive: Boolean = true,
+    trackHeight: Dp = 4.dp,
+    showThumb: Boolean = true,
+    onScrub: (Float?) -> Unit = {},
 ) {
     val hoverSource = remember { MutableInteractionSource() }
     val hovered by hoverSource.collectIsHoveredAsState()
     var pressed by remember { mutableStateOf(false) }
     var preview by remember { mutableFloatStateOf(0f) }
     val scrubbing = pressed && interactive
-    val shown = if (scrubbing) preview else value
-    val focus by animateFloatAsState(
+    val focusState = animateFloatAsState(
         if ((hovered || scrubbing) && interactive && !sweeping) 1f else 0f,
         tween(Ui.motionFast, easing = Ui.easeEnter),
     )
-    val grip by animateFloatAsState(if (scrubbing) 1f else 0f, tween(Ui.motionFast, easing = Ui.easeEnter))
+    val gripState = animateFloatAsState(if (scrubbing) 1f else 0f, tween(Ui.motionFast, easing = Ui.easeEnter))
     val trackColor = if (Ui.colors.dark) Color(0x26FFFFFF) else Color(0x17000000)
     val accent = Ui.colors.accent
     val latestSeek by rememberUpdatedState(onSeek)
@@ -98,6 +120,9 @@ fun SeekBar(
         }
 
     Canvas(modifier.height(16.dp).then(input)) {
+        val shown = if (scrubbing) preview else value()
+        val focus = focusState.value
+        val grip = gripState.value
         val h = trackHeight.toPx() + 2 * focus * 1.dp.toPx()
         val top = (size.height - h) / 2
         val r = CornerRadius(h / 2)

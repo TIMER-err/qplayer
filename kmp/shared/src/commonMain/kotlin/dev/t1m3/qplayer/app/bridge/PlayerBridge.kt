@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.bridge
 
+import androidx.compose.runtime.Immutable
+
 /**
  * The UI's only view of the player core. Platforms implement it over their core;
  * Android and desktop wrap the JVM `PlayerController` and `SettingsCore`.
@@ -8,6 +10,7 @@ package dev.t1m3.qplayer.app.bridge
  * re-emitted. Actions are fire-and-forget: the implementation runs them on the core's owner
  * thread. Boolean queries the old UI made imperatively are `suspend` and return the answer.
  */
+@Immutable
 interface PlayerBridge {
     val playback: PlaybackBridge
     val lyrics: LyricsBridge

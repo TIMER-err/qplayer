@@ -109,19 +109,20 @@ fun SongRow(
     showDownloadButton: Boolean = false,
     onDownload: () -> Unit = {},
     onMenuDownload: () -> Unit = {},
+    knownWidth: Dp = Dp.Unspecified,
 ) {
     val colors = Ui.colors
-    val desktop = bridge.system.state.collectDerived { it.isDesktop }.value
+    val desktop = remember(bridge) { bridge.system.state.value.isDesktop }
     val density = LocalDensity.current
     val rowSource = remember { MutableInteractionSource() }
-    val rowHovered by rowSource.collectIsHoveredAsState()
+    val rowHovered = if (desktop) rowSource.collectIsHoveredAsState().value else false
     var menuOpen by remember(song.key) { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     val holdReveals = reorderable && revealOnHold
     val reorderStart by androidx.compose.runtime.rememberUpdatedState(onReorderStart)
 
-    BoxWithConstraints(modifier.fillMaxWidth().height(Ui.rowHeight)) {
-        val w = maxWidth
+    @Composable
+    fun RowBody(w: Dp) {
         val h = Ui.rowHeight
         // ---- trailing slot geometry (right to left) --------------------------------
         val wash = maxOf(0.dp, contentInset - 4.dp)
@@ -159,17 +160,17 @@ fun SongRow(
         val textWidth = maxOf(0.dp, textRight - textX)
 
         // ---- wash -------------------------------------------------------------------
-        val washAlpha by animateFloatAsState(
+        val washAlphaState = animateFloatAsState(
             if (dragging || emphasized) 1f else 0f,
             tween(Ui.motionFast, easing = Ui.easeEnter),
             label = "songRowWash",
         )
-        val washShape = RoundedCornerShape(Ui.radiusMd)
+        val washShape = remember { RoundedCornerShape(Ui.radiusMd) }
         Box(
             Modifier
                 .offset(wash, 4.dp)
                 .size(maxOf(0.dp, w - wash * 2), h - 8.dp)
-                .alpha(washAlpha)
+                .graphicsLayer { alpha = washAlphaState.value }
                 .background(if (dragging) colors.surfaceRaised else colors.accentSoft, washShape)
                 .then(if (dragging) Modifier.border(2.dp, colors.accent, washShape) else Modifier),
         )
@@ -244,8 +245,8 @@ fun SongRow(
         )
         val hasArtistLink = song.artistIdsCsv.isNotEmpty() || song.artistLinkId.isNotEmpty()
         val linkEnabled = desktop && !selectMode && hasArtistLink
-        val artistSource = remember { MutableInteractionSource() }
-        val artistHovered by artistSource.collectIsHoveredAsState()
+        val artistSource = if (linkEnabled) remember { MutableInteractionSource() } else null
+        val artistHovered = if (artistSource != null) artistSource.collectIsHoveredAsState().value else false
         val artistStyle = uiText(
             Ui.textCaption,
             color = if (hasArtistLink && linkEnabled && artistHovered) colors.accent else colors.textSecondary,
@@ -312,7 +313,7 @@ fun SongRow(
         )
 
         // ---- desktop artist link (only over the painted text) ---------------------------
-        if (linkEnabled) {
+        if (linkEnabled && artistSource != null) {
             val measurer = rememberTextMeasurer()
             val artistWidth = remember(song.artist, artistStyle.fontSize, artistStyle.fontFamily) {
                 with(density) { measurer.measure(song.artist, artistStyle, maxLines = 1).size.width.toDp() }
@@ -369,7 +370,7 @@ fun SongRow(
         }
         if (removable) {
             val removeSource = remember { MutableInteractionSource() }
-            val removeHovered by removeSource.collectIsHoveredAsState()
+            val removeHovered = if (desktop && removeShown) removeSource.collectIsHoveredAsState().value else false
             val removePressed by removeSource.collectIsPressedAsState()
             Box(
                 Modifier
@@ -425,5 +426,12 @@ fun SongRow(
                 onDownloadChosen = onMenuDownload,
             )
         }
+    }
+
+    val rowModifier = modifier.fillMaxWidth().height(Ui.rowHeight)
+    if (knownWidth != Dp.Unspecified) {
+        Box(rowModifier) { RowBody(knownWidth) }
+    } else {
+        BoxWithConstraints(rowModifier) { RowBody(maxWidth) }
     }
 }

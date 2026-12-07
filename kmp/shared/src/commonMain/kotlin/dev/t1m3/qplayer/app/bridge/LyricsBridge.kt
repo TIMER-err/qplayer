@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.bridge
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.StateFlow
 
 /** Immutable text and timing for one displayed lyric line. */
@@ -24,6 +26,7 @@ enum class LyricVocalChannel {
         get() = this == BACKGROUND || this == BACKGROUND_LEFT || this == BACKGROUND_RIGHT
 }
 
+@Immutable
 data class SongCommentItem(
     val id: String = "",
     val author: String = "",
@@ -53,6 +56,7 @@ data class SongCommentItem(
  * @property lyricOffsetPanelOpen the offset panel is open (`lyricOffsetPanelOpen`).
  * @property temperaOpen the Tempera layer is open (`temperaOpen`).
  */
+@Immutable
 data class LyricsState(
     val lyricsOpen: Boolean = false,
     val lyrics: List<LyricRow> = emptyList(),
@@ -74,6 +78,7 @@ data class LyricsState(
     val songComments: List<SongCommentItem> = emptyList(),
 )
 
+@Stable
 interface LyricsBridge {
     val state: StateFlow<LyricsState>
 

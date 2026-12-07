@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.bridge
 
+import androidx.compose.runtime.Immutable
+
 /*
  * Immutable list items the UI reads, mirroring the core's Java POJOs.
  *
@@ -63,6 +65,7 @@ enum class SongKind {
  * @property menuEnabled SearchRow.menuEnabled; true for the other sources. Lists built with
  *   `menuEligibilityFromModel` offer the song menu only when this is true.
  */
+@Immutable
 data class SongItem(
     val key: String,
     val mediaId: String = "",
@@ -125,6 +128,7 @@ data class SongItem(
  * @property mutable Playlist.mutable; false for NeteasePlaylist (the QML read `owned` there instead).
  * @property deletable Playlist.deletable; false for NeteasePlaylist (the QML read an undefined field).
  */
+@Immutable
 data class PlaylistItem(
     val id: String,
     val name: String = "",
@@ -155,6 +159,7 @@ data class PlaylistItem(
  * @property artistId Album.artistMediaId, or NeteaseAlbum.artistId as text (0 → "").
  * @property publishTimeMs Album.publishTimeMs, NeteaseAlbum.publishTime.
  */
+@Immutable
 data class AlbumItem(
     val id: String,
     val name: String = "",
@@ -179,6 +184,7 @@ data class AlbumItem(
  * @property albumCount Artist.albumCount, NeteaseArtist.albumSize.
  * @property songCount Artist.songCount, NeteaseArtist.musicSize (ArtistCard showed `songCount || musicSize`).
  */
+@Immutable
 data class ArtistItem(
     val id: String,
     val name: String = "",
@@ -196,6 +202,7 @@ data class ArtistItem(
  * One credited artist in the song-artist picker. Mirrors `NeteaseSong.ArtistRef`.
  * Tapping opens `openMediaArtist(mediaId)` when [mediaId] is set, else `openArtist(id)`.
  */
+@Immutable
 data class ArtistRef(
     val id: Long = 0L,
     val mediaId: String = "",
@@ -211,6 +218,7 @@ data class ArtistRef(
  * A source-supplied home section. Mirrors `media.HomeSection`: its cards are
  * `HomeState.sectionPlaylists[start until start + count]`.
  */
+@Immutable
 data class HomeSection(
     val title: String = "",
     val start: Int = 0,
@@ -218,6 +226,7 @@ data class HomeSection(
 )
 
 /** An installed source plugin. Mirrors `plugin.PluginRow`. */
+@Immutable
 data class PluginRow(
     val id: String = "",
     val name: String = "",
@@ -229,6 +238,7 @@ data class PluginRow(
 )
 
 /** One source account. Mirrors `plugin.SourceAccountRow`. */
+@Immutable
 data class SourceAccountRow(
     val providerId: String = "",
     val sourceName: String = "",
@@ -244,6 +254,7 @@ data class SourceAccountRow(
 )
 
 /** One plugin in the online catalog. Mirrors `plugin.PluginCatalogEntry`. */
+@Immutable
 data class PluginCatalogEntry(
     val id: String = "",
     val name: String = "",
@@ -263,6 +274,7 @@ data class PluginCatalogEntry(
  * [placement] is `"settings"` (plugin settings page) or a player placement (AppActions).
  * [icon] is a Material Symbols name.
  */
+@Immutable
 data class PluginUiContributionRow(
     val pluginId: String = "",
     val pluginName: String = "",
@@ -273,6 +285,7 @@ data class PluginUiContributionRow(
 )
 
 /** A source playlist a local playlist follows. Mirrors `playlist.PlaylistSubscription`. */
+@Immutable
 data class PlaylistSubscription(
     val sourcePlaylistId: String = "",
     val provider: String = "",
@@ -285,6 +298,7 @@ data class PlaylistSubscription(
 )
 
 /** One login method a source plugin offers. Mirrors `media.LoginMethod`. */
+@Immutable
 data class LoginMethod(
     val id: String = "",
     val type: String = "",
@@ -300,6 +314,7 @@ data class LoginMethod(
  * A stored setting value. SettingsCore stores Boolean (switch), Integer (stepper, slider,
  * segmented, radio, dropdown) and String (text, path, color, host defaults such as `musicFolder`).
  */
+@Immutable
 sealed interface SettingValue {
     data class Bool(val value: Boolean) : SettingValue
     data class Integer(val value: Int) : SettingValue
@@ -307,6 +322,7 @@ sealed interface SettingValue {
 }
 
 /** One settings card: consecutive rows sharing a group id. Mirrors `settings.SettingGroup`. */
+@Immutable
 data class SettingGroup(
     val id: String,
     val rows: List<SettingSpec>,
@@ -319,6 +335,7 @@ data class SettingGroup(
  * @property title i18n key, except the literal "QPlayer" of the about row.
  * @property def default value; null for action rows.
  */
+@Immutable
 data class SettingSpec(
     val key: String,
     val type: String,

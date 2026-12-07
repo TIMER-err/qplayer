@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.bridge
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.StateFlow
 
 /** `PlayerController.playMode` values. */
@@ -27,6 +29,7 @@ object PlayMode {
  * @property currentLiked / currentLikeable the heart of the current track.
  * @property sleepTimerRemainingMinutes minutes left on the sleep timer, 0 when off.
  */
+@Immutable
 data class PlaybackState(
     val title: String = "",
     val artist: String = "",

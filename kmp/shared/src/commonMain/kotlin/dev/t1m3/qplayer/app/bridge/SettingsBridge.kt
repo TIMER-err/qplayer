@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.bridge
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.flow.StateFlow
 
 /** The settings-page values the theme follows. */
@@ -10,6 +12,7 @@ enum class DarkMode { System, Light, Dark }
  * @property monet derive the palette from [seedArgb] (Material You / Monet); the `monet` setting.
  * @property seedArgb seed colour from the current cover (`coverSeed`), or null when there is none yet.
  */
+@Immutable
 data class Appearance(
     val darkMode: DarkMode = DarkMode.System,
     val monet: Boolean = true,
@@ -23,6 +26,7 @@ data class Appearance(
  * @property target "" for the app font, else the desktop-lyric font key (`fontPickerTarget`).
  * @property currentFamily `fontFamilyFor(target)`: "" (bundled / follow main), "bundled", "system" or a family.
  */
+@Immutable
 data class FontPickerState(
     val open: Boolean = false,
     val target: String = "",
@@ -44,6 +48,7 @@ data class FontPickerState(
  * @property resolvedDark the app is dark after resolving `darkMode = System` (`resolvedDark`).
  * @property appearance what the theme follows.
  */
+@Immutable
 data class SettingsState(
     val categories: List<String> = emptyList(),
     val groups: Map<String, List<SettingGroup>> = emptyMap(),

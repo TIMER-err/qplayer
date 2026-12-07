@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -44,20 +45,45 @@ data class CardMetrics(val tile: Dp) {
 /** Card height for a tile, as every grid derives its row height: tile + caption slot. */
 fun cardHeight(tile: Dp): Dp = CardMetrics(tile).cardHeight
 
+private data class TitleLinesKey(
+    val tile: Float,
+    val titleSize: TextUnit,
+    val titleFamily: FontFamily?,
+    val subtitleSize: TextUnit,
+    val subtitleFamily: FontFamily?,
+    val density: Float,
+    val fontScale: Float,
+)
+
+private val titleLinesCache = HashMap<TitleLinesKey, Int>()
+
 /**
  * How many title lines a card's caption slot allows: 2 when the gap, two title lines,
  * 2 dp and one subtitle line fit the slot, else 1 (QML `titleLines`).
  */
 @Composable
 internal fun cardTitleLines(metrics: CardMetrics, titleStyle: TextStyle, subtitleStyle: TextStyle): Int {
-    val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val key = TitleLinesKey(
+        tile = metrics.tile.value,
+        titleSize = titleStyle.fontSize,
+        titleFamily = titleStyle.fontFamily,
+        subtitleSize = subtitleStyle.fontSize,
+        subtitleFamily = subtitleStyle.fontFamily,
+        density = density.density,
+        fontScale = density.fontScale,
+    )
+    titleLinesCache[key]?.let { return it }
+    val measurer = rememberTextMeasurer()
     return remember(metrics, titleStyle, subtitleStyle, density) {
         val titleLine = measurer.measure("Ag", titleStyle).size.height
         val subLine = measurer.measure("Ag", subtitleStyle).size.height
-        with(density) {
+        val computed = with(density) {
             if (metrics.textGap.toPx() + 2 * titleLine + 2.dp.toPx() + subLine <= metrics.textSlot.toPx()) 2 else 1
         }
+        if (titleLinesCache.size > 32) titleLinesCache.clear()
+        titleLinesCache[key] = computed
+        computed
     }
 }
 
@@ -67,14 +93,16 @@ internal fun cardTitleLines(metrics: CardMetrics, titleStyle: TextStyle, subtitl
  * with a 2 dp accent outline while carried; fades over 140 ms.
  */
 @Composable
-internal fun Modifier.cardWash(hovered: Boolean, dragging: Boolean = false): Modifier {
+internal fun Modifier.cardWash(hovered: Boolean, dragging: Boolean = false, enabled: Boolean = true): Modifier {
+    if (!enabled && !hovered && !dragging) return this
     val colors = Ui.colors
-    val alpha by animateFloatAsState(
+    val alphaState = animateFloatAsState(
         if (dragging || hovered) 1f else 0f,
         tween(Ui.motionFast, easing = Ui.easeEnter),
         label = "cardWash",
     )
     return drawBehind {
+        val alpha = alphaState.value
         if (alpha <= 0f) return@drawBehind
         val o = 6.dp.toPx()
         val topLeft = Offset(-o, -o)

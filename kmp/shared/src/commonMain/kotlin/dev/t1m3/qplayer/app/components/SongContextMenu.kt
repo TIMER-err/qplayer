@@ -43,8 +43,8 @@ fun SongContextMenu(
 ) {
     val downloadChosen by rememberUpdatedState(onDownloadChosen)
     var entries by remember(expanded, song) { mutableStateOf<List<MenuEntry>>(emptyList()) }
-    LaunchedEffect(expanded, song) {
-        if (expanded && song != null) {
+    if (expanded && song != null) {
+        LaunchedEffect(song) {
             entries = buildSongMenu(
                 bridge, song, inOwnedPlaylist, inCacheList, inQueue, queueIndex,
             ) { downloadChosen() }
