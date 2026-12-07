@@ -29,7 +29,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
@@ -38,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.shell.blockInput
 import dev.t1m3.qplayer.app.dialogs.AppDialogs
@@ -88,6 +92,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import kotlin.math.abs
 
 /**
  * Root of the Compose UI shared by every platform: the `Main.qml` shell. Root tabs,
@@ -113,7 +118,8 @@ fun QPlayerApp(
     val scope = rememberCoroutineScope()
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()
-    val lyrics by bridge.lyrics.state.collectAsState()
+    val lyricsOpen by bridge.lyrics.state.collectDerived { it.lyricsOpen }
+    val temperaOpen by bridge.lyrics.state.collectDerived { it.temperaOpen }
     val navigation by bridge.navigation.state.collectAsState()
     val plugins by bridge.plugins.state.collectAsState()
     val nav = remember(bridge) { ShellNavigator(bridge, scope, settings.bool("showLocalTab")) }
@@ -172,7 +178,7 @@ fun QPlayerApp(
             "home" -> nav.goHome()
         }
     }
-    OnChange(lyrics.lyricsOpen) { nav.onLyricsOpenChanged(it) }
+    OnChange(lyricsOpen) { nav.onLyricsOpenChanged(it) }
     OnEvent(navigation.backTick) { nav.handleBack(registry, lyricMotion.temperaVisible) }
     OnEvent(navigation.toastRevision) {
         val toast = bridge.navigation.state.value.toast
@@ -226,15 +232,34 @@ fun QPlayerApp(
                 }
 
                 val overlay = nav.currentOverlay
-                val rootEnabled = overlay == null && !lyrics.lyricsOpen
+                val rootEnabled = overlay == null && !lyricsOpen
                 val backdrop = if (liquidGlass) rememberLayerBackdrop() else null
-                val lyricFullyOpen by remember(lyricMotion) { derivedStateOf { lyricMotion.slide >= 0.999f } }
 
                 // ---- the page layer (recorded for the glass chrome when it is on) -------
                 Box(
                     Modifier.fillMaxSize()
-                        .keepAlive(!lyricFullyOpen)
-                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                        .drawWithContent {
+                            val slide = lyricMotion.slide
+                            if (slide >= 0.999f) return@drawWithContent
+                            if (slide > 0.001f && backdrop != null) {
+                                val layer = backdrop.graphicsLayer
+                                if (
+                                    !layer.isReleased &&
+                                    layer.size.width > 0 &&
+                                    abs(layer.size.width - size.width.toInt()) <= 1 &&
+                                    abs(layer.size.height - size.height.toInt()) <= 1
+                                ) {
+                                    val t = slide.coerceIn(0f, 1f)
+                                    val s = 1f - 0.04f * t
+                                    scale(s, s, pivot = center) {
+                                        drawLayer(layer)
+                                    }
+                                    return@drawWithContent
+                                }
+                            }
+                            drawContent()
+                        }
+                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier.sinkWhenLyricOpen(lyricMotion))
                         .background(colors.background),
                 ) {
                     if (wide) {
@@ -330,7 +355,7 @@ fun QPlayerApp(
                 }
 
                 val miniBounds = Modifier.offset(x = miniX, y = miniY).width(miniWidth)
-                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).keepAlive(!lyricFullyOpen))
+                MiniPlayerSurface(liquidGlass, backdrop, miniBounds.height(miniHeight).hideWhenLyricFull(lyricMotion))
 
                 if (!wide) {
                     BottomNav(
@@ -342,7 +367,7 @@ fun QPlayerApp(
                         onNavigate = nav::switchToIndex,
                         modifier = Modifier.align(Alignment.BottomStart)
                             .padding(start = railRight, end = insets.right)
-                            .keepAlive(!lyricFullyOpen),
+                            .hideWhenLyricFull(lyricMotion),
                     )
                 }
 
@@ -353,7 +378,7 @@ fun QPlayerApp(
                     liquidGlass = liquidGlass,
                     onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                     onQueueRequested = nav::openQueue,
-                    modifier = miniBounds,
+                    modifier = miniBounds.hideWhenLyricFull(lyricMotion),
                 )
 
                 // Now playing grows from the placed MiniPlayer, independently of the page preset.
@@ -366,7 +391,7 @@ fun QPlayerApp(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                temperaScene?.invoke(lyrics.temperaOpen, lyricMotion)
+                temperaScene?.invoke(temperaOpen, lyricMotion)
                 TemperaLayer(host = nav, motion = lyricMotion, modifier = Modifier.fillMaxSize())
 
                 QueueSheet(
@@ -433,6 +458,19 @@ private fun Modifier.rootMotion(nav: ShellNavigator): Modifier = graphicsLayer {
     scaleY = motion.contentScale
     translationX = motion.contentX * density
     translationY = motion.contentY * density
+}
+
+/** Draw-phase hide while the lyric page covers the shell, avoiding Frame-1 re-measure/layout storms. */
+private fun Modifier.hideWhenLyricFull(motion: LyricMotion): Modifier = graphicsLayer {
+    alpha = if (motion.slide >= 0.999f) 0f else 1f
+}
+
+/** GPU-only depth sink when liquid glass backdrop is disabled. */
+private fun Modifier.sinkWhenLyricOpen(motion: LyricMotion): Modifier = graphicsLayer {
+    val t = motion.slide.coerceIn(0f, 1f)
+    val s = 1f - 0.04f * t
+    scaleX = s
+    scaleY = s
 }
 
 /** Composed but neither measured nor drawn while hidden, like a QML `visible: false` page. */

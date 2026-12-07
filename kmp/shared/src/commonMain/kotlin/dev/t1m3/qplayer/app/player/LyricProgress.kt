@@ -74,16 +74,16 @@ private class SweepBar {
  */
 @Composable
 fun LyricProgress(
-    value: Float,
+    progress: () -> Float,
     indeterminate: Boolean,
     wavy: Boolean,
     modifier: Modifier = Modifier,
     seekSlop: Dp = 0.dp,
+    active: Boolean = true,
     onSeek: ((Float) -> Unit)? = null,
 ) {
-    val target = value.coerceIn(0f, 1f)
+    val progressNow by rememberUpdatedState(progress)
     val indeterminateNow by rememberUpdatedState(indeterminate)
-    val targetNow by rememberUpdatedState(target)
 
     // Shown instead of the value while the post-loading catch-up runs.
     var catchUp by remember { mutableStateOf<Float?>(null) }
@@ -94,7 +94,7 @@ fun LyricProgress(
     val bar2 = remember { SweepBar() }
 
     suspend fun beginDeterminateTransition() {
-        val to = targetNow
+        val to = progressNow().coerceIn(0f, 1f)
         if (to <= 0f) {
             catchUp = null
             return
@@ -129,8 +129,13 @@ fun LyricProgress(
     }
 
     if (!wavy) {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(wavy, active) {
             wavyIndet = false
+            if (!active) {
+                straightIndet = false
+                catchUp = null
+                return@LaunchedEffect
+            }
             while (true) {
                 snapshotFlow { indeterminateNow }.first { it }
                 catchUp = null
@@ -146,8 +151,13 @@ fun LyricProgress(
             }
         }
     } else {
-        LaunchedEffect(Unit) {
+        LaunchedEffect(wavy, active) {
             straightIndet = false
+            if (!active) {
+                wavyIndet = indeterminateNow
+                catchUp = null
+                return@LaunchedEffect
+            }
             wavyIndet = indeterminateNow
             var catchJob: Job? = null
             val start = withFrameNanos { it }
@@ -172,7 +182,8 @@ fun LyricProgress(
         }
     }
 
-    val display = catchUp ?: target
+    val trackPath = remember { Path() }
+    val activePath = remember { Path() }
     val seek by rememberUpdatedState(onSeek)
     val input = if (onSeek == null) Modifier else Modifier.pointerInput(Unit) {
         fun ratio(x: Float) = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -193,34 +204,50 @@ fun LyricProgress(
     }
     Box(modifier.then(input).padding(vertical = seekSlop)) {
         Canvas(Modifier.fillMaxWidth().height(if (wavy) 16.dp else 4.dp)) {
+            val display = catchUp ?: progress().coerceIn(0f, 1f)
             if (wavy) {
-                drawWavy(display, wavyIndet, phase)
+                drawWavy(display, wavyIndet, phase, trackPath, activePath)
             } else {
-                drawStraight(display, straightIndet, bar1, bar2)
+                drawStraight(display, straightIndet, bar1, bar2, trackPath)
             }
         }
     }
 }
 
-private fun DrawScope.drawStraight(display: Float, indet: Boolean, bar1: SweepBar, bar2: SweepBar) {
+private fun DrawScope.drawStraight(
+    display: Float,
+    indet: Boolean,
+    bar1: SweepBar,
+    bar2: SweepBar,
+    trackPath: Path,
+) {
     val w = size.width
     val h = size.height
     val r = CornerRadius(h / 2)
     drawRoundRect(TrackColor, cornerRadius = r)
-    val track = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, r)) }
-    clipPath(track) {
+    trackPath.rewind()
+    trackPath.addRoundRect(RoundRect(0f, 0f, w, h, r))
+    clipPath(trackPath) {
         if (!indet) {
             drawRoundRect(ActiveColor, size = Size(w * display, h), cornerRadius = r)
         } else {
-            for (bar in arrayOf(bar1, bar2)) {
-                if (bar.width <= 0f) continue
-                drawRoundRect(ActiveColor, Offset(bar.x * w, 0f), Size(bar.width * w, h), r)
+            if (bar1.width > 0f) {
+                drawRoundRect(ActiveColor, Offset(bar1.x * w, 0f), Size(bar1.width * w, h), r)
+            }
+            if (bar2.width > 0f) {
+                drawRoundRect(ActiveColor, Offset(bar2.x * w, 0f), Size(bar2.width * w, h), r)
             }
         }
     }
 }
 
-private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
+private fun DrawScope.drawWavy(
+    display: Float,
+    indet: Boolean,
+    phase: Float,
+    trackPath: Path,
+    activePath: Path,
+) {
     val dp = 1.dp.toPx()
     val lw = 4 * dp
     val cy = size.height / 2
@@ -233,8 +260,8 @@ private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
     val step = 2 * dp
     val stroke = Stroke(width = lw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-    fun wave(from: Float, to: Float, exactEnd: Boolean, inclusive: Boolean): Path {
-        val path = Path()
+    fun fillWave(path: Path, from: Float, to: Float, exactEnd: Boolean, inclusive: Boolean): Path {
+        path.rewind()
         var x = from
         var started = false
         while (if (inclusive) x <= to else x < to) {
@@ -247,7 +274,7 @@ private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
         return path
     }
 
-    drawPath(wave(x0, x1, exactEnd = false, inclusive = true), TrackColor, style = stroke)
+    drawPath(fillWave(trackPath, x0, x1, exactEnd = false, inclusive = true), TrackColor, style = stroke)
     if (indet) {
         val progress = (phase % TwoPi) / TwoPi
         val span = x1 - x0
@@ -255,9 +282,9 @@ private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
         val startX = x0 + (span + barWidth) * progress - barWidth
         val endX = startX + barWidth
         val firstX = x0 + maxOf(0f, ceil((startX - x0) / step)) * step
-        drawPath(wave(firstX, minOf(x1, endX), exactEnd = false, inclusive = true), ActiveColor, style = stroke)
+        drawPath(fillWave(activePath, firstX, minOf(x1, endX), exactEnd = false, inclusive = true), ActiveColor, style = stroke)
     } else {
         val endX = x0 + (x1 - x0) * display.coerceIn(0f, 1f)
-        drawPath(wave(x0, endX, exactEnd = true, inclusive = false), ActiveColor, style = stroke)
+        drawPath(fillWave(activePath, x0, endX, exactEnd = true, inclusive = false), ActiveColor, style = stroke)
     }
 }

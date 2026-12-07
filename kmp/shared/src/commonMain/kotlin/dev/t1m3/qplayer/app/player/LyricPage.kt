@@ -21,6 +21,7 @@ import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.shell.NoticeStackState
 import kotlin.math.abs
 import kotlin.math.pow
@@ -28,13 +29,13 @@ import kotlin.coroutines.coroutineContext
 
 @Composable
 internal fun LyricBackdrop(bridge: PlayerBridge, scene: LyricScene, motion: LyricMotion) {
-    val playback by bridge.playback.state.collectAsState()
-    val lyrics by bridge.lyrics.state.collectAsState()
+    val playback by bridge.playback.state.collectDerived { it.copy(positionMs = 0L) }
+    val lyricsOpen by bridge.lyrics.state.collectDerived { it.lyricsOpen }
     val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
     val frozen by remember(motion) { derivedStateOf { motion.slide > 0.001f && motion.slide < 0.999f } }
     val viewport = remember { LyricAnchor() }
     Box(Modifier.fillMaxSize().lyricContainer(motion, viewport)) {
-        scene.backdrop(playback, bridge, lyrics.lyricsOpen || shown, frozen)
+        scene.backdrop(playback, bridge, lyricsOpen || shown, frozen)
     }
 }
 
@@ -63,7 +64,9 @@ fun LyricPage(
     onCloseRequested: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val playback by bridge.playback.state.collectAsState()
+    val playback by bridge.playback.state.collectDerived {
+        if (scene.interpolatesProgress) it.copy(positionMs = 0L) else it
+    }
     val lyrics by bridge.lyrics.state.collectAsState()
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()

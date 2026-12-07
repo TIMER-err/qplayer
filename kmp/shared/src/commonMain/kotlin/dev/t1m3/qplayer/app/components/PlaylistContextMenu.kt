@@ -37,8 +37,8 @@ fun PlaylistContextMenu(
     val delete by rememberUpdatedState(onDelete)
     val unsubscribe by rememberUpdatedState(onUnsubscribe)
     var entries by remember(expanded, playlist) { mutableStateOf<List<MenuEntry>>(emptyList()) }
-    LaunchedEffect(expanded, playlist) {
-        if (expanded && playlist != null && playlist.id.isNotEmpty()) {
+    if (expanded && playlist != null && playlist.id.isNotEmpty()) {
+        LaunchedEffect(playlist) {
             entries = buildPlaylistMenu(bridge, playlist, { open() }, { delete() }, { unsubscribe() })
         }
     }
