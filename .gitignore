@@ -8,6 +8,7 @@ build/
 .gradle/
 .kotlin/
 *.class
+kmp/androidApp/src/main/jniLibs/
 
 # Local machine config (Android SDK path, Termux toolchain overrides, ...)
 local.properties

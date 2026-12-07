@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.library;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.Charset;
@@ -25,7 +27,24 @@ public final class EmbeddedLyrics {
     /** Returns the embedded lyric text, or null if none / unsupported. Never throws. */
     public static String extract(InputStream in) {
         try {
-            byte[] head = readHead(in);
+            return extract(readHead(in));
+        } catch (Throwable ignored) {
+            // Malformed / truncated tag — treat as "no embedded lyrics".
+        }
+        return null;
+    }
+
+    /** Extracts embedded lyrics from pre-read header bytes using native Rust when available. */
+    public static String extract(byte[] head) {
+        if (head == null || head.length == 0) return null;
+        if (QPlayerNative.isAvailable()) {
+            return QPlayerNative.extractEmbeddedLyrics(head);
+        }
+        return extractJava(head);
+    }
+
+    private static String extractJava(byte[] head) {
+        try {
             if (head.length >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
                 return fromId3(head);
             }

@@ -15,6 +15,8 @@
  */
 package dev.t1m3.qplayer.lyric;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -126,6 +128,35 @@ public final class AMLLMeshGradient {
     }
 
     private static Data build(Preset preset) {
+        if (QPlayerNative.isAvailable()) {
+            int vertexW = (preset.height - 1) * SUBDIVISIONS;
+            int vertexH = (preset.width - 1) * SUBDIVISIONS;
+            float[] positions = new float[vertexW * vertexH * 2];
+            float[] texCoords = new float[positions.length];
+            double[] cpFlat = new double[preset.width * preset.height * 6];
+            double uPower = 2.0 / (preset.width - 1);
+            double vPower = 2.0 / (preset.height - 1);
+            for (Config conf : preset.points) {
+                double ur = Math.toRadians(conf.ur);
+                double vr = Math.toRadians(conf.vr);
+                double us = uPower * conf.up;
+                double vs = vPower * conf.vp;
+                int off = (conf.cy * preset.width + conf.cx) * 6;
+                cpFlat[off] = conf.x;
+                cpFlat[off + 1] = conf.y;
+                cpFlat[off + 2] = Math.cos(ur) * us;
+                cpFlat[off + 3] = Math.sin(ur) * us;
+                cpFlat[off + 4] = -Math.sin(vr) * vs;
+                cpFlat[off + 5] = Math.cos(vr) * vs;
+            }
+            if (QPlayerNative.buildAmllMesh(cpFlat, preset.width, preset.height, SUBDIVISIONS, positions, texCoords)) {
+                return new Data(positions, texCoords, buildIndices(vertexW, vertexH));
+            }
+        }
+        return buildJava(preset);
+    }
+
+    private static Data buildJava(Preset preset) {
         ControlPoint[][] cp = new ControlPoint[preset.height][preset.width];
         double uPower = 2.0 / (preset.width - 1);
         double vPower = 2.0 / (preset.height - 1);
@@ -175,6 +206,10 @@ public final class AMLLMeshGradient {
             }
         }
 
+        return new Data(positions, texCoords, buildIndices(vertexW, vertexH));
+    }
+
+    private static short[] buildIndices(int vertexW, int vertexH) {
         short[] indices = new short[(vertexW - 1) * (vertexH - 1) * 6];
         int offset = 0;
         for (int y = 0; y < vertexH - 1; y++) {
@@ -191,7 +226,7 @@ public final class AMLLMeshGradient {
                 indices[offset++] = (short) c;
             }
         }
-        return new Data(positions, texCoords, indices);
+        return indices;
     }
 
     private static void evalPatch(ControlPoint[][] cp, int x, int y, double u, double v,

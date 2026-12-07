@@ -6,9 +6,11 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
 
 import dev.t1m3.qplayer.audio.MetadataReader;
+import dev.t1m3.qplayer.bridge.QPlayerNative;
 import dev.t1m3.qplayer.library.EmbeddedLyrics;
 import dev.t1m3.qplayer.library.LibraryCache;
 import dev.t1m3.qplayer.model.Track;
@@ -205,7 +207,17 @@ public final class AndroidLibraryScanner {
     }
 
     private String extractEmbeddedLyric(String contentUri) {
-        try (InputStream in = resolver.openInputStream(Uri.parse(contentUri))) {
+        Uri uri = Uri.parse(contentUri);
+        if (QPlayerNative.isAvailable()) {
+            try (ParcelFileDescriptor pfd = resolver.openFileDescriptor(uri, "r")) {
+                if (pfd != null) {
+                    return QPlayerNative.extractEmbeddedLyricsFd(pfd.getFd());
+                }
+            } catch (Throwable ignored) {
+                // Fall back to InputStream path if provider refuses direct FD.
+            }
+        }
+        try (InputStream in = resolver.openInputStream(uri)) {
             return in == null ? null : EmbeddedLyrics.extract(in);
         } catch (Throwable e) {
             return null;
