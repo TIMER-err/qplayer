@@ -59,7 +59,7 @@ internal class LyricTransition(val motion: LyricMotion, val coverLayer: Graphics
     private val sources = LyricPart.entries.map { LyricAnchor() }
     fun source(part: LyricPart): LyricAnchor = sources[part.ordinal]
     val fraction: Float get() = lyricEase(motion.slide)
-    val atMiniPlayer by derivedStateOf { motion.slide == 0f }
+    val atMiniPlayer by derivedStateOf { motion.slide <= 0.001f }
 
     fun coverRoundness(progress: Float): Float {
         val from = coverSourceRoundness
@@ -82,12 +82,12 @@ internal fun Modifier.lyricSource(part: LyricPart): Modifier {
     val anchor = transition.source(part)
     DisposableEffect(anchor) { onDispose { anchor.bounds = null } }
     return onGloballyPositioned(anchor::place).graphicsLayer {
-        alpha = 1f - transition.fraction.reveal(0.02f, 0.22f)
+        alpha = 1f - transition.fraction.reveal(0f, 0.10f)
     }
 }
 
 @Composable
-internal fun Modifier.miniPlayerFade(start: Float = 0.22f, end: Float = 0.48f): Modifier {
+internal fun Modifier.miniPlayerFade(start: Float = 0f, end: Float = 0.14f): Modifier {
     val transition = LocalLyricTransition.current ?: return this
     return graphicsLayer {
         alpha = 1f - transition.fraction.reveal(start, end)
@@ -221,7 +221,7 @@ internal fun Modifier.lyricBackdropTransition(): Modifier {
         // Leave the real glass and its sampled backdrop visible at the collapsed
         // end rather than replacing them with a solid approximation.
         return graphicsLayer {
-            alpha = transition.fraction
+            alpha = transition.fraction.reveal(0f, 0.20f)
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
     }
@@ -230,7 +230,7 @@ internal fun Modifier.lyricBackdropTransition(): Modifier {
         val fraction = transition.fraction
         if (fraction > 0f) drawContent()
         // Tint the fluid background in place, without an offscreen crossfade.
-        if (fraction < 1f) drawRect(barColor, alpha = 1f - fraction)
+        if (fraction < 1f) drawRect(barColor, alpha = (1f - fraction) * fraction.reveal(0f, 0.12f))
     }
 }
 
@@ -244,7 +244,7 @@ internal fun Modifier.lyricContainer(motion: LyricMotion, viewport: LyricAnchor)
             val p = lyricEase(motion.slide)
             if (p >= 1f) {
                 drawContent()
-            } else if (p > 0f) {
+            } else if (motion.slide > 0.001f && p > 0f) {
                 val bar = transition?.bar?.bounds
                 val root = viewport.bounds
                 if (transition == null || bar == null || root == null || !bar.overlaps(root)) {
