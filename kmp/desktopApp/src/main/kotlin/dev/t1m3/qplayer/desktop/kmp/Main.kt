@@ -20,6 +20,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -264,8 +265,11 @@ fun main(args: Array<String>) {
                 withFrameNanos {}
                 startDeferredServices(if (windows) window.unsafe.taoWindow?.nativeHandle ?: 0L else 0L)
             }
+            val windowsClipboard = if (windows) remember(window) {
+                WindowsTextClipboard { window.unsafe.taoWindow?.nativeHandle ?: 0L }
+            } else null
             @Suppress("DEPRECATION") // The text clipboard of the window's own text fields.
-            val clipboard = LocalClipboardManager.current
+            val clipboard = windowsClipboard ?: LocalClipboardManager.current
             SideEffect { hostServices.clipboardSink = { text -> clipboard.setText(AnnotatedString(text)) } }
 
             // The UI scale setting (80–150 %) scales the whole window content.
@@ -292,6 +296,9 @@ fun main(args: Array<String>) {
                 LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
                 LocalLyricFontFamily provides lyricFont,
                 LocalMiuixMenuVisibility provides keys.onMenuVisibilityChanged,
+                LocalClipboard provides (windowsClipboard ?: LocalClipboard.current),
+                @Suppress("DEPRECATION")
+                (LocalClipboardManager provides clipboard),
             ) {
                 QPlayerTheme(bridge, fontFamily) {
                     val system by bridge.system.state.collectAsState()
