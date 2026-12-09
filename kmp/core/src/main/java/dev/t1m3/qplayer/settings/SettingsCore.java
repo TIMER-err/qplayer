@@ -754,6 +754,13 @@ public final class SettingsCore implements LyricSettings {
         if (!store.has(SettingsCatalog.BG_MODE_KEY) && store.getBool("lyricBgStatic", false)) {
             store.putInt(SettingsCatalog.BG_MODE_KEY, 1);
         }
+        if (!store.has(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY)) {
+            if (store.has("gaussianBlurStyle")) {
+                store.putInt(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, store.getInt("gaussianBlurStyle", 0));
+            } else if (store.has("liquidGlassStyle")) {
+                store.putInt(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, store.getInt("liquidGlassStyle", 0));
+            }
+        }
     }
 
     /** Fold in the two settings the single font selection replaced. */

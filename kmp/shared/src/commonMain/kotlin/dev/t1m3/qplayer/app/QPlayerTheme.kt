@@ -54,7 +54,7 @@ fun QPlayerTheme(bridge: PlayerBridge, fontFamily: FontFamily, content: @Composa
     }
     MiuixTheme(controller = controller) {
         CompositionLocalProvider(
-            LocalUiColors provides uiColors(dark),
+            LocalUiColors provides uiColors(dark, appearance.monet),
             LocalUiFontFamily provides fontFamily,
             content = content,
         )

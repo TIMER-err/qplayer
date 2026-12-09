@@ -48,6 +48,7 @@ public final class SettingsTransfer {
     private static final Set<String> ALLOWED = new HashSet<>(Arrays.asList(
             SettingsCatalog.LANGUAGE_KEY, "darkMode", SettingsCatalog.UI_SCALE_KEY,
             SettingsCatalog.PAGE_TRANSITION_KEY, "monet", "liquidGlassNavigation",
+            SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY,
             "showLocalTab", SettingsCatalog.HOME_DAILY_FIRST_KEY, SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY,
             SettingsCatalog.LIBRARY_LIST_VIEW_KEY, SettingsCatalog.LIBRARY_CARD_SIZE_KEY,
             "fade", "highQuality", SettingsCatalog.COVER_STYLE_KEY, "lyricProgressStyle",
@@ -172,7 +173,7 @@ public final class SettingsTransfer {
                 if (!MessageDigest.isEqual(checksum, MessageDigest.getInstance("SHA-256").digest(payload(values)))) {
                     throw new InvalidDocument();
                 }
-                return new Document(values, null, null, null);
+                return new Document(normalizeLegacyKeys(values), null, null, null);
             }
             if (ENCRYPTED.equals(fields.get("encoding")) && keys.size() == 6
                     && keys.containsAll(Arrays.asList("salt", "nonce", "ciphertext"))) {
@@ -213,7 +214,7 @@ public final class SettingsTransfer {
                 throw new IncorrectPassword();
             }
             try (JsonReader in = reader(plaintext)) {
-                Values result = readValues(in);
+                Values result = normalizeLegacyKeys(readValues(in));
                 if (in.peek() != JsonToken.END_DOCUMENT) throw new InvalidDocument();
                 return result;
             } catch (IOException | IllegalStateException | IllegalArgumentException e) {
@@ -293,7 +294,7 @@ public final class SettingsTransfer {
                 case BOOLEAN -> in.nextBoolean();
                 default -> throw new InvalidDocument();
             };
-            if (!valid(key, value)) throw new InvalidDocument();
+            if (!valid(key, value) && !validLegacy(key, value)) throw new InvalidDocument();
             values.put(key, value);
         }
         in.endObject();
@@ -330,5 +331,22 @@ public final class SettingsTransfer {
 
     private static boolean inRange(Object value, int min, int max) {
         return value instanceof Integer n && n >= min && n <= max;
+    }
+
+    private static boolean validLegacy(String key, Object value) {
+        return ("gaussianBlurStyle".equals(key) || "liquidGlassStyle".equals(key))
+                && valid(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, value);
+    }
+
+    private static Values normalizeLegacyKeys(Values values) throws InvalidDocument {
+        Map<String, Object> normalized = new TreeMap<>();
+        for (var entry : values.entries().entrySet()) {
+            String key = switch (entry.getKey()) {
+                case "gaussianBlurStyle", "liquidGlassStyle" -> SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY;
+                default -> entry.getKey();
+            };
+            if (normalized.put(key, entry.getValue()) != null) throw new InvalidDocument();
+        }
+        return new Values(normalized);
     }
 }

@@ -77,6 +77,24 @@ public class SettingsTransferTest {
     }
 
     @Test
+    public void renamesGaussianBlurSettingAndKeepsExistingPreferencesAndBackups() throws Exception {
+        Store store = new Store();
+        store.putInt("liquidGlassStyle", 1);
+        SettingsCore migrated = load(store, SettingsCatalog.ANDROID);
+        assertEquals(1, migrated.intOf(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY));
+        assertEquals(1, store.getInt(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY, 0));
+
+        Store interimStore = new Store();
+        interimStore.putInt("gaussianBlurStyle", 1);
+        SettingsCore interimMigrated = load(interimStore, SettingsCatalog.ANDROID);
+        assertEquals(1, interimMigrated.intOf(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY));
+
+        SettingsCore restored = load(new Store(), SettingsCatalog.ANDROID);
+        restored.applyTransfer(read(utf8(plain("{\"liquidGlassStyle\":1}"))).unlock(new char[0]));
+        assertEquals(1, restored.intOf(SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY));
+    }
+
+    @Test
     public void rejectsUnrelatedUnsupportedAndHostileDocumentsWithoutChangingSettings() throws Exception {
         Store store = new Store();
         SettingsCore core = load(store, SettingsCatalog.ANDROID);
