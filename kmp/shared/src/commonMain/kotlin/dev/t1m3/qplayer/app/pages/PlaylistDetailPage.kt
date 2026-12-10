@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.bridge.LocalPlaylistSort
 import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.GlyphIconButton
@@ -54,6 +55,13 @@ import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
 import kotlinx.coroutines.launch
 
+private val SortFields = listOf(
+    LocalPlaylistSort.CUSTOM to "playlist.local.sort.custom",
+    LocalPlaylistSort.TITLE to "playlist.local.sort.title",
+    LocalPlaylistSort.ARTIST to "playlist.local.sort.artist",
+    LocalPlaylistSort.DURATION to "playlist.local.sort.duration",
+)
+
 /**
  * Drill-in source playlist (`PlaylistDetailPage.qml`, route `detail`): one scrolling
  * surface whose header is the hero plus the in-playlist filter, a floating RouteHeader
@@ -74,6 +82,9 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
 
     var filterText by remember { mutableStateOf("") }
+    var sortField by remember { mutableStateOf(LocalPlaylistSort.CUSTOM) }
+    var sortDescending by remember { mutableStateOf(false) }
+    var sortOpen by remember { mutableStateOf(false) }
     var selectMode by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var followEntries by remember { mutableStateOf<List<MenuEntry>?>(null) }
@@ -87,15 +98,24 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     LaunchedEffect(sourceId.ifEmpty { playlistId.toString() }) {
         state.lazyListState.scrollToItem(0)
         filterText = ""
+        sortField = LocalPlaylistSort.CUSTOM
+        sortDescending = false
         exitSelectMode()
     }
 
     val loading = detail.loading
     val allTracks = detail.tracks
     val query = filterText.trim().lowercase()
-    val filtered: List<SongItem> = remember(allTracks, query) {
-        if (query.isEmpty()) allTracks
+    val displayed: List<SongItem> = remember(allTracks, query, sortField, sortDescending) {
+        val base = if (query.isEmpty()) allTracks
         else allTracks.filter { it.title.lowercase().contains(query) || it.artist.lowercase().contains(query) }
+        val sorted = when (sortField) {
+            LocalPlaylistSort.TITLE -> base.sortedBy { it.title.lowercase() }
+            LocalPlaylistSort.ARTIST -> base.sortedBy { it.artist.lowercase() }
+            LocalPlaylistSort.DURATION -> base.sortedBy { it.durationMs }
+            else -> base
+        }
+        if (sortDescending && sortField.isNotEmpty()) sorted.reversed() else sorted
     }
     val total = allTracks.size
     val hasSource = sourceId.isNotEmpty()
@@ -104,7 +124,7 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val canSubscribe = !loading && !detail.owned && hasSource && detail.canMutate
     val canChangeCover = !loading && detail.owned && detail.coverAvailable && hasSource && detail.providerLoggedIn
     val canDelete = !loading && detail.deletable && hasSource && detail.canMutate
-    val canSelect = !loading && filtered.isNotEmpty()
+    val canSelect = !loading && displayed.isNotEmpty()
 
     val sourceName = if (!hasSource) {
         if (playlistId > 0) bridge.text("source.netease") else ""
@@ -112,12 +132,16 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
         val prefix = sourceId.substringBefore(':')
         accounts.firstOrNull { it.providerId == prefix }?.sourceName.orEmpty()
     }
-    val heroMeta = if (total > 0) bridge.text("common.songCount", total) else ""
+    val sortLabel = if (sortField.isEmpty()) ""
+    else bridge.text("playlist.local.sort.$sortField") + if (sortDescending) " ↓" else " ↑"
+    val heroMeta = if (total > 0) {
+        bridge.text("common.songCount", total) + if (sortLabel.isNotEmpty()) " · $sortLabel" else ""
+    } else ""
     val showFilter = !loading && (total > 8 || filterText.isNotEmpty())
     val toolbarHeight = if (showFilter) 76.dp else 8.dp
 
     fun playVisible(visibleIndex: Int) {
-        val row = filtered.getOrNull(visibleIndex) ?: return
+        val row = displayed.getOrNull(visibleIndex) ?: return
         val i = allTracks.indexOfFirst { it === row }
         if (i >= 0) bridge.playlistDetail.playPlaylistTrack(i)
     }
@@ -133,11 +157,11 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
         val headerHeight = if (loading) Ui.headerHeight else heroHeight + toolbarHeight
         val contentY = with(density) { state.contentY.toDp() }
         val progress = if (loading) 1f else titleProgress(contentY, heroTitleBottom(width, sourceName, heroMeta))
-        val alpha = listAlpha(loading && filtered.isEmpty())
+        val alpha = listAlpha(loading && displayed.isEmpty())
 
         VirtualSongList(
             bridge = bridge,
-            songs = filtered,
+            songs = displayed,
             modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
             state = state,
             selection = selection,
@@ -157,9 +181,39 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                 onClick = { playVisible(0) },
                                 icon = "play_arrow",
                                 type = ButtonType.Filled,
-                                enabled = filtered.isNotEmpty(),
+                                enabled = displayed.isNotEmpty(),
                                 cornerRadius = Ui.radiusFull,
                             )
+                            if (total > 0) {
+                                Box {
+                                    GlyphIconButton(
+                                        "sort",
+                                        onClick = { sortOpen = true },
+                                        type = IconButtonType.FilledTonal,
+                                        contentColor = if (sortField.isNotEmpty()) Ui.colors.accent else Color.Unspecified,
+                                    )
+                                    MiuixMenu(
+                                        expanded = sortOpen,
+                                        onDismissRequest = { sortOpen = false },
+                                        entries = SortFields.map { (key, label) ->
+                                            val active = sortField == key
+                                            MenuEntry.Item(
+                                                text = bridge.text(label),
+                                                icon = when {
+                                                    !active || key.isEmpty() -> ""
+                                                    sortDescending -> "arrow_downward"
+                                                    else -> "arrow_upward"
+                                                },
+                                                selected = active,
+                                            ) {
+                                                val flip = if (active && key.isNotEmpty()) !sortDescending else false
+                                                sortField = key
+                                                sortDescending = flip
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                             if (canFollow) {
                                 Box {
                                     GlyphIconButton(
@@ -215,15 +269,15 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
             selectMode = selectMode,
             rowInset = gutter,
             scrollBarTopInset = Ui.headerHeight,
-            reorderable = !selectMode && detail.reorderable && filterText.isEmpty(),
+            reorderable = !selectMode && detail.reorderable && filterText.isEmpty() && sortField.isEmpty(),
             onActivated = ::playVisible,
             onMove = { from, to -> bridge.playlistDetail.moveSourcePlaylistTrack(from, to) },
             onReorderCommitted = { bridge.playlistDetail.commitSourcePlaylistOrder() },
         )
 
-        if (loading && filtered.isEmpty()) LoadingIndicator(Modifier.align(Alignment.Center))
+        if (loading && displayed.isEmpty()) LoadingIndicator(Modifier.align(Alignment.Center))
 
-        if (!loading && filterText.isNotEmpty() && filtered.isEmpty()) {
+        if (!loading && filterText.isNotEmpty() && displayed.isEmpty()) {
             NoMatchesText(
                 bridge,
                 Modifier.offset(gutter, headerHeight - contentY + 24.dp).width(width - gutter * 2),
@@ -244,7 +298,7 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                 count = selection.count,
                 allLiked = selection.allLiked(actions),
                 showDelete = detail.owned,
-                onSelectAll = { selection.selectAll(filtered) },
+                onSelectAll = { selection.selectAll(displayed) },
                 onUnlike = {
                     bridge.songActions.unlikeMediaMany(selection.idsText)
                     exitSelectMode()
