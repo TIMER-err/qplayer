@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.t1m3.qplayer.app.design.Glyph
+import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
@@ -57,7 +60,7 @@ fun MiuixButton(
     interactionSource: MutableInteractionSource? = null,
 ) {
     val c = MiuixTheme.colorScheme
-    val container = if (!enabled) when (type) {
+    val containerTarget = if (!enabled) when (type) {
         ButtonType.Filled -> c.disabledPrimaryButton
         ButtonType.Text, ButtonType.Outlined -> Color.Transparent
         else -> c.disabledSecondaryVariant
@@ -67,7 +70,7 @@ fun MiuixButton(
         ButtonType.FilledTonal -> c.secondaryVariant
         ButtonType.Outlined, ButtonType.Text -> Color.Transparent
     }
-    val content = contentColor.takeOrElse {
+    val contentTarget = contentColor.takeOrElse {
         if (!enabled) {
             if (type == ButtonType.Filled) c.disabledOnPrimaryButton else c.disabledOnSecondaryVariant
         } else when (type) {
@@ -76,12 +79,15 @@ fun MiuixButton(
             ButtonType.FilledTonal, ButtonType.Text -> c.onSecondaryVariant
         }
     }
-    val colors = remember(container, content) { ButtonColors(container, container, content, content) }
+    val container by animateColorAsState(containerTarget, Ui.springSnappy(), label = "miuixBtnBg")
+    val content by animateColorAsState(contentTarget, Ui.springSnappy(), label = "miuixBtnFg")
+    val colors = ButtonColors(container, container, content, content)
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(cornerRadius)
     Button(
         onClick = onClick,
         modifier = modifier
+            .hyperPressScale(source, enabled = enabled, pressedScale = 0.94f, bouncy = true)
             .then(
                 if (type == ButtonType.Outlined) {
                     Modifier.border(1.dp, if (enabled) c.outline else c.disabledSecondaryVariant, shape)

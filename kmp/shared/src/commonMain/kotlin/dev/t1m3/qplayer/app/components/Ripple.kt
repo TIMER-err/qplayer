@@ -1,6 +1,8 @@
 package dev.t1m3.qplayer.app.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -11,7 +13,9 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -20,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -32,6 +37,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.design.Ui
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** QML `Ripple.longPressMs`: the hold that counts as a long press. */
 const val LongPressMs: Long = 480L
@@ -56,14 +63,84 @@ fun Modifier.stateLayer(
     val focused by interactionSource.collectIsFocusedAsState()
     val target = if (!enabled) 0f else
         (if (hovered) 0.06f else 0f) + (if (focused) 0.08f else 0f) + (if (pressed) pressedAlpha else 0f)
-    val alpha by animateFloatAsState(
+    val alpha = animateFloatAsState(
         target,
-        tween(durationMs ?: if (pressed) 120 else 200, easing = Ui.easeEnter),
+        if (durationMs != null) {
+            tween(durationMs, easing = Ui.easeEnter)
+        } else {
+            Ui.springSnappy(visibilityThreshold = 0.001f)
+        },
         label = "stateLayer",
     )
     return drawWithContent {
         drawContent()
-        if (alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), color, alpha = alpha)
+        val a = alpha.value
+        if (a > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), color, alpha = a)
+    }
+}
+
+/** HyperOS-style spring press feedback scaled in the draw phase without relayout. */
+@Composable
+fun Modifier.hyperPressScale(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    pressedScale: Float = 0.96f,
+    bouncy: Boolean = false,
+): Modifier {
+    if (!bouncy) {
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale = animateFloatAsState(
+            targetValue = if (enabled && pressed) pressedScale else 1f,
+            animationSpec = Ui.springSnappy(visibilityThreshold = 0.001f),
+            label = "hyperPressScale",
+        )
+        return graphicsLayer {
+            val s = scale.value
+            scaleX = s
+            scaleY = s
+        }
+    }
+
+    val scale = remember(interactionSource) { Animatable(1f) }
+    LaunchedEffect(interactionSource, enabled, pressedScale) {
+        if (!enabled) {
+            scale.snapTo(1f)
+            return@LaunchedEffect
+        }
+        var animJob: Job? = null
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> {
+                    animJob?.cancel()
+                    animJob = launch {
+                        scale.animateTo(pressedScale, Ui.springSnappy(visibilityThreshold = 0.001f))
+                    }
+                }
+                is PressInteraction.Release -> {
+                    animJob?.cancel()
+                    animJob = launch {
+                        if (scale.value > (1f + pressedScale) * 0.5f) {
+                            scale.animateTo(pressedScale, tween(55, easing = Ui.easeEnter))
+                        }
+                        scale.animateTo(
+                            1f,
+                            spring(dampingRatio = 0.56f, stiffness = 480f, visibilityThreshold = 0.001f),
+                        )
+                    }
+                }
+                is PressInteraction.Cancel -> {
+                    animJob?.cancel()
+                    animJob = launch {
+                        scale.animateTo(1f, Ui.springSnappy(visibilityThreshold = 0.001f))
+                    }
+                }
+            }
+        }
+    }
+    return graphicsLayer {
+        val s = scale.value
+        scaleX = s
+        scaleY = s
     }
 }
 

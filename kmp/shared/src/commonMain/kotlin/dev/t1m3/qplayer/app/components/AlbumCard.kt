@@ -1,10 +1,7 @@
 package dev.t1m3.qplayer.app.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,19 +43,13 @@ fun AlbumCard(
     val titleLines = cardTitleLines(metrics, titleStyle, subtitleStyle)
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed) 0.97f else 1f,
-        tween(Ui.motionFast, easing = Ui.easeEnter),
-        label = "albumCardScale",
-    )
     val caption = subtitle.ifEmpty {
         if (album.trackCount > 0) bridge.text("common.songCountShort", album.trackCount) else ""
     }
     Box(
         modifier
             .size(tile, metrics.cardHeight)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .hyperPressScale(source, pressedScale = 0.96f)
             .cardWash(hovered),
     ) {
         Column(Modifier.matchParentSize()) {

@@ -35,7 +35,11 @@ class PageMotion(private val scope: CoroutineScope) {
 
     /** Hidden translation in dp. */
     val hiddenX: Float get() = if (preset == 2) 44f else 0f
-    val hiddenY: Float get() = if (preset == 3) 40f else 0f
+    val hiddenY: Float get() = when (preset) {
+        0 -> 16f
+        3 -> 40f
+        else -> 0f
+    }
 
     /** +1 moves to a destination on the right, -1 to one on the left. */
     var direction: Int = 1
@@ -81,7 +85,7 @@ class PageMotion(private val scope: CoroutineScope) {
 
     /** Entry animation from the current values. */
     fun restore() {
-        run { animateTo(1f, 1f, 0f, 0f, duration, Ui.easeEnter) }
+        run { enterToIdentity() }
     }
 
     /** Root tab switch: exit away from [direction], swap, enter from the far side. */
@@ -93,7 +97,7 @@ class PageMotion(private val scope: CoroutineScope) {
             scaleAnim.snapTo(hiddenScale)
             xAnim.snapTo(entryX)
             yAnim.snapTo(entryY)
-            animateTo(1f, 1f, 0f, 0f, duration, Ui.easeEnter)
+            enterToIdentity()
         }
     }
 
@@ -101,7 +105,7 @@ class PageMotion(private val scope: CoroutineScope) {
     fun enter() {
         stopAnimations()
         snap(hiddenOpacity, hiddenScale, hiddenX, hiddenY)
-        run { animateTo(1f, 1f, 0f, 0f, duration, Ui.easeEnter) }
+        run { enterToIdentity() }
     }
 
     fun exit() {
@@ -121,6 +125,20 @@ class PageMotion(private val scope: CoroutineScope) {
             scaleAnim.snapTo(scale)
             xAnim.snapTo(x)
             yAnim.snapTo(y)
+        }
+    }
+
+    private suspend fun enterToIdentity() {
+        if (preset == 4) {
+            animateTo(1f, 1f, 0f, 0f, 0, Ui.easeEnter)
+            return
+        }
+        coroutineScope {
+            val spatial = Ui.springSpatial<Float>(visibilityThreshold = 0.001f)
+            launch { opacityAnim.animateTo(1f, tween(180, easing = Ui.easeEnter)) }
+            launch { scaleAnim.animateTo(1f, spatial) }
+            launch { xAnim.animateTo(0f, spatial) }
+            launch { yAnim.animateTo(0f, spatial) }
         }
     }
 

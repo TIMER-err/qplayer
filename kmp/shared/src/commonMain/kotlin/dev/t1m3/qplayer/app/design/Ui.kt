@@ -3,6 +3,8 @@ package dev.t1m3.qplayer.app.design
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -96,6 +98,19 @@ object Ui {
     val easeEmphasize: Easing = CubicBezierEasing(0.25f, 1f, 0.5f, 1f)    // OutQuart
     val easePop: Easing = CubicBezierEasing(0.34f, 1.56f, 0.64f, 1f)      // OutBack
     val easeLoop: Easing = LinearEasing
+
+    // ---- HyperOS 4 / Folme-inspired physics springs --------------------------
+    fun <T> springSnappy(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(dampingRatio = 0.82f, stiffness = 580f, visibilityThreshold = visibilityThreshold)
+
+    fun <T> springSpatial(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(dampingRatio = 0.86f, stiffness = 360f, visibilityThreshold = visibilityThreshold)
+
+    fun <T> springSmooth(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(dampingRatio = 0.92f, stiffness = 280f, visibilityThreshold = visibilityThreshold)
+
+    fun <T> springBouncy(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(dampingRatio = 0.68f, stiffness = 460f, visibilityThreshold = visibilityThreshold)
 
     // ---- colours --------------------------------------------------------------
     val colors: UiColors

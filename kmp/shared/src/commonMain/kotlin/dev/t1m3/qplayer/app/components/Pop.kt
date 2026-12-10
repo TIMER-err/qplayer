@@ -24,7 +24,7 @@ class PopState internal constructor(private val scope: CoroutineScope) {
     fun play(peak: Float = 1.2f) {
         scope.launch {
             scale.animateTo(peak, tween(Ui.motionInstant, easing = Ui.easeEnter))
-            scale.animateTo(1f, tween(Ui.motionBase, easing = Ui.easeEnter))
+            scale.animateTo(1f, Ui.springBouncy(visibilityThreshold = 0.001f))
         }
     }
 }

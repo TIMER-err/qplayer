@@ -2,7 +2,6 @@ package dev.t1m3.qplayer.app.shell
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -30,6 +29,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.components.hyperPressScale
 import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
@@ -60,17 +60,19 @@ fun SidebarItem(
             hovered -> colors.surfaceHover
             else -> Color.Transparent
         },
-        tween(90, easing = Ui.easeEnter),
+        Ui.springSnappy(),
     )
-    // Press feedback is immediate or it reads as lag: 90 ms, decelerating.
-    val pressScale by animateFloatAsState(if (pressed) 0.96f else 1f, tween(90, easing = Ui.easeEnter))
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.90f else 1f,
+        if (pressed) Ui.springSnappy(visibilityThreshold = 0.001f) else Ui.springBouncy(visibilityThreshold = 0.001f),
+    )
     val glyphColor by animateColorAsState(
         if (selected) colors.accent else colors.textSecondary,
-        tween(90, easing = Ui.easeEnter),
+        Ui.springSnappy(),
     )
     val labelColor by animateColorAsState(
         if (selected) colors.accent else colors.textPrimary,
-        tween(90, easing = Ui.easeEnter),
+        Ui.springSnappy(),
     )
 
     BoxWithConstraints(modifier.fillMaxWidth().height(44.dp)) {
@@ -79,6 +81,7 @@ fun SidebarItem(
         Box(
             Modifier.offset(x = pillX, y = 2.dp)
                 .size(pillWidth.coerceAtLeast(0.dp), 40.dp)
+                .hyperPressScale(interaction, pressedScale = 0.96f, bouncy = true)
                 .clip(RoundedCornerShape(Ui.radiusMd))
                 .background(pillColor)
                 .hoverable(interaction)

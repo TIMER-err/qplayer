@@ -1,8 +1,7 @@
 package dev.t1m3.qplayer.app.player
 
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -51,8 +50,11 @@ fun LyricOffsetPanel(
     parentWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val alpha by animateFloatAsState(if (open) 1f else 0f, tween(150, easing = LinearEasing))
-    val scale by animateFloatAsState(if (open) 1f else 0.8f, tween(250, easing = LinearEasing))
+    val alpha by animateFloatAsState(if (open) 1f else 0f, Ui.springSnappy(visibilityThreshold = 0.001f))
+    val scale by animateFloatAsState(
+        if (open) 1f else 0.8f,
+        spring(dampingRatio = 0.78f, stiffness = 350f, visibilityThreshold = 0.001f),
+    )
     var value by remember { mutableIntStateOf(offsetMs) }
     // Seed once on entry; feeding every core change back would fight an active drag.
     LaunchedEffect(open) { if (open) value = offsetMs }
