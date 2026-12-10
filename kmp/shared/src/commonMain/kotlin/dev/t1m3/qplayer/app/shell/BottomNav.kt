@@ -102,9 +102,10 @@ fun BottomNav(
     backdrop: Backdrop?,
     onNavigate: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    glassEffectStyle: Int = 0,
 ) {
     if (liquidGlass) {
-        LiquidGlassNavigation(items, currentIndex, bottomInset, backdrop, onNavigate, modifier)
+        LiquidGlassNavigation(items, currentIndex, bottomInset, backdrop, onNavigate, modifier, glassEffectStyle)
         return
     }
     val colors = Ui.colors
@@ -163,6 +164,7 @@ fun LiquidGlassNavigation(
     backdrop: Backdrop?,
     onNavigate: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    glassEffectStyle: Int = 0,
 ) {
     if (items.isEmpty()) return
     val colors = Ui.colors
@@ -199,13 +201,14 @@ fun LiquidGlassNavigation(
                 .width(tabWidth).height(56.dp)
             val selectionFill = colors.textPrimary.copy(alpha = if (colors.dark) 0.12f else 0.06f)
             if (glass == null) {
-                Box(Modifier.fillMaxSize().graphicsLayer(panelLayer).playbackGlass(null, CircleShape))
+                Box(Modifier.fillMaxSize().graphicsLayer(panelLayer).playbackGlass(null, CircleShape, glassEffectStyle = glassEffectStyle))
                 Box(indicator.graphicsLayer(indicatorLayer).background(selectionFill, CircleShape))
             }
             GlassTabsRow(
                 items, selectedIndex, activate, colors.textPrimary,
                 modifier = if (glass != null) {
-                    Modifier.playbackGlass(glass, CircleShape, panelLayer).glassPressLight(motion, tabWidth, rtl)
+                    Modifier.playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle)
+                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = glassEffectStyle != 1)
                 } else Modifier.graphicsLayer(panelLayer),
                 selectedTint = if (glass == null) colors.accent else colors.textPrimary,
             )
@@ -216,7 +219,8 @@ fun LiquidGlassNavigation(
                 GlassTabsRow(
                     items, selectedIndex, null, colors.accent,
                     modifier = Modifier.clearAndSetSemantics {}.alpha(0f).layerBackdrop(accentLayer)
-                        .playbackGlass(glass, CircleShape, panelLayer).glassPressLight(motion, tabWidth, rtl),
+                        .playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle)
+                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = glassEffectStyle != 1),
                     motion = motion,
                 )
                 Box(
@@ -299,7 +303,12 @@ private fun GlassTabsRow(
     }
 }
 
-private fun Modifier.glassPressLight(motion: GlassTabMotion, tabWidth: Dp, rtl: Boolean): Modifier =
+private fun Modifier.glassPressLight(
+    motion: GlassTabMotion,
+    tabWidth: Dp,
+    rtl: Boolean,
+    enableFullBarLight: Boolean = true,
+): Modifier =
     clip(CircleShape).drawWithCache {
         val radius = (size.minDimension * 1.2f).coerceAtLeast(1f)
         val spot = Color.White.copy(alpha = 0.12f)
@@ -312,7 +321,9 @@ private fun Modifier.glassPressLight(motion: GlassTabMotion, tabWidth: Dp, rtl: 
             val light = motion.brightness
             if (light > 0f) {
                 val center = inset + (motion.slot + 0.5f) * tabWidthPx
-                drawRect(Color.White, alpha = 0.06f * light, blendMode = BlendMode.Plus)
+                if (enableFullBarLight) {
+                    drawRect(Color.White, alpha = 0.06f * light, blendMode = BlendMode.Plus)
+                }
                 translate(if (rtl) size.width - center else center, size.height * 0.5f) {
                     drawCircle(brush, radius, Offset.Zero, alpha = light, blendMode = BlendMode.Plus)
                 }

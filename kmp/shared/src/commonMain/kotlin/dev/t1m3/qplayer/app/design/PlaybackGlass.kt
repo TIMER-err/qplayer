@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -24,18 +25,38 @@ import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val GlassShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.22f))
+private val GaussianBlurShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.12f))
 
 @Composable
 internal fun Modifier.playbackGlass(
     backdrop: Backdrop?,
     shape: Shape,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+    glassEffectStyle: Int = 0,
 ): Modifier {
     val surface = MiuixTheme.colorScheme.surfaceContainer
     if (backdrop == null || !isRuntimeShaderSupported()) return background(surface, shape)
-    val tint = surface.copy(alpha = 0.4f)
-    val rim = if (Ui.colors.dark) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
-    return dropShadow(shape, GlassShadow).drawBackdrop(
+
+    val gaussianBlur = glassEffectStyle == 1
+    val tint = if (gaussianBlur) {
+        val base = when {
+            Ui.colors.monet && Ui.colors.dark -> lerp(MiuixTheme.colorScheme.primaryContainer, Color.Black, 0.1f)
+            Ui.colors.monet -> MiuixTheme.colorScheme.surface
+            Ui.colors.dark -> Color(0xFF323232)
+            else -> Color.White
+        }
+        base.copy(alpha = 0.7f)
+    } else {
+        surface.copy(alpha = 0.4f)
+    }
+
+    val rim = if (!gaussianBlur) {
+        if (Ui.colors.dark) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
+    } else null
+
+    val shadow = if (gaussianBlur) GaussianBlurShadow else GlassShadow
+
+    return dropShadow(shape, shadow).drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = effects@{
@@ -43,11 +64,15 @@ internal fun Modifier.playbackGlass(
             val refraction = 24.dp.toPx()
             padding = maxOf(padding, refraction)
             colorControls(brightness = 0f, contrast = 1f, saturation = 1.5f)
-            blur(4.dp.toPx())
-            capsuleLens(refraction)
+            if (gaussianBlur) {
+                blur(48.dp.toPx())
+            } else {
+                blur(4.dp.toPx())
+                capsuleLens(refraction)
+            }
         },
         layerBlock = layerBlock,
-        highlight = { rim },
+        highlight = rim?.let { { it } },
         onDrawSurface = { drawRect(tint) },
     )
 }

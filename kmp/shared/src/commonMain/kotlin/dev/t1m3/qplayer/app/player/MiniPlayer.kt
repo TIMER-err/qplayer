@@ -356,7 +356,7 @@ internal fun MiniPlayer(
 
 /** Kept below the lyric backdrop; the controls and artwork are separate siblings. */
 @Composable
-internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifier: Modifier) {
+internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifier: Modifier, glassEffectStyle: Int = 0) {
     val transition = LocalLyricTransition.current
     BoxWithConstraints(modifier) {
         val radius = if (liquidGlass) maxHeight / 2 else Ui.radiusLg
@@ -365,7 +365,7 @@ internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifi
             transition.barRadius = radius
             transition.barUsesGlass = liquidGlass && backdrop != null
         }
-        val surface = if (liquidGlass) Modifier.playbackGlass(backdrop, shape) else Modifier
+        val surface = if (liquidGlass) Modifier.playbackGlass(backdrop, shape, glassEffectStyle = glassEffectStyle) else Modifier
             .background(Ui.colors.surfaceRaised, shape)
             .border(1.dp, Ui.colors.hairline, shape)
         Box(Modifier.matchParentSize().then(surface))
