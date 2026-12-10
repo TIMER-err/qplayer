@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 
 import dev.t1m3.qplayer.bridge.ColorExtractor;
+import dev.t1m3.qplayer.bridge.QPlayerNative;
 
 /**
  * Picks a vibrant seed color from a cover by histogramming pixels into hue bins
@@ -42,42 +43,53 @@ public final class AndroidColorExtractor implements ColorExtractor {
                 ? src : Bitmap.createScaledBitmap(src, SAMPLE, SAMPLE, true);
 
         try {
-            double[] binWeight = new double[HUE_BINS];
-            double[] binR = new double[HUE_BINS];
-            double[] binG = new double[HUE_BINS];
-            double[] binB = new double[HUE_BINS];
-            double avgR = 0, avgG = 0, avgB = 0;
-            int avgN = 0;
-
             int[] pixels = new int[SAMPLE * SAMPLE];
             small.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE);
-            float[] hsv = new float[3];
-            for (int p : pixels) {
-                int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
-                avgR += r; avgG += g; avgB += b; avgN++;
-                Color.colorToHSV(p, hsv);
-                float sat = hsv[1], val = hsv[2];
-                if (sat < 0.2f || val < 0.15f || val > 0.95f) continue;
-                double w = sat * val;
-                int bin = (int) (hsv[0] / 360f * HUE_BINS) % HUE_BINS;
-                binWeight[bin] += w;
-                binR[bin] += r * w; binG[bin] += g * w; binB[bin] += b * w;
-            }
-
-            int best = -1;
-            for (int i = 0; i < HUE_BINS; i++) {
-                if (best < 0 || binWeight[i] > binWeight[best]) best = i;
-            }
-            if (best >= 0 && binWeight[best] > 0) {
-                double w = binWeight[best];
-                return hex((int) (binR[best] / w), (int) (binG[best] / w), (int) (binB[best] / w));
-            }
-            if (avgN == 0) return null;
-            return hex((int) (avgR / avgN), (int) (avgG / avgN), (int) (avgB / avgN));
+            int rgb = QPlayerNative.isAvailable()
+                    ? QPlayerNative.dominantRgb(pixels)
+                    : dominantRgbJava(pixels);
+            if (rgb < 0) return null;
+            return hex((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
         } finally {
             if (small != src) small.recycle();
             src.recycle();
         }
+    }
+
+    private static int dominantRgbJava(int[] pixels) {
+        if (pixels == null || pixels.length == 0) return -1;
+        double[] binWeight = new double[HUE_BINS];
+        double[] binR = new double[HUE_BINS];
+        double[] binG = new double[HUE_BINS];
+        double[] binB = new double[HUE_BINS];
+        double avgR = 0, avgG = 0, avgB = 0;
+        int avgN = 0;
+        float[] hsv = new float[3];
+        for (int p : pixels) {
+            int r = Color.red(p), g = Color.green(p), b = Color.blue(p);
+            avgR += r; avgG += g; avgB += b; avgN++;
+            Color.colorToHSV(p, hsv);
+            float sat = hsv[1], val = hsv[2];
+            if (sat < 0.2f || val < 0.15f || val > 0.95f) continue;
+            double w = sat * val;
+            int bin = (int) (hsv[0] / 360f * HUE_BINS) % HUE_BINS;
+            binWeight[bin] += w;
+            binR[bin] += r * w; binG[bin] += g * w; binB[bin] += b * w;
+        }
+        int best = -1;
+        for (int i = 0; i < HUE_BINS; i++) {
+            if (best < 0 || binWeight[i] > binWeight[best]) best = i;
+        }
+        if (best >= 0 && binWeight[best] > 0) {
+            double w = binWeight[best];
+            return packRgb((int) (binR[best] / w), (int) (binG[best] / w), (int) (binB[best] / w));
+        }
+        if (avgN == 0) return -1;
+        return packRgb((int) (avgR / avgN), (int) (avgG / avgN), (int) (avgB / avgN));
+    }
+
+    private static int packRgb(int r, int g, int b) {
+        return (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
     }
 
     private static String hex(int r, int g, int b) {

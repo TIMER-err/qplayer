@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.android.kmp.fonts;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -42,6 +44,24 @@ final class OpenTypeFace {
 
     /** @return the face, or null when the file is not a font this parser can read */
     static OpenTypeFace read(File file) {
+        if (file == null) return null;
+        if (QPlayerNative.isAvailable()) {
+            String encoded = QPlayerNative.readFontFace(file.getAbsolutePath());
+            if (encoded == null) return null;
+            int tab = encoded.indexOf('\t');
+            if (tab > 0 && tab + 1 < encoded.length()) {
+                try {
+                    int w = Integer.parseInt(encoded.substring(0, tab));
+                    return new OpenTypeFace(encoded.substring(tab + 1), w);
+                } catch (NumberFormatException ignored) {
+                    // Fall through to Java parser if malformed.
+                }
+            }
+        }
+        return readJava(file);
+    }
+
+    private static OpenTypeFace readJava(File file) {
         try (RandomAccessFile raf = new RandomAccessFile(file, "r");
              FileChannel channel = raf.getChannel()) {
             long size = channel.size();

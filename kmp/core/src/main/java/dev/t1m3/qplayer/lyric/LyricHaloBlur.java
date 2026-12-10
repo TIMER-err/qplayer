@@ -1,11 +1,18 @@
 package dev.t1m3.qplayer.lyric;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 /** Builds a soft white halo from glyph coverage, using three separable box passes. */
 public final class LyricHaloBlur {
     private LyricHaloBlur() {}
 
     /** Replaces ARGB pixels with white pixels whose alpha approximates Gaussian blur. */
     public static void blur(int[] pixels, int width, int height, float sigma) {
+        if (QPlayerNative.haloBlur(pixels, width, height, sigma)) return;
+        blurJava(pixels, width, height, sigma);
+    }
+
+    private static void blurJava(int[] pixels, int width, int height, float sigma) {
         double variance = (double) sigma * sigma;
         int narrow = (int) Math.sqrt(4.0 * variance + 1.0);
         if ((narrow & 1) == 0) narrow--;

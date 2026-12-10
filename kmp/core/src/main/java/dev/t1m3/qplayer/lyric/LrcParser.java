@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.lyric;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -41,6 +43,16 @@ public final class LrcParser {
     }
 
     public static List<LyricLine> parse(String content) {
+        if (content == null) return Collections.emptyList();
+        if (QPlayerNative.isAvailable()) {
+            byte[] blob = QPlayerNative.parseLrc(content);
+            if (blob != null) return Collections.unmodifiableList(LyricLinesCodec.decode(blob));
+        }
+        return parseJava(content);
+    }
+
+    /** Pure-Java reference implementation kept as fallback when native library is unavailable. */
+    private static List<LyricLine> parseJava(String content) {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
         for (String raw : content.split("\\r\\n|\\r|\\n")) {

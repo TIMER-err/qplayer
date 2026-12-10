@@ -2,11 +2,16 @@ package dev.t1m3.qplayer.library;
 
 import com.google.gson.Gson;
 
+import dev.t1m3.qplayer.bridge.QPlayerNative;
 import dev.t1m3.qplayer.model.Track;
 import dev.t1m3.qplayer.store.AppDirs;
 import dev.t1m3.qplayer.store.StorageFiles;
 import dev.t1m3.qplayer.util.Logger;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +44,7 @@ public final class LibraryCache {
     /** Bump when the extraction logic changes so stale caches (e.g. built before a
      *  cover/lyric fix) are discarded and every file is re-read once. */
     private static final int CACHE_VERSION = 3;
+    private static final int BIN_MAGIC = 0x51504C42; // "QPLB"
 
     /** List-row thumbnail edge; comfortably covers the 48px row box at high DPI. */
     private static final int THUMB_EDGE = 256;
@@ -46,6 +52,7 @@ public final class LibraryCache {
     private static final int PLAY_EDGE = 512;
 
     private final Path indexFile;
+    private final Path indexBinFile;
     private final Path baseDir;
     private final Path legacyBaseDir;
     private final Path coversDir;
@@ -68,6 +75,7 @@ public final class LibraryCache {
         this.legacyBaseDir = Paths.get(AppDirs.cacheBase(), "local-cache");
         this.baseDir = AppDirs.localCacheDir();
         this.indexFile = baseDir.resolve("library.json");
+        this.indexBinFile = baseDir.resolve("library.qbin");
         this.coversDir = baseDir.resolve("covers");
         this.lyricsDir = baseDir.resolve("lyrics");
     }
@@ -100,6 +108,12 @@ public final class LibraryCache {
     public Map<String, Track> load() {
         Map<String, Track> out = new HashMap<>();
         resources.clear();
+        if (Files.exists(indexBinFile) && loadBinaryInto(indexBinFile, out)) {
+            Logger.info("LibraryCache: loaded {} cached tracks (qbin)", out.size());
+            return out;
+        }
+        out.clear();
+        resources.clear();
         if (!Files.exists(indexFile)) return out;
         try {
             String json = StorageFiles.readUtf8(indexFile);
@@ -117,31 +131,163 @@ public final class LibraryCache {
                     resources.put(e.filePath, e.resources);
                 }
             }
-            Logger.info("LibraryCache: loaded {} cached tracks", out.size());
+            Logger.info("LibraryCache: loaded {} cached tracks (json)", out.size());
         } catch (Throwable t) {
             Logger.warn("LibraryCache: load failed: {}", t.getMessage());
         }
         return out;
     }
 
-    /** Persist the given tracks as the new cache, pruning orphaned cover/lyric files. */
+    /** Persist the given tracks as the new binary cache, pruning orphaned cover/lyric files. */
     public void save(List<Track> tracks) {
         try {
-            Files.createDirectories(indexFile.getParent());
-            Index index = new Index();
-            index.version = CACHE_VERSION;
-            index.entries = new ArrayList<>(tracks.size());
-            for (Track t : tracks) {
-                if (t.source != Track.Source.LOCAL || t.filePath == null) continue;
-                Entry entry = toEntry(t);
-                entry.resources = resources.get(t.filePath);
-                index.entries.add(entry);
-            }
-            StorageFiles.writeUtf8Atomic(indexFile, gson.toJson(index));
+            saveBinary(tracks, indexBinFile);
+            Files.deleteIfExists(indexFile);
             pruneOrphans(tracks);
         } catch (Throwable t) {
             Logger.warn("LibraryCache: save failed: {}", t.getMessage());
         }
+    }
+
+    /** Fast binary serialization avoiding reflection-heavy Gson overhead. */
+    private void saveBinary(List<Track> tracks, Path target) throws IOException {
+        Files.createDirectories(target.getParent());
+        List<Track> local = new ArrayList<>(tracks.size());
+        for (Track t : tracks) {
+            if (t.source == Track.Source.LOCAL && t.filePath != null) local.add(t);
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(Math.max(64, local.size() * 192));
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeInt(BIN_MAGIC);
+            out.writeInt(CACHE_VERSION);
+            out.writeInt(local.size());
+            for (Track t : local) {
+                writeNullableStr(out, t.filePath);
+                writeNullableStr(out, t.contentUri);
+                writeNullableStr(out, t.title);
+                writeNullableStr(out, t.artist);
+                writeNullableStr(out, t.album);
+                out.writeLong(t.durationMs);
+                writeNullableStr(out, t.coverThumbPath);
+                writeNullableStr(out, t.coverLocalPath);
+                writeNullableStr(out, t.lyricFilePath);
+                writeNullableStr(out, t.translationFilePath);
+                writeNullableStr(out, t.romajiFilePath);
+                out.writeLong(t.fileSize);
+                out.writeLong(t.fileMtime);
+                Resources res = resources.get(t.filePath);
+                out.writeBoolean(res != null);
+                if (res != null) {
+                    out.writeBoolean(res.embeddedCover);
+                    writeNullableStr(out, res.coverSource);
+                    writeNullableStr(out, res.embeddedLyric);
+                }
+            }
+        }
+        StorageFiles.writeBytesAtomic(target, baos.toByteArray());
+    }
+
+    /** Loads binary cache written by {@link #saveBinary} into {@code out}. */
+    private boolean loadBinaryInto(Path source, Map<String, Track> out) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(source), 32 * 1024))) {
+            int magic = in.readInt();
+            int version = in.readInt();
+            if (magic != BIN_MAGIC || version != CACHE_VERSION) return false;
+            int count = in.readInt();
+            if (count < 0 || count > 2_000_000) return false;
+            for (int i = 0; i < count; i++) {
+                Track t = new Track();
+                t.source = Track.Source.LOCAL;
+                t.filePath = readNullableStr(in);
+                t.contentUri = readNullableStr(in);
+                t.title = readNullableStr(in);
+                t.artist = readNullableStr(in);
+                t.album = readNullableStr(in);
+                t.durationMs = in.readLong();
+                t.coverThumbPath = remapLegacyPath(readNullableStr(in));
+                t.coverLocalPath = remapLegacyPath(readNullableStr(in));
+                t.lyricFilePath = remapLegacyPath(readNullableStr(in));
+                t.translationFilePath = remapLegacyPath(readNullableStr(in));
+                t.romajiFilePath = remapLegacyPath(readNullableStr(in));
+                t.fileSize = in.readLong();
+                t.fileMtime = in.readLong();
+                if (in.readBoolean()) {
+                    Resources r = new Resources();
+                    r.embeddedCover = in.readBoolean();
+                    r.coverSource = readNullableStr(in);
+                    r.embeddedLyric = remapLegacyPath(readNullableStr(in));
+                    if (t.filePath != null) resources.put(t.filePath, r);
+                }
+                if (t.filePath != null) out.put(t.filePath, t);
+            }
+            return true;
+        } catch (Throwable t) {
+            Logger.warn("LibraryCache: binary load failed: {}", t.getMessage());
+            return false;
+        }
+    }
+
+    /** Packs track searchable fields for {@link QPlayerNative#filterPackedTracks}. */
+    public static byte[] packSearchHaystack(List<Track> tracks) {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(tracks.size() * 64 + 4);
+        try (DataOutputStream out = new DataOutputStream(baos)) {
+            out.writeInt(tracks.size());
+            for (Track t : tracks) {
+                String title = t.title != null ? t.title : "";
+                String artist = t.artist != null ? t.artist : "";
+                String album = t.album != null ? t.album : "";
+                byte[] bytes = (title + "\0" + artist + "\0" + album).getBytes(StandardCharsets.UTF_8);
+                out.writeInt(bytes.length);
+                out.write(bytes);
+            }
+        } catch (IOException ignored) {
+        }
+        return baos.toByteArray();
+    }
+
+    /** Filters tracks by query, using native UTF-8 search when available. */
+    public static int[] filterTrackIndices(List<Track> tracks, byte[] packedHaystack, String query) {
+        if (QPlayerNative.isAvailable() && packedHaystack != null) {
+            int[] idx = QPlayerNative.filterPackedTracks(packedHaystack, query);
+            if (idx != null) return idx;
+        }
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty()) {
+            int[] all = new int[tracks.size()];
+            for (int i = 0; i < all.length; i++) all[i] = i;
+            return all;
+        }
+        int[] tmp = new int[tracks.size()];
+        int hit = 0;
+        for (int i = 0; i < tracks.size(); i++) {
+            Track t = tracks.get(i);
+            if (containsIgnoreCase(t.title, q) || containsIgnoreCase(t.artist, q) || containsIgnoreCase(t.album, q)) {
+                tmp[hit++] = i;
+            }
+        }
+        return java.util.Arrays.copyOf(tmp, hit);
+    }
+
+    private static boolean containsIgnoreCase(String s, String lowerQuery) {
+        return s != null && s.toLowerCase(java.util.Locale.ROOT).contains(lowerQuery);
+    }
+
+    private static void writeNullableStr(DataOutputStream out, String s) throws IOException {
+        if (s == null) {
+            out.writeInt(-1);
+        } else {
+            byte[] b = s.getBytes(StandardCharsets.UTF_8);
+            out.writeInt(b.length);
+            out.write(b);
+        }
+    }
+
+    private static String readNullableStr(DataInputStream in) throws IOException {
+        int len = in.readInt();
+        if (len < 0) return null;
+        byte[] b = new byte[len];
+        in.readFully(b);
+        return new String(b, StandardCharsets.UTF_8);
     }
 
     /** True when {@code cached} still matches the live file's size + mtime. */
