@@ -29,9 +29,25 @@ public final class PluginSongCommentsTest {
     public TemporaryFolder temp = new TemporaryFolder();
 
     private SongCommentPage parseCommentPage(Object raw) throws Exception {
+        return parseCommentPage(raw, null);
+    }
+
+    private SongCommentPage parseCommentPage(Object raw, List<String> allowedDomains) throws Exception {
         CorePluginHostApi hostApi = new CorePluginHostApi(
                 temp.newFolder().toPath(),
                 new PluginCredentialVault());
+        if (allowedDomains != null && !allowedDomains.isEmpty()) {
+            PluginManifest manifest = new PluginManifest();
+            manifest.schemaVersion = 1;
+            manifest.id = "netease";
+            manifest.name = "Netease";
+            manifest.version = "1.0.0";
+            manifest.apiVersion = "1.0";
+            manifest.capabilities = Collections.singletonList("songComments");
+            manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+            manifest.networkDomains = allowedDomains;
+            hostApi.register(manifest);
+        }
         PluginProviderService service = new PluginProviderService(null, hostApi);
         Method parse = PluginProviderService.class.getDeclaredMethod(
                 "parseCommentPage", String.class, Object.class);
@@ -57,6 +73,9 @@ public final class PluginSongCommentsTest {
         assertEquals("songComments", ProviderCapability.SONG_COMMENTS.wireName());
         assertEquals(ProviderCapability.SONG_COMMENTS,
                 ProviderCapability.fromWireName("songComments"));
+        assertEquals("songCommentReplies", ProviderCapability.SONG_COMMENT_REPLIES.wireName());
+        assertEquals(ProviderCapability.SONG_COMMENT_REPLIES,
+                ProviderCapability.fromWireName("songCommentReplies"));
     }
 
     @Test
@@ -64,6 +83,10 @@ public final class PluginSongCommentsTest {
         PluginProviderService service = new PluginProviderService(null, null);
         assertThrows(IllegalArgumentException.class, () ->
                 service.songComments(MediaId.parse("netease:playlist:9"), "hot", "", 20));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.songCommentReplies(MediaId.parse("netease:playlist:9"), "c1", "", 20));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.songCommentReplies(MediaId.parse("netease:song:9"), "   ", "", 20));
     }
 
     @Test
@@ -139,5 +162,78 @@ public final class PluginSongCommentsTest {
         Map<String, Object> badEntry = Collections.singletonMap(
                 "items", Collections.singletonList("not-an-object"));
         assertThrows(PluginExecutionException.class, () -> parseCommentPage(badEntry));
+    }
+
+    @Test
+    public void parsesInlineRepliesAndStopsNestingAtDepthOne() throws Exception {
+        Map<String, Object> grandChild = commentItem("r2", "Dave", "Nested too deep");
+        Map<String, Object> child = commentItem("r1", "Bob", "First reply");
+        child.put("replyToAuthor", "Alice");
+        child.put("replies", Collections.singletonList(grandChild));
+
+        Map<String, Object> parent = commentItem("c1", "Alice", "Root comment");
+        parent.put("replyCount", 1);
+        parent.put("replies", Collections.singletonList(child));
+
+        Map<String, Object> pageMap = Collections.singletonMap(
+                "items", Collections.singletonList(parent));
+        SongCommentPage page = parseCommentPage(pageMap);
+
+        assertEquals(1, page.items.size());
+        SongComment root = page.items.get(0);
+        assertEquals(1L, root.replyCount);
+        assertEquals(1, root.replies.size());
+        assertEquals("r1", root.replies.get(0).id);
+        assertEquals("Bob", root.replies.get(0).author);
+        assertTrue("inline replies must not nest past depth 1", root.replies.get(0).replies.isEmpty());
+
+        Map<String, Object> tooManyReplies = commentItem("c2", "Alice", "Flood");
+        tooManyReplies.put("replies", Collections.nCopies(21, commentItem("rx", "Bob", "hi")));
+        assertThrows(PluginExecutionException.class, () ->
+                parseCommentPage(Collections.singletonMap("items", Collections.singletonList(tooManyReplies))));
+    }
+
+    @Test
+    public void parsesCommentImagesWithObjectNormalizationDedupCapAndDomainFilter() throws Exception {
+        List<Object> rawImages = new ArrayList<>();
+        rawImages.add("http://127.0.0.1/1.jpg");
+        rawImages.add(Collections.singletonMap("originUrl", "http://127.0.0.1/2.jpg"));
+        rawImages.add(Collections.singletonMap("url", "http://127.0.0.1/3.jpg"));
+        rawImages.add(Collections.singletonMap("picUrl", "http://127.0.0.1/4.jpg"));
+        rawImages.add(Collections.singletonMap("pcSquareUrl", "http://127.0.0.1/5.jpg"));
+        // Duplicate of #1 and disallowed host must both be excluded.
+        rawImages.add("http://127.0.0.1/1.jpg");
+        rawImages.add("https://evil.example.com/blocked.jpg");
+        for (int i = 6; i <= 12; i++) {
+            rawImages.add("http://127.0.0.1/" + i + ".jpg");
+        }
+
+        Map<String, Object> reply = commentItem("r1", "Bob", "Reply with pic");
+        reply.put("images", List.of(
+                "http://127.0.0.1/reply.jpg",
+                "https://evil.example.com/blocked-reply.jpg"));
+
+        Map<String, Object> parent = commentItem("c1", "Alice", "Comment with pics");
+        parent.put("images", rawImages);
+        parent.put("replies", Collections.singletonList(reply));
+
+        SongCommentPage page = parseCommentPage(
+                Collections.singletonMap("items", Collections.singletonList(parent)),
+                Collections.singletonList("127.0.0.1"));
+
+        assertEquals(1, page.items.size());
+        SongComment root = page.items.get(0);
+        assertEquals(9, root.images.size());
+        assertEquals("http://127.0.0.1/1.jpg", root.images.get(0));
+        assertEquals("http://127.0.0.1/2.jpg", root.images.get(1));
+        assertEquals("http://127.0.0.1/3.jpg", root.images.get(2));
+        assertEquals("http://127.0.0.1/4.jpg", root.images.get(3));
+        assertEquals("http://127.0.0.1/5.jpg", root.images.get(4));
+        assertEquals("http://127.0.0.1/9.jpg", root.images.get(8));
+        assertFalse(root.images.contains("https://evil.example.com/blocked.jpg"));
+
+        assertEquals(1, root.replies.size());
+        assertEquals(Collections.singletonList("http://127.0.0.1/reply.jpg"),
+                root.replies.get(0).images);
     }
 }

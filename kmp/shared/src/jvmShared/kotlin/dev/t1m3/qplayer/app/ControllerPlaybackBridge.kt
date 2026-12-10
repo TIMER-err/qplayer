@@ -8,6 +8,8 @@ import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackBridge
 import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.app.bridge.SongCommentItem
+import dev.t1m3.qplayer.app.bridge.SongCommentRepliesState
+import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.lyric.LyricLine
 import dev.t1m3.qplayer.lyric.LyricConfig
 import dev.t1m3.qplayer.lyric.LyricMotion
@@ -104,6 +106,8 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     private var preparedSource: List<LyricLine>? = null
     private var preparedLinear = false
     private var wasOpen = false
+    private var lastRepliesSource: Map<String, PlayerController.SongCommentRepliesBucket>? = null
+    private var lastRepliesMapped: Map<String, SongCommentRepliesState> = emptyMap()
 
     /** Owner thread, under the controller lock. */
     fun publish() {
@@ -131,7 +135,30 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             songCommentsTotal = c.songCommentsTotal.peek() ?: -1L,
             songCommentsHasMore = c.songCommentsHasMore.peek() == true,
             songComments = comments.map(c.songComments.peek()),
+            songCommentRepliesSupported = c.songCommentRepliesSupported.peek() == true,
+            songCommentReplies = mapReplies(c.songCommentReplies.peek()),
         )
+    }
+
+    private fun mapReplies(
+        raw: Map<String, PlayerController.SongCommentRepliesBucket>?,
+    ): Map<String, SongCommentRepliesState> {
+        if (raw === lastRepliesSource) return lastRepliesMapped
+        lastRepliesSource = raw
+        lastRepliesMapped = if (raw.isNullOrEmpty()) {
+            emptyMap()
+        } else {
+            raw.mapValues { (_, bucket) ->
+                SongCommentRepliesState(
+                    items = bucket.items.map { it.toItem() },
+                    totalCount = bucket.totalCount,
+                    hasMore = bucket.hasMore,
+                    loading = bucket.loading,
+                    error = bucket.error,
+                )
+            }
+        }
+        return lastRepliesMapped
     }
 
     private fun publishRenderState(raw: List<LyricLine>?, open: Boolean) {
@@ -189,4 +216,6 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override fun setSongCommentsSort(sort: String) = core.act { c.setSongCommentsSort(sort) }
     override fun reloadSongComments() = core.act { c.reloadSongComments() }
     override fun loadMoreSongComments() = core.act { c.loadMoreSongComments() }
+    override fun loadSongCommentReplies(commentId: String, append: Boolean) =
+        core.act { c.loadSongCommentReplies(commentId, append) }
 }
