@@ -113,27 +113,10 @@ public final class TemperaLayout {
         return new float[]{cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
     }
 
-    // 每行歌词里有一个词被提升成主字号，其余围绕基准轻微变化，于是一行读起来是一个被
-    // 组织过的组，而不是一条均匀的带。
-    private static float[] resolveWordScales(List<TemperaTypes.Segment> segments, int seed, int lineIndex) {
-        int[] lengths = new int[segments.size()];
-        int maxLength = 0;
-        for (int index = 0; index < segments.size(); index++) {
-            TemperaTypes.Segment segment = segments.get(index);
-            lengths[index] = segment.isWordLike && segment.graphemes != null
-                    ? segment.graphemes.size() : 0;
-            maxLength = Math.max(maxLength, lengths[index]);
-        }
-        List<Integer> heroCandidates = new ArrayList<>();
-        for (int index = 0; index < lengths.length; index++) {
-            int length = lengths[index];
-            if (length > 0 && length >= maxLength - 1) heroCandidates.add(index);
-        }
-        int heroIndex = -1;
-        if (!heroCandidates.isEmpty()) {
-            int pick = (int) Math.floor(TemperaRandom.hash01(seed, lineIndex, 101) * heroCandidates.size());
-            heroIndex = heroCandidates.get(Math.floorMod(pick, heroCandidates.size()));
-        }
+    // 每行歌词里结合实词语义、字形长度与唱音时长选出视觉主词，其余围绕基准轻微变化，
+    // 于是一行读起来是一个被组织过的组，而不是一条均匀的带。
+    static float[] resolveWordScales(List<TemperaTypes.Segment> segments, int seed, int lineIndex) {
+        int heroIndex = TemperaHeroWord.selectHeroIndex(segments, seed, lineIndex);
         // 主字号与其余之间那道宽缝，正是让这个镜头有了重心。
         float[] scales = new float[segments.size()];
         for (int index = 0; index < segments.size(); index++) {
