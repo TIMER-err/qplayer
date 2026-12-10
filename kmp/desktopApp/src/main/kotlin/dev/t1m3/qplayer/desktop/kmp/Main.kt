@@ -1,5 +1,11 @@
 package dev.t1m3.qplayer.desktop.kmp
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -40,9 +48,12 @@ import dev.nucleusframework.application.DecoratedWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.core.runtime.ExecutableRuntime
 import dev.nucleusframework.window.TitleBar
+import dev.nucleusframework.window.styling.LocalTitleBarStyle
 import dev.nucleusframework.window.styling.TitleBarColors
 import dev.nucleusframework.window.styling.TitleBarMetrics
 import dev.nucleusframework.window.styling.TitleBarStyle
+import dev.nucleusframework.window.WindowControls
+import dev.nucleusframework.window.windowDragArea
 import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.app.JsonSettingsStore
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
@@ -306,28 +317,27 @@ fun main(args: Array<String>) {
                     val showTitleBar by remember {
                         derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion) }
                     }
+                    val colors = Ui.colors
+                    val titleBarStyle = TitleBarStyle(
+                        colors = TitleBarColors(
+                            background = colors.background,
+                            inactiveBackground = colors.background,
+                            content = colors.textPrimary,
+                            border = Color.Transparent,
+                            fullscreenControlButtonsBackground = colors.background,
+                            iconButtonHoveredBackground = colors.surfaceHover,
+                            iconButtonPressedBackground = colors.surfacePressed,
+                            controlButtonIconColor = if (system.hostWindow.focused) {
+                                colors.textPrimary
+                            } else {
+                                colors.textTertiary
+                            },
+                            controlButtonIconHoverColor = colors.textPrimary,
+                        ),
+                        metrics = TitleBarMetrics(height = TitleBarHeight),
+                    )
                     if (showTitleBar) {
-                        val colors = Ui.colors
-                        TitleBar(
-                            style = TitleBarStyle(
-                                colors = TitleBarColors(
-                                    background = colors.background,
-                                    inactiveBackground = colors.background,
-                                    content = colors.textPrimary,
-                                    border = Color.Transparent,
-                                    fullscreenControlButtonsBackground = colors.background,
-                                    iconButtonHoveredBackground = colors.surfaceHover,
-                                    iconButtonPressedBackground = colors.surfacePressed,
-                                    controlButtonIconColor = if (system.hostWindow.focused) {
-                                        colors.textPrimary
-                                    } else {
-                                        colors.textTertiary
-                                    },
-                                    controlButtonIconHoverColor = colors.textPrimary,
-                                ),
-                                metrics = TitleBarMetrics(height = TitleBarHeight),
-                            ),
-                        ) {
+                        TitleBar(style = titleBarStyle) {
                             TitleBarContent(
                                 focused = system.hostWindow.focused,
                                 modifier = Modifier.align(Alignment.Start),
@@ -337,13 +347,47 @@ fun main(args: Array<String>) {
                     // While the bar is hidden over the content (lyric page, Tempera), the shell
                     // keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
                     val topInset = if (showTitleBar || system.hostWindow.fullscreen) 0.dp else TitleBarHeight
-                    QPlayerApp(
-                        bridge = bridge,
-                        insets = ShellInsets(top = topInset),
-                        lyricScene = JvmLyricScene,
-                        lyricMotion = lyricMotion,
-                        temperaScene = temperaScene.content,
-                    )
+                    Box {
+                        QPlayerApp(
+                            bridge = bridge,
+                            insets = ShellInsets(top = topInset),
+                            lyricScene = JvmLyricScene,
+                            lyricMotion = lyricMotion,
+                            temperaScene = temperaScene.content,
+                        )
+                        if (!showTitleBar && system.hostWindow.available && !system.hostWindow.fullscreen) {
+                            // The pages draw their own buttons in the bar's band, so the caption
+                            // slides in over them only while the pointer reaches the top edge.
+                            // The edge band clears the window's native resize border.
+                            var revealed by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .height(if (revealed) TitleBarHeight else 8.dp)
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                when (awaitPointerEvent().type) {
+                                                    PointerEventType.Enter -> revealed = true
+                                                    PointerEventType.Exit -> revealed = false
+                                                }
+                                            }
+                                        }
+                                    },
+                            ) {
+                                if (revealed) {
+                                    Row(
+                                        Modifier.fillMaxSize().background(colors.background).windowDragArea(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TitleBarContent(focused = system.hostWindow.focused, modifier = Modifier.weight(1f))
+                                        CompositionLocalProvider(LocalTitleBarStyle provides titleBarStyle) {
+                                            WindowControls()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
