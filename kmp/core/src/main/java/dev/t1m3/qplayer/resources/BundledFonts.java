@@ -3,6 +3,7 @@ package dev.t1m3.qplayer.resources;
 import dev.t1m3.qplayer.store.AppDirs;
 import org.tukaani.xz.XZInputStream;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -34,6 +35,26 @@ public final class BundledFonts {
     private static final int XZ_MEMORY_LIMIT_KIB = 32 * 1024;
 
     private BundledFonts() {
+    }
+
+    /**
+     * Returns an already-extracted face on disk without opening the compressed JAR asset
+     * or blocking on decompression, or {@code null} on first launch before extraction.
+     */
+    public static Path cachedFile(Weight weight) {
+        File dir = Paths.get(AppDirs.cacheBase(), "fonts").toFile();
+        if (!dir.isDirectory()) return null;
+        String prefix = weight.fileName.replace(".otf", "-");
+        File[] matches = dir.listFiles((d, name) -> name.startsWith(prefix) && name.endsWith(".otf"));
+        if (matches == null || matches.length == 0) return null;
+        File best = null;
+        for (File candidate : matches) {
+            if (!candidate.isFile()) continue;
+            if (best == null || candidate.lastModified() > best.lastModified()) {
+                best = candidate;
+            }
+        }
+        return best != null ? best.toPath() : null;
     }
 
     /**

@@ -63,6 +63,7 @@ public final class AndroidFontIndex {
     private volatile String[] families = new String[0];
     private volatile boolean scanned;
     private boolean scanning;
+    private final List<Runnable> pendingCallbacks = new ArrayList<>();
 
     private AndroidFontIndex() {
     }
@@ -79,6 +80,7 @@ public final class AndroidFontIndex {
                 if (onReady != null) onReady.run();
                 return;
             }
+            if (onReady != null) pendingCallbacks.add(onReady);
             if (scanning) return;
             scanning = true;
         }
@@ -88,16 +90,19 @@ public final class AndroidFontIndex {
             } catch (Throwable t) {
                 Logger.warn("font index scan failed: {}", t);
             } finally {
+                List<Runnable> callbacks;
                 synchronized (AndroidFontIndex.this) {
                     scanned = true;
                     scanning = false;
+                    callbacks = new ArrayList<>(pendingCallbacks);
+                    pendingCallbacks.clear();
                 }
-            }
-            if (onReady != null) {
-                try {
-                    onReady.run();
-                } catch (Throwable ignored) {
-                    // The caller's republish failing must not kill this thread.
+                for (Runnable callback : callbacks) {
+                    try {
+                        callback.run();
+                    } catch (Throwable ignored) {
+                        // The caller's republish failing must not kill this thread.
+                    }
                 }
             }
         }, "qplayer-font-index");

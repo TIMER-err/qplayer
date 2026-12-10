@@ -29,6 +29,7 @@ import dev.t1m3.qplayer.store.CredentialKeyProtection
 import dev.t1m3.qplayer.util.Logger
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.exitProcess
 
@@ -50,6 +51,7 @@ class QPlayerKmpApplication : Application() {
             else Manifest.permission.READ_EXTERNAL_STORAGE
 
     private val scanGeneration = AtomicInteger()
+    private val postFirstFrameStarted = AtomicBoolean(false)
     private val libraryWorker = Executors.newSingleThreadExecutor { task -> Thread(task, "qplayer-scan") }
 
     fun scanLocalMusic() {
@@ -66,8 +68,12 @@ class QPlayerKmpApplication : Application() {
     }
 
     val bridge: ControllerBridge by lazy {
-        // Before the controller reads any stored state, as the old engine start did.
-        AppDirs.migrateLegacyLayout()
+        // Run legacy flat-layout migration once per install rather than on every cold launch.
+        val startupPrefs = getSharedPreferences("qplayer.startup", MODE_PRIVATE)
+        if (!startupPrefs.getBoolean("legacy_migrated_v1", false)) {
+            AppDirs.migrateLegacyLayout()
+            startupPrefs.edit().putBoolean("legacy_migrated_v1", true).apply()
+        }
         val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
         controller.setHostPlatform("android")
         controller.setCurrentVersion(BuildConfig.VERSION_NAME)
@@ -75,6 +81,9 @@ class QPlayerKmpApplication : Application() {
         // Cover seed for the Monet theme.
         controller.setColorExtractor(AndroidColorExtractor())
         hostServices.installControllerHooks(controller, UpdateInstaller(this, controller))
+        // Hydrate OS dark mode before SettingsCore.load computes resolvedDark on Frame 1.
+        val nightMask = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        settingsCore.setSystemDark(nightMask == Configuration.UI_MODE_NIGHT_YES)
         // Hooks that must see the settings load (it fires them with the stored values).
         OverlayLyricWindow.bindSettings(this, settingsCore, ownerTasks)
         hostServices.bindSettings(settingsCore, ownerTasks)
@@ -120,12 +129,18 @@ class QPlayerKmpApplication : Application() {
         PluginCompatibility.setHostVersion(BuildConfig.VERSION_NAME)
         CoverScaler.install(BitmapCoverScaler)
         // Before settings load applies the font selection.
+        AndroidLyricFontHost.init(this)
         LyricFontHost.install(AndroidLyricFontHost)
-        // Reading a font file's family name means parsing it, so the ~200 files on a
-        // device are indexed off the main thread and the picker's list is republished
-        // when that finishes.
-        AndroidLyricFontHost.startIndex { ownerTasks.execute { settingsCore.refreshFontFamilies() } }
         installCrashCleanup()
+    }
+
+    /** Background maintenance deferred until the first UI frame is drawn. */
+    fun onFirstFrameDrawn() {
+        if (!postFirstFrameStarted.compareAndSet(false, true)) return
+        // Reading a font file's family name means parsing it, so the ~200 files on a
+        // device are indexed off the main thread after first draw, and the picker's list
+        // is republished when that finishes.
+        AndroidLyricFontHost.startIndex { ownerTasks.execute { settingsCore.refreshFontFamilies() } }
         sweepTemporaryFiles()
     }
 

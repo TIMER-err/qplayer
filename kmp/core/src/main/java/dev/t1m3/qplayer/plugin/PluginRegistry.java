@@ -31,24 +31,28 @@ public final class PluginRegistry {
     public PluginRegistry(Path file) {
         if (file == null) throw new IllegalArgumentException("file == null");
         this.file = file;
-        this.state = load();
+    }
+
+    private State state() {
+        if (state == null) state = load();
+        return state;
     }
 
     public synchronized List<Entry> entries() {
         List<Entry> result = new ArrayList<>();
-        for (Entry entry : state.plugins.values()) result.add(entry.copy());
+        for (Entry entry : state().plugins.values()) result.add(entry.copy());
         return Collections.unmodifiableList(result);
     }
 
     public synchronized Entry get(String pluginId) {
-        Entry entry = state.plugins.get(pluginId);
+        Entry entry = state().plugins.get(pluginId);
         return entry != null ? entry.copy() : null;
     }
 
-    public synchronized String primaryProvider() { return state.primaryProvider; }
+    public synchronized String primaryProvider() { return state().primaryProvider; }
 
     public synchronized List<String> providerOrder() {
-        return Collections.unmodifiableList(new ArrayList<>(state.providerOrder));
+        return Collections.unmodifiableList(new ArrayList<>(state().providerOrder));
     }
 
     public synchronized void activate(VerifiedPluginPackage pkg, Set<PluginPermission> grants)
@@ -88,11 +92,12 @@ public final class PluginRegistry {
     public synchronized void setProviderOrder(List<String> order) throws IOException {
         if (order == null) throw new IllegalArgumentException("order == null");
         LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        State current = state();
         for (String id : order) {
-            if (!state.plugins.containsKey(id)) throw new IllegalArgumentException("unknown plugin " + id);
+            if (!current.plugins.containsKey(id)) throw new IllegalArgumentException("unknown plugin " + id);
             normalized.add(id);
         }
-        for (String id : state.plugins.keySet()) normalized.add(id);
+        for (String id : current.plugins.keySet()) normalized.add(id);
         State next = copyState();
         next.providerOrder = new ArrayList<>(normalized);
         save(next);
@@ -186,10 +191,11 @@ public final class PluginRegistry {
     }
 
     private State copyState() {
+        State current = state();
         State copy = new State();
-        copy.primaryProvider = state.primaryProvider;
-        copy.providerOrder = new ArrayList<>(state.providerOrder);
-        for (Map.Entry<String, Entry> item : state.plugins.entrySet()) {
+        copy.primaryProvider = current.primaryProvider;
+        copy.providerOrder = new ArrayList<>(current.providerOrder);
+        for (Map.Entry<String, Entry> item : current.plugins.entrySet()) {
             copy.plugins.put(item.getKey(), item.getValue().copy());
         }
         return copy;
