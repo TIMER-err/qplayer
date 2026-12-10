@@ -6424,6 +6424,9 @@ public final class PlayerController {
                 appliedSeedRevision = revision;
                 appliedSeedQuality = quality;
                 coverSeed.set(hex);
+                // Hosts tint their own surfaces (overlay lyrics, notification) from the seed,
+                // which usually lands after the track switch already notified them.
+                notifyPlayback();
             });
         });
     }
