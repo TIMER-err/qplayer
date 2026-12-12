@@ -194,7 +194,7 @@ public final class PlaybackService extends Service {
             if (snapshot.track() == null) {
                 // A fresh install has nothing to control. Don't leave an idle service.
                 startForeground(NOTIF_ID, buildNotification(null, false, null, 0));
-                PlaybackWidget.update(this, snapshot, null, false);
+                PlaybackWidget.update(this, snapshot, null, 0, false);
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
@@ -279,7 +279,8 @@ public final class PlaybackService extends Service {
         PlaybackService live = instance;
         Bitmap art = live != null && snapshot != null && snapshot.track() != null
                 && live.artworkVersion == snapshot.track().artwork() ? live.artwork : null;
-        PlaybackWidget.update(context, snapshot, art, force);
+        int accent = c != null ? parseHexColor(c.coverSeed.peek()) : 0;
+        PlaybackWidget.update(context, snapshot, art, accent, force);
     }
 
     /** Rebuild the media notification if this service is already foregrounded.
@@ -390,7 +391,7 @@ public final class PlaybackService extends Service {
         // from the background, which previously left controls stuck after a pause).
         // The notification is dismissible (setOngoing not set) and STOP fully exits.
         startForeground(NOTIF_ID, n);
-        PlaybackWidget.update(this, snapshot, art, false);
+        PlaybackWidget.update(this, snapshot, art, accentColor, false);
         if (lyricon != null) lyricon.push();
         OverlayLyricWindow.tick(c);
     }

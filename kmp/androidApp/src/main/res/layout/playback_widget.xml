@@ -1,43 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Laid out like the media notification: metadata over the controls on the left, the cover
+     on the right fading into a solid colour taken from the cover. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <!-- The blurred cover, rounded in the bitmap itself: RemoteViews cannot clip a view. -->
+    <!-- Colour field and faded cover, rounded in the bitmap: RemoteViews cannot clip a view. -->
     <ImageView
         android:id="@+id/widget_background"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no"
+        android:contentDescription="@string/widget_open"
         android:scaleType="fitXY"
         android:src="@drawable/widget_background" />
 
     <LinearLayout
+        android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="8dp">
-
-        <ImageView
-            android:id="@+id/widget_cover"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="4dp"
-            android:contentDescription="@string/widget_open"
-            android:scaleType="fitCenter"
-            android:src="@mipmap/ic_launcher_round" />
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="6dp">
 
         <LinearLayout
             android:id="@+id/widget_metadata"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="4dp">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
             <TextView
                 android:id="@+id/widget_title"
@@ -45,8 +37,6 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:shadowColor="#66000000"
-                android:shadowRadius="4"
                 android:text="@string/widget_idle"
                 android:textColor="#FFFFFFFF"
                 android:textSize="15sp"
@@ -58,52 +48,57 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:shadowColor="#66000000"
-                android:shadowRadius="4"
                 android:text="@string/widget_open"
-                android:textColor="#D9FFFFFF"
+                android:textColor="#B3FFFFFF"
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <ImageButton
-            android:id="@+id/widget_previous"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/widget_previous"
-            android:padding="8dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_overlay_prev" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="-8dp"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/widget_toggle"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/widget_play"
-            android:padding="8dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_overlay_play" />
+            <ImageButton
+                android:id="@+id/widget_previous"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/widget_previous"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_overlay_prev" />
 
-        <ImageButton
-            android:id="@+id/widget_next"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/widget_next"
-            android:padding="8dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_overlay_next" />
+            <ImageButton
+                android:id="@+id/widget_toggle"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/widget_play"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_overlay_play" />
 
-        <ImageButton
-            android:id="@+id/widget_favorite"
-            android:layout_width="40dp"
-            android:layout_height="48dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/widget_like"
-            android:padding="8dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_widget_heart_outline"
-            android:visibility="gone" />
+            <ImageButton
+                android:id="@+id/widget_next"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/widget_next"
+                android:padding="8dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_overlay_next" />
+
+            <ImageButton
+                android:id="@+id/widget_favorite"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/widget_like"
+                android:padding="9dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_widget_heart_outline"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 </FrameLayout>
