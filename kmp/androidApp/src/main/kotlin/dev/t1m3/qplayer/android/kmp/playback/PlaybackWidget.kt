@@ -203,7 +203,11 @@ class PlaybackWidget : AppWidgetProvider() {
             }
         }
 
-        /** The cover shrunk to a few pixels and stretched back: a soft colour field, no detail. */
+        /**
+         * The cover blurred into a soft colour field. Blurring happens at a quarter of the
+         * output size, where it is cheap, and the result is smooth enough that scaling it up
+         * shows no steps.
+         */
         private fun blurredBackground(cover: Bitmap, width: Int, height: Int, radius: Float): Bitmap {
             // Sample the cover's center band at the widget's aspect ratio.
             val aspect = width.toFloat() / height
@@ -218,13 +222,52 @@ class PlaybackWidget : AppWidgetProvider() {
             }
             val left = (cover.width - srcW) / 2
             val top = (cover.height - srcH) / 2
-            val tinyW = max(2, (12 * aspect).roundToInt().coerceAtMost(48))
-            val tiny = Bitmap.createBitmap(tinyW, 12, Bitmap.Config.ARGB_8888)
-            Canvas(tiny).drawBitmap(cover, Rect(left, top, left + srcW, top + srcH),
-                Rect(0, 0, tinyW, 12), Paint(Paint.FILTER_BITMAP_FLAG))
-            val field = Bitmap.createScaledBitmap(tiny, width, height, true)
+            val smallW = max(8, width / 4)
+            val smallH = max(8, height / 4)
+            val small = Bitmap.createBitmap(smallW, smallH, Bitmap.Config.ARGB_8888)
+            Canvas(small).drawBitmap(cover, Rect(left, top, left + srcW, top + srcH),
+                Rect(0, 0, smallW, smallH), Paint(Paint.FILTER_BITMAP_FLAG))
+            val pixels = IntArray(smallW * smallH)
+            small.getPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+            // Three box passes approximate a Gaussian; the radius washes out all detail.
+            val blurRadius = max(2, min(smallW, smallH) / 5)
+            repeat(3) { boxBlur(pixels, smallW, smallH, blurRadius) }
+            small.setPixels(pixels, 0, smallW, 0, 0, smallW, smallH)
+            val field = Bitmap.createScaledBitmap(small, width, height, true)
             Canvas(field).drawColor(SCRIM)
             return rounded(field, radius)
+        }
+
+        /** One horizontal and one vertical box blur, in place, clamping at the edges. */
+        private fun boxBlur(pixels: IntArray, width: Int, height: Int, radius: Int) {
+            val line = IntArray(max(width, height))
+            blurLines(pixels, line, count = height, length = width, step = 1, stride = width, radius)
+            blurLines(pixels, line, count = width, length = height, step = width, stride = 1, radius)
+        }
+
+        private fun blurLines(pixels: IntArray, line: IntArray, count: Int, length: Int, step: Int, stride: Int, radius: Int) {
+            val window = radius * 2 + 1
+            for (n in 0 until count) {
+                val base = n * stride
+                for (i in 0 until length) line[i] = pixels[base + i * step]
+                var r = 0
+                var g = 0
+                var b = 0
+                for (k in -radius..radius) {
+                    val c = line[k.coerceIn(0, length - 1)]
+                    r += c shr 16 and 0xFF
+                    g += c shr 8 and 0xFF
+                    b += c and 0xFF
+                }
+                for (i in 0 until length) {
+                    pixels[base + i * step] = (0xFF shl 24) or (r / window shl 16) or (g / window shl 8) or (b / window)
+                    val out = line[(i - radius).coerceIn(0, length - 1)]
+                    val into = line[(i + radius + 1).coerceIn(0, length - 1)]
+                    r += (into shr 16 and 0xFF) - (out shr 16 and 0xFF)
+                    g += (into shr 8 and 0xFF) - (out shr 8 and 0xFF)
+                    b += (into and 0xFF) - (out and 0xFF)
+                }
+            }
         }
 
         private fun centerCrop(source: Bitmap, edge: Int): Bitmap {
