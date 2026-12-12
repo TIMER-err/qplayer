@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 12 launchers derive cells from minWidth/minHeight (70n - 30 dp), so 4x1 is
+     250x40. Android 12+ uses targetCellWidth/Height. Users may stretch it vertically. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
     android:initialLayout="@layout/playback_widget"
-    android:minWidth="300dp"
-    android:minHeight="72dp"
-    android:minResizeWidth="280dp"
+    android:minWidth="250dp"
+    android:minHeight="40dp"
+    android:minResizeWidth="250dp"
+    android:minResizeHeight="40dp"
     android:previewLayout="@layout/playback_widget"
-    android:resizeMode="horizontal"
+    android:resizeMode="horizontal|vertical"
     android:targetCellWidth="4"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
