@@ -35,6 +35,7 @@ data class SongCommentItem(
     val ipLocation: String = "",
     val replyToAuthor: String = "",
     val replyToContent: String = "",
+    val images: List<String> = emptyList(),
 )
 
 /**
