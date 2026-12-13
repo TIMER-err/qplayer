@@ -223,6 +223,9 @@ class ShellNavigator(
             }
             return
         }
+        // Repeated taps on the tab already being navigated to must not restart the
+        // exit animation from mid-flight; that re-ran the exit easing on every tap.
+        if (idx == nextPage && !returningFromRoute && motion.isRunning()) return
         nextPage = idx
         motion.direction = if (idx > page) 1 else -1
         motion.transition()
