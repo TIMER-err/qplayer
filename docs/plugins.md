@@ -169,7 +169,7 @@ native IDs, not canonical IDs.
 | `scrobble` | `{id,playedMs,durationMs,completed,phase?}` → ignored result |
 | `heartRecommendation` | `{songId,playlistId,limit}` (1–500) → song array (at most 500) |
 | `share` | `{id,kind}` → nonempty string used as the share URL/text |
-| `matchSong` | Accepted capability, but no current host caller or defined argument/result parser |
+| `matchSong` | `{title,artist,album,durationMs}` → single `Song` DTO object or `null` (no current automatic host caller) |
 
 For `savedAlbums`, the first request uses an empty cursor. Return an empty `nextCursor`
 on the last page. The host passes other cursor values back unchanged.
@@ -221,6 +221,15 @@ of at most 500; this differs from the normal object response.
 `heartRecommendation` always receives both a song and a playlist from the same
 provider. `share.kind` is `song`, `album`, `artist`, `playlist`, or `user`.
 No host parser restricts its nonempty result to a URL.
+
+`matchSong` accepts `{title, artist, album, durationMs}` (`durationMs >= 0`,
+missing text fields sent as `""`) and must return **either** a single `Song` DTO
+object (with a nonempty native `id`) **or** `null` when no match is found. Do not
+wrap the result in `{song: ...}`, `{items: ...}`, or an array. The host rejects
+other shapes and does not pick the first unplayable candidate. When a future host
+feature invokes `matchSong`, it should validate title and duration consistency,
+keep automatic cross-source fallback opt-in, and never cache audio resolved from
+a matched provider under the original track's ID.
 
 ### Pages and entities
 
