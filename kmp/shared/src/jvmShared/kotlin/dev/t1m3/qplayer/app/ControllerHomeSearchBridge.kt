@@ -5,6 +5,7 @@ import dev.t1m3.qplayer.app.bridge.HomeState
 import dev.t1m3.qplayer.app.bridge.SearchBridge
 import dev.t1m3.qplayer.app.bridge.SearchMode
 import dev.t1m3.qplayer.app.bridge.SearchState
+import dev.t1m3.qplayer.app.bridge.SongItem
 import dev.t1m3.qplayer.bridge.SearchRow
 import dev.t1m3.qplayer.media.Album
 import dev.t1m3.qplayer.media.Artist
@@ -90,7 +91,7 @@ internal class ControllerSearchBridge(private val core: ControllerBridge) : Sear
     override fun searchLocal(keyword: String) = core.act { c.searchLocal(keyword) }
     override fun prepareSearch(keyword: String) = core.act { c.prepareSearch(keyword) }
     override fun loadMoreSearch() = core.act { c.loadMoreSearch() }
-    override fun playSearchRow(rowIndex: Int) = core.act { c.playSearchRow(rowIndex) }
+    override fun playSearchRow(song: SongItem) = core.act { c.playSearchRow(song.mediaId, song.filePath) }
     override fun setSearchMode(mode: String) = core.act { c.setSearchMode(mode) }
     override fun loadHotSearches() = core.act { c.loadHotSearches() }
     override fun addSearchHistory(keyword: String) = core.act { c.addSearchHistory(keyword) }

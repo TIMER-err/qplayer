@@ -5831,18 +5831,6 @@ public final class PlayerController {
         }
     }
 
-    /**
-     * Queue a netease song-list and start at {@code i}. Search history is fed by the query text the
-     * user actually typed/submitted (SearchPage.qml), not by which result they clicked — a song
-     * title isn't a search the user made.
-     */
-    public void playSearchResult(int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<NeteaseSong> songs = searchResults.peek();
-            playSongList(songs, i);
-        }
-    }
-
     public void playRecommendation(int i) {
         synchronized (ControllerLock.MONITOR) {
             if (Boolean.TRUE.equals(sourceContentActive.peek())) {
@@ -6140,17 +6128,6 @@ public final class PlayerController {
         List<Track> tracks = new ArrayList<>(songs.size());
         for (Song song : songs) tracks.add(toTrackPlugin(song));
         playQueue(tracks, i, playlistId);
-    }
-
-    /** Queue one provider's stable search bucket and start the selected row. */
-    public void playPluginSearchResult(String providerId, int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<Song> songs = pluginSearchByProvider.get(providerId);
-            if (songs == null || i < 0 || i >= songs.size()) return;
-            List<Track> q = new ArrayList<>(songs.size());
-            for (Song song : songs) q.add(toTrackPlugin(song));
-            playQueue(q, i);
-        }
     }
 
     private void playQueue(List<Track> q, int start) {
@@ -8129,8 +8106,7 @@ public final class PlayerController {
         // grouping them buried every source but the first under a full page of the
         // one before it. Rank 0 of every source comes first, then rank 1, and so on,
         // with pluginSearchByProvider's insertion order (primary first) breaking ties.
-        // row.index stays the index within its own source because playPluginSearchResult
-        // resolves the song through pluginSearchByProvider.get(providerId).get(index).
+        // row.index is the position within the provider's playback queue.
         int deepest = 0;
         for (List<Song> songs : pluginSearchByProvider.values()) {
             if (songs != null) deepest = Math.max(deepest, songs.size());
@@ -8176,48 +8152,24 @@ public final class PlayerController {
         if ("song".equals(searchMode.peek())) resultCount.set(rows.size());
     }
 
-    /**
-     * Route a click on the unified search list (SearchPage.qml) back to the right source-specific
-     * play method by {@link SearchRow#kind}.
-     */
-    public void playSearchRow(int rowIndex) {
+    /** Start the selected song in its source queue. Ignore taps on results that have disappeared. */
+    public void playSearchRow(String mediaId, String filePath) {
         synchronized (ControllerLock.MONITOR) {
-            List<SearchRow> rows = searchRows.peek();
-            if (rows == null || rowIndex < 0 || rowIndex >= rows.size()) return;
-            SearchRow row = rows.get(rowIndex);
-            switch (row.kind) {
-                case "plugin":
-                    playPluginSearchResult(row.providerId, row.index);
-                    break;
-                case "netease":
-                    playSearchResult(row.index);
-                    break;
-                case "local":
-                    playLocalSearchResult(row.index);
-                    break;
-                default:
-                    break;
+            if (mediaId.isEmpty() && filePath.isEmpty()) return;
+            for (SearchRow row : searchRows.peek()) {
+                if (!(mediaId.isEmpty() ? filePath.equals(row.filePath) : mediaId.equals(row.mediaId))) continue;
+                switch (row.kind) {
+                    case "plugin" -> playPluginSongList(pluginSearchByProvider.get(row.providerId), row.index);
+                    case "netease" -> playSongList(searchResults.peek(), row.index);
+                    case "local" -> playQueue(localSearchResults.peek(), row.index);
+                }
+                return;
             }
         }
     }
 
     private static boolean containsIgnoreCase(String s, String needleLower) {
         return s != null && s.toLowerCase(Locale.ROOT).contains(needleLower);
-    }
-
-    /**
-     * Play a track from {@link #localSearchResults} — a filtered view of {@link #library}, so it
-     * needs its own queue-index mapping rather than {@link #play(int)}, which indexes into the full
-     * library.
-     */
-    public void playLocalSearchResult(int i) {
-        synchronized (ControllerLock.MONITOR) {
-            List<Track> results = localSearchResults.peek();
-            if (results == null || i < 0 || i >= results.size()) return;
-            // Snapshot for the same reason as play(int): typing a new query rewrites
-            // localSearchResults in place and must not mutate the live queue.
-            playQueue(new ArrayList<>(results), i);
-        }
     }
 
     /** Build a Netease CDN thumbnail URL (e.g. coverUrl + ?param=128y128).

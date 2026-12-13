@@ -1,11 +1,8 @@
 package dev.t1m3.qplayer.bridge;
 
 /**
- * One row in the unified search-results list (SearchPage.qml): a flattened,
- * uniformly-shaped view over provider, built-in compatibility and local results.
- * {@code kind}
- * + {@code index} let {@link PlayerController#playSearchRow(int)} route a click
- * back to the right source-specific play method without re-deriving identity.
+ * One row in the unified song search results. The media ID or file path identifies
+ * the song. The kind and index locate it in its source list.
  */
 public final class SearchRow {
     /** "plugin" | "netease" | "local" | "custom". */

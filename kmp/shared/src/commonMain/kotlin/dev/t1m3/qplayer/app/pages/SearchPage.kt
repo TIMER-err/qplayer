@@ -196,7 +196,7 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
                         loadMoreEnabled = state.hasMore && !state.loading,
                         onLoadMore = { search.loadMoreSearch() },
                         onActivated = { i ->
-                            search.playSearchRow(i)
+                            search.playSearchRow(state.rows[i])
                             recordCurrentSearch()
                         },
                         onLikeClicked = { recordCurrentSearch() },
