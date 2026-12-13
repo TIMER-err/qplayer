@@ -118,8 +118,12 @@ private fun JvmLyricBody(
         val left = insets.left.dp + if (landscape && !centered) landscapeHalf else 0.dp
         val width = (maxWidth - left - insets.right.dp).coerceAtLeast(0.dp)
         val height = (maxHeight - top - bottom).coerceAtLeast(0.dp)
+        val trackKey = remember(playback.currentMediaId, playback.title, playback.artist) {
+            playback.currentMediaId.ifEmpty { "${playback.title}|${playback.artist}" }
+        }
         LyricColumn(
             timeline = timeline,
+            trackKey = trackKey,
             settings = settings,
             width = width,
             height = height,

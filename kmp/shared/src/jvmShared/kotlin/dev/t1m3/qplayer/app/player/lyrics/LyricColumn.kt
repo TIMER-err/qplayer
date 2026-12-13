@@ -55,6 +55,7 @@ import kotlin.math.exp
 @Composable
 internal fun LyricColumn(
     timeline: LyricRenderTimeline?,
+    trackKey: String,
     settings: SettingsState,
     width: Dp,
     height: Dp,
@@ -82,6 +83,14 @@ internal fun LyricColumn(
     val spacing = settings.int("lyricLineSpacing", 200) / 100f
     val showTranslation = LyricConfig.instance.showTranslation.value == true
     val showRomaji = LyricConfig.instance.showRomaji.value == true
+    val rhymeHighlight = !settings.has("lyricRhymeHighlight") || settings.bool("lyricRhymeHighlight")
+    val rhymeAi = !settings.has("lyricRhymeAi") || settings.bool("lyricRhymeAi")
+    val rhymeMap = rememberSongRhymeMap(
+        trackKey = trackKey,
+        rows = timeline?.rows.orEmpty(),
+        enabled = rhymeHighlight,
+        aiEnabled = rhymeAi,
+    )
     val padding = with(density) { 28.dp.toPx() }
     val textWidth = with(density) { (width - 56.dp).roundToPx() }
     val prepared by produceState<PreparedColumn?>(null, timeline, textWidth, density, family, weight,
@@ -109,6 +118,21 @@ internal fun LyricColumn(
         }
     }
     val player = current.playback
+    LaunchedEffect(player, ink, rhymeMap, textWidth, density, family, weight, zoom, pointSize, spacing, showTranslation, showRomaji, centered) {
+        if (rhymeMap.rows.size != current.timeline.rows.size) return@LaunchedEffect
+        val updated = withContext(Dispatchers.Default) {
+            current.timeline.rows.mapIndexed { idx, row ->
+                ensureActive()
+                ink.layout(
+                    row, textWidth, pointSize * density.density, family, weight, density,
+                    showTranslation, showRomaji, current.timeline.prepared.animatablePerToken,
+                    spacing, zoom, centered, rhymeSpans = rhymeMap.spansFor(idx),
+                )
+            }
+        }
+        ink.clearCache()
+        player.updateLines(updated)
+    }
     DisposableEffect(player) {
         onDispose { player.resetViewport() }
     }
