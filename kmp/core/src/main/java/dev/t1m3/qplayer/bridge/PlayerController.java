@@ -492,6 +492,8 @@ public final class PlayerController {
     public final Property<Float> volume = new Property<>(0.8f);
     /** Zero disables the session-only sleep timer. Rounded up for its UI label. */
     public final Property<Integer> sleepTimerRemainingMinutes = new Property<>(0);
+    public final Property<Boolean> sleepTimerFinishTrack = new Property<>(false);
+    public final Property<Boolean> sleepTimerWaitingTrackEnd = new Property<>(false);
     public final Property<Boolean> currentLiked = new Property<>(false);
     /** Whether the current track can be liked — netease only; local files have no
      *  server-side "我喜欢的音乐", so the player's like button binds enabled to this. */
@@ -6532,10 +6534,20 @@ public final class PlayerController {
             long generation = ++sleepTimerGeneration;
             if (sleepTimerTask != null) sleepTimerTask.cancel(false);
             sleepTimerTask = null;
+            sleepTimerWaitingTrackEnd.set(false);
             sleepTimerRemainingMinutes.set(minutes);
             if (minutes == 0) return;
             sleepTimerDeadlineNs = System.nanoTime() + TimeUnit.MINUTES.toNanos(minutes);
             scheduleSleepTimerTick(generation, TimeUnit.MINUTES.toNanos(1));
+        }
+    }
+
+    /** When enabled, sleep timer expiry waits until the current track finishes before pausing. */
+    public void setSleepTimerFinishTrack(boolean enabled) {
+        synchronized (ControllerLock.MONITOR) {
+            if (appShuttingDown) return;
+            sleepTimerFinishTrack.set(enabled);
+            if (!enabled) sleepTimerWaitingTrackEnd.set(false);
         }
     }
 
@@ -6551,7 +6563,13 @@ public final class PlayerController {
             if (remainingNs <= 0) {
                 sleepTimerTask = null;
                 sleepTimerRemainingMinutes.set(0);
-                mediaPause();
+                if (Boolean.TRUE.equals(sleepTimerFinishTrack.peek())
+                        && playbackSession.playing
+                        && currentTrack() != null) {
+                    sleepTimerWaitingTrackEnd.set(true);
+                } else {
+                    mediaPause();
+                }
                 return;
             }
             long minuteNs = TimeUnit.MINUTES.toNanos(1);
@@ -6685,6 +6703,12 @@ public final class PlayerController {
                 && ending.durationMs > 0
                 && ending.durationMs - Math.max(0L, backend.position()) > TRUNCATED_END_GUARD_MS
                 && retryStaleStreamUrl(ending)) {
+            return;
+        }
+        if (Boolean.TRUE.equals(sleepTimerWaitingTrackEnd.peek())) {
+            sleepTimerWaitingTrackEnd.set(false);
+            mediaPause();
+            notifyPlayback();
             return;
         }
         pendingNaturalEnd = true;
@@ -10998,6 +11022,7 @@ public final class PlayerController {
             ++sleepTimerGeneration;
             if (sleepTimerTask != null) sleepTimerTask.cancel(false);
             sleepTimerTask = null;
+            sleepTimerWaitingTrackEnd.set(false);
             sleepTimerRemainingMinutes.set(0);
             completeDownloadChoice(CompletableFuture.completedFuture(Boolean.FALSE));
             playbackSession.invalidate();

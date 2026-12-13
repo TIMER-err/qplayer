@@ -50,6 +50,8 @@ data class PlaybackState(
     val currentLiked: Boolean = false,
     val currentLikeable: Boolean = false,
     val sleepTimerRemainingMinutes: Int = 0,
+    val sleepTimerFinishTrack: Boolean = false,
+    val sleepTimerWaitingTrackEnd: Boolean = false,
 )
 
 interface PlaybackBridge {
@@ -72,6 +74,9 @@ interface PlaybackBridge {
 
     /** @param minutes 0 cancels */
     fun setSleepTimer(minutes: Int)
+
+    /** When enabled, sleep timer expiry waits until the current track finishes before pausing. */
+    fun setSleepTimerFinishTrack(enabled: Boolean)
 
     /** Plays [PlaybackState.queue] at [index]. */
     fun playQueueIndex(index: Int)
