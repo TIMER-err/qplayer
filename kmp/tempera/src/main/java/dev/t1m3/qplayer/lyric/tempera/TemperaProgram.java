@@ -633,7 +633,10 @@ public final class TemperaProgram {
             List<String> watermarkPool = new ArrayList<>();
             for (TemperaTypes.Segment s : decorPool) {
                 if (s.isWordLike) {
-                    watermarkPool.add(s.text);
+                    String cleaned = TemperaLayout.cleanWord(s.text);
+                    if (!cleaned.isEmpty()) {
+                        watermarkPool.add(cleaned);
+                    }
                 }
             }
             TemperaTypes.DecorSpec decor = buildDecorSpec(

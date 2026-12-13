@@ -113,15 +113,68 @@ public final class TemperaLayout {
         return new float[]{cx + dx * cos - dy * sin, cy + dx * sin + dy * cos};
     }
 
+    /** Trims leading/trailing punctuation and symbols while preserving internal apostrophes/hyphens and combining marks. */
+    static String cleanWord(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        int start = 0;
+        int len = raw.length();
+        while (start < len) {
+            int cp = raw.codePointAt(start);
+            if (Character.isLetterOrDigit(cp)) break;
+            start += Character.charCount(cp);
+        }
+        int end = len;
+        while (end > start) {
+            int cp = raw.codePointBefore(end);
+            if (isCoreOrMarkCodePoint(cp)) break;
+            end -= Character.charCount(cp);
+        }
+        if (start >= end) return "";
+        String trimmed = raw.substring(start, end);
+        return hasCoreCodePoint(trimmed) ? trimmed : "";
+    }
+
+    static int coreGraphemeCount(TemperaTypes.Segment segment) {
+        if (segment == null) return 0;
+        if (segment.graphemes != null && !segment.graphemes.isEmpty()) {
+            int count = 0;
+            for (TemperaTypes.GraphemeTiming grapheme : segment.graphemes) {
+                if (grapheme != null && hasCoreCodePoint(grapheme.charText)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+        String cleaned = cleanWord(segment.text);
+        return cleaned.isEmpty() ? 0 : cleaned.codePointCount(0, cleaned.length());
+    }
+
+    private static boolean isCoreOrMarkCodePoint(int cp) {
+        if (Character.isLetterOrDigit(cp)) return true;
+        int type = Character.getType(cp);
+        return type == Character.NON_SPACING_MARK
+                || type == Character.COMBINING_SPACING_MARK
+                || type == Character.ENCLOSING_MARK;
+    }
+
+    private static boolean hasCoreCodePoint(String text) {
+        if (text == null || text.isEmpty()) return false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isLetterOrDigit(cp)) return true;
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
     // 每行歌词里有一个词被提升成主字号，其余围绕基准轻微变化，于是一行读起来是一个被
     // 组织过的组，而不是一条均匀的带。
-    private static float[] resolveWordScales(List<TemperaTypes.Segment> segments, int seed, int lineIndex) {
+    static float[] resolveWordScales(List<TemperaTypes.Segment> segments, int seed, int lineIndex) {
         int[] lengths = new int[segments.size()];
         int maxLength = 0;
         for (int index = 0; index < segments.size(); index++) {
             TemperaTypes.Segment segment = segments.get(index);
-            lengths[index] = segment.isWordLike && segment.graphemes != null
-                    ? segment.graphemes.size() : 0;
+            lengths[index] = segment.isWordLike ? coreGraphemeCount(segment) : 0;
             maxLength = Math.max(maxLength, lengths[index]);
         }
         List<Integer> heroCandidates = new ArrayList<>();
