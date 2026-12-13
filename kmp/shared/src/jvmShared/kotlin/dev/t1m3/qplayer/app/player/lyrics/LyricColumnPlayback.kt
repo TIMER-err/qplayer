@@ -26,7 +26,7 @@ private const val DrawRadius = 16
 /** One viewport for both hosts. Physics are in logical pixels; shaped text is in device pixels. */
 internal class LyricColumnPlayback(
     private val timeline: LyricRenderTimeline,
-    private val lines: List<LyricInk.Line>,
+    private var lines: List<LyricInk.Line>,
     private val density: Float,
     private val centered: Boolean,
 ) {
@@ -73,6 +73,15 @@ internal class LyricColumnPlayback(
         bandTop = Float.NaN
         bandBottom = Float.NaN
         stopWheel()
+    }
+
+    fun updateLines(nextLines: List<LyricInk.Line>) {
+        if (nextLines.size != lines.size) return
+        lines = nextLines
+        for (i in nextLines.indices) {
+            heights[i] = nextLines[i].height / density
+        }
+        layoutEvent = Int.MIN_VALUE
     }
 
     fun timeAt(screenY: Float): Long = scroll.timeAtScreenY(screenY, prepared.lines, tops, heights)

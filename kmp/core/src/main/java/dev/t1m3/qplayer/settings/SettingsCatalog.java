@@ -347,6 +347,10 @@ public final class SettingsCatalog {
                 .desc("settings.lyricEdgeBlur.desc")
                 .group("lyricMotion")
                 .build());
+        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", true)
+                .desc("settings.lyricRhymeHighlight.desc")
+                .group("lyricMotion")
+                .build());
         // Wide-window layout: no cover, lyrics across the whole page, transport
         // and progress along the bottom. Desktop only — it needs a window much
         // wider than it is tall to read well, which a phone never is.
