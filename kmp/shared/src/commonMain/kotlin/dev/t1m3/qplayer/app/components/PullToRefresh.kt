@@ -3,6 +3,7 @@ package dev.t1m3.qplayer.app.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
@@ -80,6 +82,47 @@ fun PullToRefresh(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
+) = PullToRefreshImpl(
+    refreshing = refreshing,
+    onRefresh = onRefresh,
+    scrollState = listState,
+    isAtTop = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 },
+    refreshTexts = refreshTexts,
+    modifier = modifier,
+    enabled = enabled,
+    content = content,
+)
+
+@Composable
+fun PullToRefresh(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    gridState: LazyGridState,
+    refreshTexts: List<String>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) = PullToRefreshImpl(
+    refreshing = refreshing,
+    onRefresh = onRefresh,
+    scrollState = gridState,
+    isAtTop = { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 },
+    refreshTexts = refreshTexts,
+    modifier = modifier,
+    enabled = enabled,
+    content = content,
+)
+
+@Composable
+private fun PullToRefreshImpl(
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    scrollState: ScrollableState,
+    isAtTop: () -> Boolean,
+    refreshTexts: List<String>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val thresholdPx = with(density) { Threshold.toPx() }
@@ -94,8 +137,9 @@ fun PullToRefresh(
     val currentOnRefresh by rememberUpdatedState(onRefresh)
     val currentRefreshing by rememberUpdatedState(refreshing)
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentIsAtTop by rememberUpdatedState(isAtTop)
 
-    fun atTop() = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+    fun atTop() = currentIsAtTop()
     fun pullable() = currentEnabled && !currentRefreshing && !completed
 
     fun animatePull(to: Float) {
@@ -166,14 +210,14 @@ fun PullToRefresh(
         modifier
             .clipToBounds()
             // Arm a pull only for a gesture that starts at the logical top.
-            .pointerInput(listState) {
+            .pointerInput(scrollState) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     eligible = atTop() || pull.value > 0f
                 }
             }
             // Mouse drags: scroll the list, and pull at its top (the QML Flickable).
-            .pointerInput(listState) {
+            .pointerInput(scrollState) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.type != PointerType.Mouse) return@awaitEachGesture
@@ -183,7 +227,7 @@ fun PullToRefresh(
                     fun apply(dy: Float) {
                         val taken = pullBy(dy)
                         val rest = dy - taken
-                        if (rest != 0f) listState.dispatchRawDelta(-rest)
+                        if (rest != 0f) scrollState.dispatchRawDelta(-rest)
                     }
                     apply(slop.positionChange().y)
                     drag(slop.id) { change ->
