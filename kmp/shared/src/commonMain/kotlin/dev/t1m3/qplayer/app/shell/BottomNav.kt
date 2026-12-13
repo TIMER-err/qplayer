@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.innerShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.capsuleLens
+import dev.t1m3.qplayer.app.design.gaussianBlurTint
 import dev.t1m3.qplayer.app.design.playbackGlass
 import dev.t1m3.qplayer.app.design.uiText
 import top.yukonga.miuix.kmp.basic.Icon
@@ -68,6 +70,8 @@ import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.colorControls
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
 import top.yukonga.miuix.kmp.blur.highlight.Highlight
@@ -127,10 +131,11 @@ fun BottomNav(
                 selectedContentColor = colors.accent,
             )
             items.forEachIndexed { index, item ->
+                val selected = index == currentIndex
                 NavigationBarItem(
-                    selected = index == currentIndex,
+                    selected = selected,
                     onClick = { onNavigate(index) },
-                    icon = NavIcons.forGlyph(item.icon),
+                    icon = NavIcons.forGlyph(item.icon, filled = selected),
                     label = item.text,
                     colors = itemColors,
                 )
@@ -199,6 +204,7 @@ fun LiquidGlassNavigation(
             }
             val indicator = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)
                 .width(tabWidth).height(56.dp)
+            val gaussianBlur = glassEffectStyle == 1
             val selectionFill = colors.textPrimary.copy(alpha = if (colors.dark) 0.12f else 0.06f)
             if (glass == null) {
                 Box(Modifier.fillMaxSize().graphicsLayer(panelLayer).playbackGlass(null, CircleShape, glassEffectStyle = glassEffectStyle))
@@ -208,44 +214,80 @@ fun LiquidGlassNavigation(
                 items, selectedIndex, activate, colors.textPrimary,
                 modifier = if (glass != null) {
                     Modifier.playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle)
-                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = glassEffectStyle != 1)
+                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = !gaussianBlur)
                 } else Modifier.graphicsLayer(panelLayer),
                 selectedTint = if (glass == null) colors.accent else colors.textPrimary,
+                iconFilled = if (glass == null) null else false,
             )
             if (glass != null && tabWidth > 0.dp) {
-                // Refract the accent-colored tabs, not an independent second selection indicator.
+                // Refract (or blur) the accent-colored tabs, not an independent second selection indicator.
                 val accentLayer = rememberLayerBackdrop()
-                val selectionBackdrop = remember(glass, accentLayer) { TabBackdrop(glass, accentLayer) }
                 GlassTabsRow(
                     items, selectedIndex, null, colors.accent,
                     modifier = Modifier.clearAndSetSemantics {}.alpha(0f).layerBackdrop(accentLayer)
                         .playbackGlass(glass, CircleShape, panelLayer, glassEffectStyle = glassEffectStyle)
-                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = glassEffectStyle != 1),
+                        .glassPressLight(motion, tabWidth, rtl, enableFullBarLight = !gaussianBlur),
                     motion = motion,
                 )
-                Box(
-                    indicator.drawBackdrop(
-                        backdrop = selectionBackdrop,
-                        shape = { CircleShape },
-                        effects = {
-                            val press = motion.progress
-                            capsuleLens(10.dp.toPx() * press, 14.dp.toPx() * press, depth = true, dispersion = 0.5f)
+                if (gaussianBlur) {
+                    val gaussianTint = gaussianBlurTint()
+                    Box(
+                        indicator
+                            .graphicsLayer(indicatorLayer)
+                            .dropShadow(CircleShape) {
+                                radius = 8.dp.toPx() * motion.progress
+                                color = Color.Black.copy(alpha = 0.12f)
+                                alpha = motion.progress
+                            },
+                    )
+                    Box(
+                        indicator.drawBackdrop(
+                            backdrop = glass,
+                            shape = { CircleShape },
+                            effects = effects@{
+                                if (size.isEmpty()) return@effects
+                                colorControls(brightness = 0f, contrast = 1f, saturation = 1.5f)
+                                blur(48.dp.toPx())
+                            },
+                            layerBlock = indicatorLayer,
+                            onDrawSurface = { drawRect(gaussianTint) },
+                        ),
+                    )
+                    Box(
+                        indicator.drawBackdrop(
+                            backdrop = accentLayer,
+                            shape = { CircleShape },
+                            effects = {},
+                            layerBlock = indicatorLayer,
+                            onDrawSurface = { drawRect(selectionFill) },
+                        ),
+                    )
+                } else {
+                    val selectionBackdrop = remember(glass, accentLayer) { TabBackdrop(glass, accentLayer) }
+                    Box(
+                        indicator.drawBackdrop(
+                            backdrop = selectionBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val press = motion.progress
+                                capsuleLens(10.dp.toPx() * press, 14.dp.toPx() * press, depth = true, dispersion = 0.5f)
+                            },
+                            highlight = {
+                                motion.progress.takeIf { it > 0f }?.let { SelectionGlow.copy(alpha = it) }
+                            },
+                            layerBlock = indicatorLayer,
+                            onDrawSurface = {
+                                val press = motion.progress
+                                drawRect(selectionFill, alpha = 1f - press)
+                                drawRect(Color.Black, alpha = 0.03f * press)
+                            },
+                        ).innerShadow(CircleShape) {
+                            radius = 8.dp.toPx() * motion.progress
+                            color = Color.Black.copy(alpha = 0.15f)
+                            alpha = motion.progress
                         },
-                        highlight = {
-                            motion.progress.takeIf { it > 0f }?.let { SelectionGlow.copy(alpha = it) }
-                        },
-                        layerBlock = indicatorLayer,
-                        onDrawSurface = {
-                            val press = motion.progress
-                            drawRect(selectionFill, alpha = 1f - press)
-                            drawRect(Color.Black, alpha = 0.03f * press)
-                        },
-                    ).innerShadow(CircleShape) {
-                        radius = 8.dp.toPx() * motion.progress
-                        color = Color.Black.copy(alpha = 0.15f)
-                        alpha = motion.progress
-                    },
-                )
+                    )
+                }
             }
         }
     }
@@ -260,6 +302,7 @@ private fun GlassTabsRow(
     modifier: Modifier,
     selectedTint: Color = tint,
     motion: GlassTabMotion? = null,
+    iconFilled: Boolean? = null,
 ) {
     Row(modifier.fillMaxSize().padding(4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
@@ -291,7 +334,7 @@ private fun GlassTabsRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
-                Icon(NavIcons.forGlyph(item.icon), null, Modifier.size(22.dp), tint = color)
+                Icon(NavIcons.forGlyph(item.icon, filled = iconFilled ?: selected), null, Modifier.size(22.dp), tint = color)
                 BasicText(
                     text = item.text,
                     style = uiText(Ui.textMicro, bold = selected, color = color),

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,10 +56,12 @@ import dev.t1m3.qplayer.app.pages.root.scrolledPastTop
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.app.shell.ShellNavigator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 
 /** Root tab 1 (`pages/SearchPage.qml`). */
@@ -141,8 +144,11 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
         val contentW = max(0.dp, width - pad * 2)
         val grid = CardGrid(contentW, compact)
         val density = LocalDensity.current
+        val settings by bridge.settings.state.collectDerived { it }
+        val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
+        val topInset = if (liquidGlass) 64.dp else 0.dp
         var fieldHeight by remember { mutableStateOf(56.dp) }
-        val fieldY = Ui.space2
+        val fieldY = topInset + Ui.space2
         val tabsY = fieldY + fieldHeight + Ui.space3
         val headerH = tabsY + Ui.pillHeight + Ui.space3
         val idle = query.isEmpty()
@@ -153,6 +159,26 @@ fun SearchPage(host: PageHost, modifier: Modifier = Modifier) {
         val albumState = rememberLazyListState()
         val artistState = rememberLazyListState()
         val playlistState = rememberLazyListState()
+
+        val maxPx = with(density) { 64.dp.toPx() }
+        val scrollProgress by remember(idle, mode) {
+            derivedStateOf {
+                val px = if (idle) {
+                    idleScroll.value.toFloat()
+                } else {
+                    when (mode) {
+                        SearchMode.SONG -> songState.contentY
+                        SearchMode.ALBUM -> if (albumState.firstVisibleItemIndex > 0) maxPx else albumState.firstVisibleItemScrollOffset.toFloat()
+                        SearchMode.ARTIST -> if (artistState.firstVisibleItemIndex > 0) maxPx else artistState.firstVisibleItemScrollOffset.toFloat()
+                        else -> if (playlistState.firstVisibleItemIndex > 0) maxPx else playlistState.firstVisibleItemScrollOffset.toFloat()
+                    }
+                }
+                (px / (maxPx * 0.8f)).coerceIn(0f, 1f)
+            }
+        }
+        LaunchedEffect(visible, scrollProgress) {
+            if (visible) (host as? ShellNavigator)?.rootScrollProgress = scrollProgress
+        }
 
         // ---- idle: history + hot searches ----
         if (idle) {

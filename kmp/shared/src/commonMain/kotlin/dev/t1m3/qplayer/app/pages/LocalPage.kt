@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,8 @@ import dev.t1m3.qplayer.app.pages.root.rootTabVisible
 import dev.t1m3.qplayer.app.pages.root.textWidth
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RootTab
+import dev.t1m3.qplayer.app.shell.ShellNavigator
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToLong
 
@@ -167,11 +171,17 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = maxWidth
         val pageHeight = maxHeight
+        val density = LocalDensity.current
         val gutter = Ui.gutter(width)
         val listInset = max(0.dp, gutter - 12.dp)
         val contentWidth = max(0.dp, width - gutter * 2)
         val singleRow = contentWidth >= 880.dp
-        val headerHeight = ChipsY + (if (singleRow) ChipHeight else ChipHeight * 2 + Ui.space2) + Ui.space4
+        val settings by bridge.settings.state.collectDerived { it }
+        val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
+        val topInset = if (liquidGlass) 64.dp else 0.dp
+        val actionsY = topInset + ActionsY
+        val chipsY = topInset + ChipsY
+        val headerHeight = chipsY + (if (singleRow) ChipHeight else ChipHeight * 2 + Ui.space2) + Ui.space4
 
         val sortLabels = listOf("local.sort.default", "local.sort.title", "local.sort.artist", "local.sort.duration").map { bridge.text(it) }
         val groupLabels = listOf("local.group.all", "local.group.artist", "local.group.folder").map { bridge.text(it) }
@@ -217,22 +227,35 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
             }
         }
 
+        LaunchedEffect(visible, libraryCount) {
+            if (visible && libraryCount == 0) (host as? ShellNavigator)?.rootScrollProgress = 0f
+        }
         if (libraryCount > 0) {
+            val listState = rememberVirtualListState()
+            val maxPx = with(density) { 64.dp.toPx() }
+            val scrollProgress by remember {
+                derivedStateOf {
+                    (listState.contentY / (maxPx * 0.8f)).coerceIn(0f, 1f)
+                }
+            }
+            LaunchedEffect(visible, scrollProgress) {
+                if (visible) (host as? ShellNavigator)?.rootScrollProgress = scrollProgress
+            }
             VirtualSongList(
                 bridge = bridge,
                 songs = if (visible) displayTracks else emptyList(),
                 modifier = Modifier.fillMaxSize().padding(horizontal = listInset),
-                state = rememberVirtualListState(),
+                state = listState,
                 header = {
                     Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                         BasicText(
                             summaryText,
-                            modifier = Modifier.offset(y = Ui.space1).fillMaxWidth(),
+                            modifier = Modifier.offset(y = topInset + Ui.space1).fillMaxWidth(),
                             style = uiText(Ui.textCallout, color = colors.textSecondary),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(Modifier.offset(y = ActionsY).height(Ui.iconButton)) {
+                        Row(Modifier.offset(y = actionsY).height(Ui.iconButton)) {
                             MiuixButton(
                                 text = bridge.text("list.playAll"), onClick = ::playAll,
                                 modifier = Modifier.height(Ui.iconButton), icon = "play_arrow",
@@ -247,7 +270,7 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
                         }
                         if (singleRow) {
                             Row(
-                                Modifier.offset(y = ChipsY).fillMaxWidth().height(ChipHeight),
+                                Modifier.offset(y = chipsY).fillMaxWidth().height(ChipHeight),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 sortChips()
@@ -257,7 +280,7 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
                                 groupChips()
                             }
                         } else {
-                            Column(Modifier.offset(y = ChipsY).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space2)) {
+                            Column(Modifier.offset(y = chipsY).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space2)) {
                                 Row(Modifier.fillMaxWidth().height(ChipHeight), verticalAlignment = Alignment.CenterVertically) { sortChips() }
                                 Row(Modifier.fillMaxWidth().height(ChipHeight), verticalAlignment = Alignment.CenterVertically) { groupChips() }
                             }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,8 +72,11 @@ import dev.t1m3.qplayer.app.shell.AppDialog
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.app.shell.ShellNavigator
+import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import kotlin.math.floor
@@ -158,10 +162,13 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         val width = maxWidth
         val gutter = Ui.gutter(width)
         val compact = width < Ui.compactMax
+        val settings by bridge.settings.state.collectDerived { it }
+        val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
+        val topInset = if (liquidGlass) 64.dp else 0.dp
 
         // ---- tab pills ----
         Row(
-            Modifier.fillMaxWidth().offset(y = Ui.space1).height(Ui.pillHeight)
+            Modifier.fillMaxWidth().offset(y = topInset + Ui.space1).height(Ui.pillHeight)
                 .padding(start = gutter, end = gutter + Ui.iconButton * (if (showSavedAlbums) 1 else 2))
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Ui.space2),
@@ -184,7 +191,7 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         Row(
             Modifier.align(Alignment.TopEnd)
                 .padding(end = max(4.dp, gutter - 12.dp))
-                .offset(y = Ui.space1 + (Ui.pillHeight - Ui.iconButton) / 2)
+                .offset(y = topInset + Ui.space1 + (Ui.pillHeight - Ui.iconButton) / 2)
                 .height(Ui.iconButton),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -223,7 +230,7 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         }
 
         // ---- content ----
-        val contentTop = Ui.space1 + Ui.pillHeight + Ui.space2
+        val contentTop = topInset + Ui.space1 + Ui.pillHeight + Ui.space2
         val contentHeight = max(0.dp, maxHeight - contentTop)
         val bottomInset = host.bottomContentInset
         val myList = library.myPlaylists
@@ -233,6 +240,22 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         val localListState = rememberVirtualListState()
         val gridState = rememberVirtualListState()
         val listState = rememberVirtualListState()
+        val density = LocalDensity.current
+        val maxPx = with(density) { 64.dp.toPx() }
+        val activeState = when (tab) {
+            LibraryTab.LocalPlaylists -> if (listView) localListState else localGridState
+            LibraryTab.MyPlaylists -> if (listView) listState else gridState
+            LibraryTab.SavedAlbums -> null
+        }
+        val scrollProgress by remember(tab, listView, activeState, maxPx) {
+            derivedStateOf {
+                val px = activeState?.contentY ?: 0f
+                (px / (maxPx * 0.8f)).coerceIn(0f, 1f)
+            }
+        }
+        LaunchedEffect(visible, scrollProgress) {
+            if (visible) (host as? ShellNavigator)?.rootScrollProgress = scrollProgress
+        }
         AnimatedContent(
             targetState = tab,
             modifier = Modifier.offset(y = contentTop).fillMaxWidth().height(contentHeight),

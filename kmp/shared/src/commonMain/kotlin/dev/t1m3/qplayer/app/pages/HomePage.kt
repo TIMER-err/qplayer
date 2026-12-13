@@ -21,11 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,9 +50,13 @@ import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.pages.root.CardGrid
+import dev.t1m3.qplayer.app.pages.root.rootTabVisible
 import dev.t1m3.qplayer.app.pages.root.skeletonAlpha
 import dev.t1m3.qplayer.app.shell.PageHost
+import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.app.shell.ShellNavigator
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -188,6 +194,30 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
+        val visible = rootTabVisible(host, RootTab.Home)
+        val targetPx = with(density) { (GreetH + 48.dp).toPx() }
+        val rawScrollProgress by remember(blocks, targetPx) {
+            derivedStateOf {
+                var px = listState.firstVisibleItemScrollOffset.toFloat()
+                val first = listState.firstVisibleItemIndex.coerceAtMost(blocks.size)
+                for (i in 0 until first) {
+                    px += with(density) { blocks[i].height.toPx() }
+                    if (px >= targetPx) break
+                }
+                val t = (px / targetPx).coerceIn(0f, 1f)
+                t * t * (3f - 2f * t)
+            }
+        }
+        val scrollProgress by animateFloatAsState(
+            targetValue = rawScrollProgress,
+            animationSpec = tween(durationMillis = Ui.motionFast, easing = Ui.easeEnter),
+            label = "homeHeaderGlass",
+        )
+        LaunchedEffect(visible) {
+            snapshotFlow { scrollProgress }.collect { progress ->
+                if (visible) (host as? ShellNavigator)?.rootScrollProgress = progress
+            }
+        }
         val scrollToDaily: () -> Unit = {
             scope.launch {
                 val targetKey = if (dailyFirst) "daily-0" else "daily-header"
@@ -210,11 +240,15 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
             host.replacePage(RouteType.Detail, p.id)
         }
 
+        val settings by bridge.settings.state.collectDerived { it }
+        val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
+        val topInset = if (liquidGlass) 64.dp else 0.dp
+
         val list: @Composable () -> Unit = {
             LazyColumn(
                 Modifier.fillMaxSize().smoothWheel(listState).graphicsLayer { alpha = contentAlpha },
                 state = listState,
-                contentPadding = PaddingValues(bottom = host.bottomContentInset),
+                contentPadding = PaddingValues(top = topInset, bottom = host.bottomContentInset),
             ) {
                 items(blocks.size, key = { blocks[it].key }, contentType = { blocks[it]::class }) { i ->
                     when (val block = blocks[i]) {
@@ -290,7 +324,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
 
         if (refreshBusy && !hasContent) {
             val alpha = skeletonAlpha()
-            Box(Modifier.fillMaxSize().alpha(alpha)) {
+            Box(Modifier.fillMaxSize().padding(top = topInset).alpha(alpha)) {
                 val bar = colors.surfacePressed
                 Box(
                     Modifier.offset(x = pad, y = (GreetH - 12.dp) / 2)

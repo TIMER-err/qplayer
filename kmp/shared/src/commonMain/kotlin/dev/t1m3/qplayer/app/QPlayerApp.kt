@@ -29,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
@@ -250,24 +251,7 @@ fun QPlayerApp(
                         )
                     }
 
-                    // Root-page chrome shares the root motion; outside the page wrap so
-                    // incoming routes use the full viewport.
-                    Box(
-                        Modifier
-                            .offset(x = railRight, y = insets.top)
-                            .width(max(0.dp, width - railRight - insets.right))
-                            .height(Ui.headerHeight)
-                            .rootMotion(nav)
-                            .then(if (rootEnabled) Modifier else Modifier.blockInput()),
-                    ) {
-                        // Fully faded mid-switch it draws nothing (alpha 0); while a route
-                        // is open it is input-blocked, as QML's `visible: opacity > 0.001`.
-                        RootHeader(
-                            nav = nav,
-                            title = navItems.getOrNull(nav.page)?.text.orEmpty(),
-                            actions = actions,
-                        )
-                    }
+                    val topHeaderInset = if (liquidGlass) 0.dp else Ui.headerHeight
 
                     // Root content keeps a fixed header offset; route pages use the full wrap.
                     Box(
@@ -276,7 +260,7 @@ fun QPlayerApp(
                             .clipToBounds(),
                     ) {
                         Box(
-                            Modifier.fillMaxSize().padding(top = Ui.headerHeight)
+                            Modifier.fillMaxSize().padding(top = topHeaderInset)
                                 .rootMotion(nav)
                                 .then(if (rootEnabled) Modifier else Modifier.blockInput()),
                         ) {
@@ -309,6 +293,25 @@ fun QPlayerApp(
                         ManagedPageLoader(nav, RouteType.CachedSongs) { CachedSongsPage(nav) }
                     }
 
+                    // Top-to-bottom gradient overlay in liquid glass mode, placed above scrolling content but below RootHeader.
+                    if (liquidGlass) {
+                        Box(
+                            Modifier
+                                .offset(x = railRight, y = insets.top)
+                                .width(max(0.dp, width - railRight - insets.right))
+                                .height(68.dp)
+                                .rootMotion(nav)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            colors.background,
+                                            colors.background.copy(alpha = 0f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+
                     // Online destinations share one setup affordance. Sized from the final
                     // navigation footprint, not the animated rail width.
                     val showSourceSetupPrompt = plugins.sourceSetupRequired && when (overlay) {
@@ -317,7 +320,7 @@ fun QPlayerApp(
                         else -> false
                     }
                     if (showSourceSetupPrompt) {
-                        val promptY = insets.top + if (overlay == null) Ui.headerHeight else 0.dp
+                        val promptY = insets.top + if (overlay == null) topHeaderInset else 0.dp
                         SourceSetupPrompt(
                             bridge = bridge,
                             modifier = Modifier
@@ -326,6 +329,25 @@ fun QPlayerApp(
                                     max(0.dp, width - insets.left - insets.right - railTarget),
                                     max(0.dp, miniY - promptY),
                                 ),
+                        )
+                    }
+                }
+
+                if (rootEnabled) {
+                    // Root-page chrome shares the root motion; outside the page wrap (same as BottomNav) so it samples backdrop with solid background.
+                    Box(
+                        Modifier
+                            .offset(x = railRight, y = insets.top)
+                            .width(max(0.dp, width - railRight - insets.right))
+                            .rootMotion(nav),
+                    ) {
+                        RootHeader(
+                            nav = nav,
+                            title = navItems.getOrNull(nav.page)?.text.orEmpty(),
+                            actions = actions,
+                            glass = liquidGlass,
+                            glassStyle = liquidGlassEffectsStyle,
+                            backdrop = backdrop,
                         )
                     }
                 }

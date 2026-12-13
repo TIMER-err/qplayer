@@ -60,6 +60,9 @@ class ShellNavigator(
     var page by mutableIntStateOf(0)
         private set
 
+    /** The scroll progress (0..1) of the current root page in the top 64dp header area. */
+    var rootScrollProgress by mutableStateOf(0f)
+
     /** The root tab being navigated to; the rail highlight follows it. */
     var nextPage by mutableIntStateOf(0)
         private set
