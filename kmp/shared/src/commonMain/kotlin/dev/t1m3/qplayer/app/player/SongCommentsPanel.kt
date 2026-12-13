@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongCommentItem
+import dev.t1m3.qplayer.app.bridge.SongCommentRepliesState
 import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.CoverImage
 import dev.t1m3.qplayer.app.components.GlyphIconButton
@@ -79,6 +82,7 @@ fun SongCommentsPanel(
 
     val listState = rememberLazyListState()
     val mediaId by bridge.playback.state.collectDerived { it.currentMediaId }
+    val expandedReplies = remember(mediaId, lyrics.songCommentsSort) { mutableStateMapOf<String, Boolean>() }
     LaunchedEffect(open, mediaId, lyrics.songCommentsSort) {
         if (open) listState.scrollToItem(0)
     }
@@ -234,8 +238,16 @@ fun SongCommentsPanel(
                             itemsIndexed(
                                 lyrics.songComments,
                                 key = { idx, item -> "${idx}_${item.id}" },
-                            ) { _, item ->
-                                SongCommentCard(bridge, item)
+                            ) { idx, item ->
+                                val commentKey = item.id.ifEmpty { "idx_$idx" }
+                                SongCommentCard(
+                                    bridge = bridge,
+                                    item = item,
+                                    commentKey = commentKey,
+                                    repliesSupported = lyrics.songCommentRepliesSupported,
+                                    repliesState = if (item.id.isNotEmpty()) lyrics.songCommentReplies[item.id] else null,
+                                    repliesExpandedMap = expandedReplies,
+                                )
                             }
                             if (lyrics.songCommentsHasMore || lyrics.songCommentsLoadingMore) {
                                 item(key = "load_more") {
@@ -290,7 +302,14 @@ private fun SortPill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongCommentCard(bridge: PlayerBridge, item: SongCommentItem) {
+private fun SongCommentCard(
+    bridge: PlayerBridge,
+    item: SongCommentItem,
+    commentKey: String,
+    repliesSupported: Boolean,
+    repliesState: SongCommentRepliesState?,
+    repliesExpandedMap: MutableMap<String, Boolean>,
+) {
     val cardColor = MiuixTheme.colorScheme.surfaceContainer
     val quoteColor = MiuixTheme.colorScheme.surfaceContainerHigh
     val cardShape = RoundedCornerShape(Ui.radiusMd)
@@ -382,6 +401,141 @@ private fun SongCommentCard(bridge: PlayerBridge, item: SongCommentItem) {
                     text = item.replyToContent,
                     style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
                 )
+            }
+        }
+        val displayReplies = if (repliesState != null && repliesState.items.isNotEmpty()) repliesState.items else item.replies
+        val replyTotal = maxOf(item.replyCount, repliesState?.totalCount ?: 0L, displayReplies.size.toLong())
+        val hasRepliesEntry = item.replies.isNotEmpty() || item.replyCount > 0L || repliesState != null
+        val repliesOpen = repliesExpandedMap[commentKey] == true
+        if (hasRepliesEntry) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .background(quoteColor, RoundedCornerShape(Ui.radiusFull))
+                    .clickable {
+                        val nextOpen = !repliesOpen
+                        repliesExpandedMap[commentKey] = nextOpen
+                        val needsRemoteLoad = item.replies.isEmpty() ||
+                            item.replies.size < item.replyCount ||
+                            item.replies.any { it.avatarUrl.isEmpty() }
+                        if (nextOpen && repliesSupported && item.id.isNotEmpty() && repliesState == null && needsRemoteLoad) {
+                            bridge.lyrics.loadSongCommentReplies(item.id, append = false)
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    text = if (repliesOpen) {
+                        bridge.text("lyric.comments.hideReplies")
+                    } else {
+                        bridge.text("lyric.comments.viewReplies", replyTotal)
+                    },
+                    style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                    maxLines = 1,
+                )
+            }
+            if (repliesOpen) {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 6.dp)
+                        .background(quoteColor, RoundedCornerShape(Ui.radiusSm))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    displayReplies.forEachIndexed { rIdx, reply ->
+                        val replyKey = "reply:$commentKey:${reply.id.ifEmpty { rIdx.toString() }}"
+                        key(replyKey) {
+                            if (rIdx > 0) {
+                                Box(Modifier.fillMaxWidth().height(0.5.dp).background(Ui.colors.hairline))
+                            }
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    CoverImage(
+                                        source = reply.avatarUrl,
+                                        modifier = Modifier.size(24.dp),
+                                        radius = 12.dp,
+                                        icon = "person",
+                                        iconSize = 14.dp,
+                                        crop = true,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    BasicText(
+                                        text = if (reply.replyToAuthor.isNotEmpty()) {
+                                            "${reply.author} ${bridge.text("lyric.comments.replyPrefix")}${reply.replyToAuthor}"
+                                        } else reply.author,
+                                        style = uiText(Ui.textCaption, bold = true, color = Ui.colors.textPrimary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                BasicText(
+                                    text = reply.content,
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textPrimary),
+                                )
+                            }
+                        }
+                    }
+                    when {
+                        repliesState?.loading == true -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                LoadingIndicator()
+                                BasicText(
+                                    text = bridge.text("lyric.comments.loading"),
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        repliesState?.error?.isNotEmpty() == true -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                BasicText(
+                                    text = repliesState.error.ifBlank { bridge.text("lyric.comments.repliesFailed") },
+                                    modifier = Modifier.weight(1f),
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.id.isNotEmpty()) {
+                                    BasicText(
+                                        text = bridge.text("lyric.comments.retry"),
+                                        modifier = Modifier.clickable {
+                                            bridge.lyrics.loadSongCommentReplies(item.id, append = repliesState.hasMore)
+                                        }.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        displayReplies.isEmpty() -> {
+                            BasicText(
+                                text = bridge.text("lyric.comments.noReplies"),
+                                style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                maxLines = 1,
+                            )
+                        }
+                        repliesState?.hasMore == true && item.id.isNotEmpty() -> {
+                            BasicText(
+                                text = bridge.text("lyric.comments.loadMoreReplies"),
+                                modifier = Modifier.clickable {
+                                    bridge.lyrics.loadSongCommentReplies(item.id, append = true)
+                                }.padding(horizontal = 4.dp, vertical = 2.dp),
+                                style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
