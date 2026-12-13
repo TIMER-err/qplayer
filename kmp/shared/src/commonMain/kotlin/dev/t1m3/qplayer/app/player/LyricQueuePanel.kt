@@ -39,10 +39,12 @@ import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.IconButtonType
 import dev.t1m3.qplayer.app.components.VirtualSongList
 import dev.t1m3.qplayer.app.components.collectDerived
+import dev.t1m3.qplayer.app.components.filterIndexedSongs
 import dev.t1m3.qplayer.app.components.rememberVirtualListState
 import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
+import dev.t1m3.qplayer.app.pages.detail.FilterField
 import dev.t1m3.qplayer.app.dialogs.MiuixDialog
 import kotlinx.coroutines.launch
 
@@ -74,6 +76,9 @@ fun LyricQueuePanel(
     val currentIndex by bridge.playback.state.collectDerived { it.currentIndex }
     val trackCount = queue.size
     val empty = trackCount == 0
+    var filterText by remember { mutableStateOf("") }
+    val filtered = remember(queue, filterText) { filterIndexedSongs(queue, filterText) }
+    val isFiltering = filterText.trim().isNotEmpty()
     val listState = rememberVirtualListState()
     val scope = rememberCoroutineScope()
     var clearOpen by remember { mutableStateOf(false) }
@@ -180,28 +185,41 @@ fun LyricQueuePanel(
 
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.colors.hairline))
 
+            if (!empty) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    FilterField(
+                        bridge = bridge,
+                        text = filterText,
+                        onTextChange = { filterText = it },
+                        enabled = true,
+                        width = 1000.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (empty) {
+                if (empty || (isFiltering && filtered.songs.isEmpty())) {
                     EmptyState(
-                        icon = "queue_music",
-                        title = bridge.text("queue.empty.title"),
-                        message = bridge.text("queue.empty.desc"),
+                        icon = if (empty) "queue_music" else "search_off",
+                        title = bridge.text(if (empty) "queue.empty.title" else "playlist.noMatches"),
+                        message = if (empty) bridge.text("queue.empty.desc") else "",
                         modifier = Modifier.fillMaxSize().padding(24.dp),
                     )
                 } else {
                     VirtualSongList(
                         bridge = bridge,
-                        songs = queue,
+                        songs = filtered.songs,
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
                         rowInset = 8.dp,
                         bottomContentInset = if (landscape) 20.dp else bottomInset + 20.dp,
                         removable = true,
-                        reorderable = true,
+                        reorderable = !isFiltering,
                         queueList = true,
                         songMenu = true,
-                        onActivated = { i -> bridge.playback.playQueueIndex(i) },
-                        onRemove = { i -> bridge.playback.removeFromQueue(i) },
+                        onActivated = { i -> bridge.playback.playQueueIndex(filtered.originalIndices[i]) },
+                        onRemove = { i -> bridge.playback.removeFromQueue(filtered.originalIndices[i]) },
                         onMove = { from, to -> bridge.playback.moveQueueItem(from, to) },
                     )
                 }
