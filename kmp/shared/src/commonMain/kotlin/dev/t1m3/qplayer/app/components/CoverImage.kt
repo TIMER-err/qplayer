@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.decode.DataSource
 import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import kotlinx.coroutines.delay
@@ -88,7 +89,7 @@ private fun CoverImageImpl(
     deferMs: Int,
     onReady: ((Boolean) -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(radius)
+    val shape = remember(radius) { RoundedCornerShape(radius) }
     var deferred by remember { mutableStateOf(deferMs > 0) }
     if (deferred) {
         LaunchedEffect(Unit) {
@@ -98,11 +99,16 @@ private fun CoverImageImpl(
     }
     val data = if (deferred) null else model
     var loaded by remember(data) { mutableStateOf(false) }
+    var fromMemoryCache by remember(data) { mutableStateOf(false) }
     if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loaded) }
-    val alpha = remember(data) { Animatable(if (fadeIn) 0f else 1f) }
-    LaunchedEffect(data, loaded, fadeIn) {
-        if (!fadeIn) alpha.snapTo(1f)
-        else if (loaded) alpha.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+    val alpha = if (fadeIn) remember(data) { Animatable(0f) } else null
+    if (alpha != null) {
+        LaunchedEffect(data, loaded, fromMemoryCache) {
+            if (loaded) {
+                if (fromMemoryCache) alpha.snapTo(1f)
+                else alpha.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+            }
+        }
     }
     Box(modifier.clip(shape)) {
         // A decoded image must be the only layer, so the glyph never bleeds through the art.
@@ -118,9 +124,20 @@ private fun CoverImageImpl(
             AsyncImage(
                 model = data,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
+                modifier = if (alpha != null) {
+                    Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
+                } else {
+                    Modifier.fillMaxSize()
+                },
                 contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-                onState = { state -> loaded = state is AsyncImagePainter.State.Success },
+                onState = { state ->
+                    if (state is AsyncImagePainter.State.Success) {
+                        fromMemoryCache = state.result.dataSource == DataSource.MEMORY_CACHE
+                        loaded = true
+                    } else {
+                        loaded = false
+                    }
+                },
             )
         }
     }
