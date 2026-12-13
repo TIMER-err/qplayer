@@ -401,6 +401,8 @@ public final class PlayerController {
     private volatile boolean fadeEnabled = false;
     private static final long FADE_IN_MS = 700;
     private static final long FADE_OUT_MS = 900;
+    private volatile long fadeInMs = FADE_IN_MS;
+    private volatile long fadeOutMs = FADE_OUT_MS;
     private static final long FADE_TICK_MS = 16;
     private final ScheduledExecutorService fadeWorker = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "qplayer-volume-fade");
@@ -3170,7 +3172,7 @@ public final class PlayerController {
             cancelFadeAtGain(1f);
             return;
         }
-        startVolumeFade(0f, 1f, FADE_IN_MS, null);
+        startVolumeFade(0f, 1f, fadeInMs, null);
     }
 
     /** Ramp toward silence over {@code durationMs} starting from wherever the
@@ -3370,7 +3372,7 @@ public final class PlayerController {
         long dur = backend.duration();
         if (dur <= 0) return;
         long remaining = dur - backend.position();
-        if (remaining >= 0 && remaining <= FADE_OUT_MS) {
+        if (remaining >= 0 && remaining <= fadeOutMs) {
             fadeOutDoneForTrack = true;
             startVolumeFade(currentFadeGain(), 0f, Math.max(1L, remaining), null);
         }
@@ -6241,7 +6243,7 @@ public final class PlayerController {
         pendingResumeMs = 0L;
         playbackSession.startPositionMs = resumeMs;
         beginLyricClockLoad(resumeMs);
-        if (fadeEnabled && backend.isPlaying()) startFadeOut(FADE_OUT_MS, backend::pause);
+        if (fadeEnabled && backend.isPlaying()) startFadeOut(fadeOutMs, backend::pause);
         else backend.pause();
         loading.set(true);
         playing.set(desiredPlaying);
@@ -6847,6 +6849,22 @@ public final class PlayerController {
                 cancelFadeAtGain(1f);
             }
         }
+    }
+
+    /** Configure fade-in and fade-out ramp durations in milliseconds. Defaults remain 700/900 ms. */
+    public void setFadeDurations(int inMs, int outMs) {
+        synchronized (ControllerLock.MONITOR) {
+            this.fadeInMs = Math.max(50L, Math.min(5000L, inMs));
+            this.fadeOutMs = Math.max(50L, Math.min(5000L, outMs));
+        }
+    }
+
+    public long fadeInMs() {
+        return fadeInMs;
+    }
+
+    public long fadeOutMs() {
+        return fadeOutMs;
     }
 
     /**
@@ -10331,7 +10349,7 @@ public final class PlayerController {
             // pause ramps down instead of cutting audio hard.
             if (allowFade && fadeEnabled && (playbackStarted || backend.isPlaying())) {
                 startFadeOut(
-                        FADE_OUT_MS,
+                        fadeOutMs,
                         () -> {
                             if (!playbackSession.playing) backend.pause();
                         });
@@ -10377,13 +10395,13 @@ public final class PlayerController {
             // pause's fade-out is still in flight, otherwise fade in from silence.
             if (isFadeRunning() && backend.isPlaying()) {
                 if (fadeEnabled) {
-                    startVolumeFade(currentFadeGain(), 1f, FADE_IN_MS, null);
+                    startVolumeFade(currentFadeGain(), 1f, fadeInMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }
             } else {
                 if (fadeEnabled) {
-                    startVolumeFade(0f, 1f, FADE_IN_MS, null);
+                    startVolumeFade(0f, 1f, fadeInMs, null);
                 } else {
                     cancelFadeAtGain(1f);
                 }
