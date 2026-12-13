@@ -221,7 +221,8 @@ internal fun Modifier.lyricBackdropTransition(): Modifier {
         // Leave the real glass and its sampled backdrop visible at the collapsed
         // end rather than replacing them with a solid approximation.
         return graphicsLayer {
-            alpha = transition.fraction
+            // Reach full opacity before MiniPlayerSurface begins fading at 0.18 so the underlying page never shows through.
+            alpha = transition.fraction.reveal(0f, 0.18f)
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
     }
