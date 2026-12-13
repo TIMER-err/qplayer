@@ -325,6 +325,8 @@ internal fun SongComment.toItem(): SongCommentItem = SongCommentItem(
     ipLocation = ipLocation.orEmpty(),
     replyToAuthor = replyToAuthor.orEmpty(),
     replyToContent = replyToContent.orEmpty(),
+    replyCount = replyCount,
+    replies = if (replies.isNullOrEmpty()) emptyList() else replies.map { it.toItem() },
 )
 
 /** A SettingsCore value (Boolean / Integer / String) as a [SettingValue]; null for anything else. */
