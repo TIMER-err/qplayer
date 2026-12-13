@@ -154,27 +154,44 @@ fun LyricQueuePanel(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                val actionBg = if (Ui.colors.dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f)
+                val locateEnabled = currentIndex >= 0
                 GlyphIconButton(
                     icon = "my_location",
                     onClick = {
                         val idx = bridge.playback.state.value.currentIndex
                         if (idx >= 0) scope.launch { listState.scrollToIndex(idx) }
                     },
-                    enabled = currentIndex >= 0,
+                    enabled = locateEnabled,
                     type = IconButtonType.Standard,
-                    contentColor = Ui.colors.textSecondary,
+                    width = 34.dp,
+                    height = 34.dp,
+                    iconSize = 18.dp,
+                    containerColor = if (locateEnabled) actionBg else Color.Transparent,
+                    contentColor = if (locateEnabled) Ui.colors.textPrimary else Color.Unspecified,
                 )
+                Spacer(Modifier.width(8.dp))
+                val clearEnabled = !empty
                 GlyphIconButton(
                     icon = "delete_sweep",
                     onClick = { clearOpen = true },
-                    enabled = !empty,
+                    enabled = clearEnabled,
                     type = IconButtonType.Standard,
-                    contentColor = Ui.colors.textSecondary,
+                    width = 34.dp,
+                    height = 34.dp,
+                    iconSize = 18.dp,
+                    containerColor = if (clearEnabled) actionBg else Color.Transparent,
+                    contentColor = if (clearEnabled) Ui.colors.textPrimary else Color.Unspecified,
                 )
+                Spacer(Modifier.width(8.dp))
                 GlyphIconButton(
                     icon = "close",
                     onClick = onDismiss,
-                    contentColor = Ui.colors.textSecondary,
+                    width = 34.dp,
+                    height = 34.dp,
+                    iconSize = 18.dp,
+                    containerColor = actionBg,
+                    contentColor = Ui.colors.textPrimary,
                 )
             }
 
@@ -194,7 +211,10 @@ fun LyricQueuePanel(
                         songs = queue,
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
-                        rowInset = 8.dp,
+                        rowInset = 12.dp,
+                        horizontalPadding = 16.dp,
+                        itemSpacing = 10.dp,
+                        cardStyle = true,
                         bottomContentInset = if (landscape) 20.dp else bottomInset + 20.dp,
                         removable = true,
                         reorderable = true,
