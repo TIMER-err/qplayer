@@ -145,8 +145,7 @@ fun LyricOverlay(
                 bridge.lyrics.setCoverMode(false)
             } else Modifier
             PlaybackCoverImage(
-                source = playback.coverPath.ifEmpty { playback.coverUrl },
-                playing = playback.playing,
+                playback = playback,
                 vinyl = vinyl,
                 lyricMotion = motion,
                 modifier = Modifier
@@ -441,8 +440,7 @@ private fun LandscapeChrome(
         Box(Modifier.align(Alignment.Center).width(colW).height(colH)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 PlaybackCoverImage(
-                    source = playback.coverPath.ifEmpty { playback.coverUrl },
-                    playing = playback.playing,
+                    playback = playback,
                     vinyl = vinyl,
                     lyricMotion = motion,
                     modifier = Modifier

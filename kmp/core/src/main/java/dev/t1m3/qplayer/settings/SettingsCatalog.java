@@ -290,6 +290,10 @@ public final class SettingsCatalog {
                         "settings.lyricProgressStyle.line")
                 .group("lyricDisplay")
                 .build());
+        out.add(SettingSpec.toggle("desktopDynamicArtwork", LYRIC, "settings.desktopDynamicArtwork.title", true)
+                .onlyOn(DESKTOP)
+                .group("lyricDisplay")
+                .build());
         out.add(SettingSpec.radio(BG_MODE_KEY, LYRIC, "settings.lyricBgMode.title", 0,
                         "settings.lyricBgMode.dynamic", "settings.lyricBgMode.static")
                 .desc("settings.lyricBgMode.desc")
