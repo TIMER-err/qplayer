@@ -179,7 +179,16 @@ class QPlayerKmpApplication : Application() {
         val updates = UpdateInstaller.updatesDir(this)
         Thread({
             Logger.info("updates cache: {} bytes before sweep", updates.walkBottomUp().filter { it.isFile }.sumOf { it.length() })
-            updates.deleteRecursively()
+            // Keep a finished APK that is still newer than this install, so a dismissed
+            // installer can be re-run without re-downloading; drop it once installed.
+            val apk = File(updates, "qplayer-update.apk")
+            if (UpdateInstaller.isNewerApk(this, apk)) {
+                updates.listFiles()?.forEach {
+                    if (it.name != apk.name && it.name != "qplayer-update.src") it.deleteRecursively()
+                }
+            } else {
+                updates.deleteRecursively()
+            }
             File(AppDirs.cacheDir().resolve("plugin-imports").toString()).deleteRecursively()
         }, "qplayer-sweep").start()
     }
