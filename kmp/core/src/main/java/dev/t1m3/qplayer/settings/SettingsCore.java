@@ -750,6 +750,9 @@ public final class SettingsCore implements LyricSettings {
      *  type it was first written with, so a setting that changed shape needs a new
      *  key seeded from the old one. */
     private void migrateLegacyKeys() {
+        if (SettingsCatalog.DESKTOP.equals(platform) && !store.has("desktopInterfaceMode") && store.getBool("desktopIosMode", false)) {
+            store.putInt("desktopInterfaceMode", 1);
+        }
         // "lyricBgStatic" (bool) -> "lyricBgMode" (0 dynamic / 1 static).
         if (!store.has(SettingsCatalog.BG_MODE_KEY) && store.getBool("lyricBgStatic", false)) {
             store.putInt(SettingsCatalog.BG_MODE_KEY, 1);

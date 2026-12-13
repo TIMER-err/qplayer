@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.draw
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -55,7 +56,7 @@ internal class LyricTransition(val motion: LyricMotion, val coverLayer: Graphics
     var coverTargetScale: () -> Float = { 1f }
     var coverTargetBlend by mutableStateOf<() -> Float>({ 1f })
     var barRadius by mutableStateOf(0.dp)
-    var barUsesGlass by mutableStateOf(false)
+    var barUsesBackdrop by mutableStateOf(false)
     private val sources = LyricPart.entries.map { LyricAnchor() }
     fun source(part: LyricPart): LyricAnchor = sources[part.ordinal]
     val fraction: Float get() = lyricEase(motion.slide)
@@ -213,33 +214,39 @@ private fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion, coverScal
     }
 }
 
-/** Crossfade the background only; the cover, lyrics and controls have their own motion. */
+/** Crossfade the background while the MiniPlayer capsule itself physically expands to full-screen. */
 @Composable
 internal fun Modifier.lyricBackdropTransition(): Modifier {
     val transition = LocalLyricTransition.current ?: return this
-    if (transition.barUsesGlass) {
-        // Leave the real glass and its sampled backdrop visible at the collapsed
-        // end rather than replacing them with a solid approximation.
-        return graphicsLayer {
-            alpha = transition.fraction
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-        }
-    }
     val barColor = Ui.colors.surfaceRaised
     return drawWithContent {
         val fraction = transition.fraction
-        if (fraction > 0f) drawContent()
-        // Tint the fluid background in place, without an offscreen crossfade.
-        if (fraction < 1f) drawRect(barColor, alpha = 1f - fraction)
+        // Expanding capsule starts with the MiniPlayer's paper/surface fill, then smoothly crossfades into the full playback backdrop.
+        val surfaceFade = 1f - fraction.reveal(0.10f, 0.56f)
+        if (surfaceFade > 0.005f) {
+            drawRect(barColor, alpha = surfaceFade)
+        }
+        val backdropReveal = fraction.reveal(0.06f, 0.58f)
+        if (backdropReveal > 0.005f) {
+            if (backdropReveal >= 0.999f) {
+                drawContent()
+            } else {
+                drawContent()
+                drawRect(barColor, alpha = (1f - backdropReveal) * 0.65f)
+            }
+        }
     }
 }
 
-/** Reveal the lyric scene inside the card expanding out of the placed bar. No viewport-sized saveLayer. */
+/** Reveal the lyric scene inside the expanding MiniPlayer capsule with a morphing surface + hairline frame. */
 @Composable
-internal fun Modifier.lyricContainer(motion: LyricMotion, viewport: LyricAnchor): Modifier {
+internal fun Modifier.lyricContainer(motion: LyricMotion, viewport: LyricAnchor, paintShell: Boolean = false): Modifier {
     val transition = LocalLyricTransition.current
+    val shellFill = Ui.colors.surfaceRaised
+    val shellBorder = Ui.colors.hairline
     return onPlaced(viewport::place).drawWithCache {
         val outline = Path()
+        val stroke = Stroke(width = 1.dp.toPx())
         onDrawWithContent {
             val p = lyricEase(motion.slide)
             if (p >= 1f) {
@@ -253,10 +260,25 @@ internal fun Modifier.lyricContainer(motion: LyricMotion, viewport: LyricAnchor)
                 } else {
                     val from = bar.translate(-root.topLeft)
                     val to = Rect(Offset.Zero, size)
+                    val current = lerp(from, to, p)
                     val radius = transition.barRadius.toPx() * (1f - p)
                     outline.rewind()
-                    outline.addRoundRect(RoundRect(lerp(from, to, p), CornerRadius(radius)))
-                    clipPath(outline) { this@onDrawWithContent.drawContent() }
+                    outline.addRoundRect(RoundRect(current, CornerRadius(radius)))
+                    clipPath(outline) {
+                        if (paintShell) {
+                            val shellAlpha = 1f - p.reveal(0.14f, 0.62f)
+                            if (shellAlpha > 0.005f) {
+                                drawRect(shellFill, alpha = shellAlpha)
+                            }
+                        }
+                        this@onDrawWithContent.drawContent()
+                    }
+                    if (paintShell) {
+                        val borderAlpha = 1f - p.reveal(0f, 0.52f)
+                        if (borderAlpha > 0.005f) {
+                            drawPath(outline, shellBorder.copy(alpha = borderAlpha), style = stroke)
+                        }
+                    }
                 }
             }
         }

@@ -93,7 +93,7 @@ fun MiuixButton(
         minWidth = 58.dp,
         minHeight = 40.dp,
         colors = colors,
-        insideMargin = PaddingValues(horizontal = if (type == ButtonType.Text) 12.dp else 16.dp, vertical = 13.dp),
+        insideMargin = PaddingValues(horizontal = if (type == ButtonType.Text) 12.dp else 16.dp, vertical = 9.dp),
         interactionSource = source,
         indication = null,
     ) {

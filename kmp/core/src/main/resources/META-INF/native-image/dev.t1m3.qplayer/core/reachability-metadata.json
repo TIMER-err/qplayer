@@ -1,5 +1,59 @@
 {
+  "reflection": [
+    {
+      "type": "dev.t1m3.qplayer.ai.AiPlaylistResult",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.AiPlaylistResult$Song",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.DailyVibeCuration$Catalog",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.DailyVibeCuration$Playlist",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.netease.dto.NeteaseSong",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.netease.dto.NeteaseSong$ArtistRef",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.AiConversationHistory$Archive",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.AiConversationHistory$Session",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.AiConversationHistory$Message",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    },
+    {
+      "type": "dev.t1m3.qplayer.ai.AiConversationHistory$Playlist",
+      "allDeclaredConstructors": true,
+      "allDeclaredFields": true
+    }
+  ],
   "resources": [
-    { "glob": "fonts/PingFangSC-*.otf.xz" }
+    {
+      "glob": "fonts/PingFangSC-*.otf.xz"
+    }
   ]
 }

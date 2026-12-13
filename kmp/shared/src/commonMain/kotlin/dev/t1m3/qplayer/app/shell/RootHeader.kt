@@ -65,6 +65,7 @@ fun RootHeader(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                LocalMusicAiEntry.current?.invoke(false)
                 if (system.temperaAvailable) {
                     val temperaLabel = bridge.text("settings.group.tempera")
                     GlyphIconButton(
@@ -101,3 +102,33 @@ fun RootHeader(
         }
     }
 }
+
+
+val LocalMusicAiEntry = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (Boolean) -> Unit)?> { null }
+
+val LocalDailyMusicPhrase = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
+
+val LocalHomeAiDailyShelf = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (androidx.compose.ui.unit.Dp) -> Unit)?> { null }
+
+val LocalHomeClaudeAlbumPosters = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (PageHost, androidx.compose.ui.unit.Dp) -> Unit)?> { null }
+
+val LocalHomeClaudePlaylistCard = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (dev.t1m3.qplayer.app.bridge.PlaylistItem, () -> Unit, androidx.compose.ui.Modifier) -> Unit)?> { null }
+
+val LocalAiDjPage = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (PageHost) -> Unit)?> { null }
+
+val LocalClaudeArtistPage = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (PageHost, androidx.compose.ui.Modifier) -> Unit)?> { null }
+
+/**
+ * 桌面端侧边栏向左平滑拓宽窗口控制器：
+ * - `begin(expand, deltaPx)` 在点击展开/收起时锁定窗口右边界基准；
+ * - `step(progress)` 随动画进度 `0f..1f` 逐帧同步窗口左缘与宽度（最大化或左缘无空间时自动跳过，由布局顺滑挤压主页面）。
+ */
+class SidebarWindowExpanderHost(
+    val begin: (expand: Boolean, deltaPx: Int) -> Unit,
+    val step: (progress: Float) -> Unit,
+)
+
+val LocalSidebarWindowExpander = androidx.compose.runtime.staticCompositionLocalOf<SidebarWindowExpanderHost?> { null }
+
+/** 将当前侧边栏右边界实时同步给宿主窗口标题栏，使高斯模糊严格只覆盖侧边栏及其正上方标题栏区域。 */
+val LocalSidebarRightReporter = androidx.compose.runtime.staticCompositionLocalOf<((androidx.compose.ui.unit.Dp) -> Unit)?> { null }

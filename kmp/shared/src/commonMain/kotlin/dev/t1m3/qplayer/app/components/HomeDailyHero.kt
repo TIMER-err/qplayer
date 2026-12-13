@@ -88,11 +88,17 @@ fun HomeDailyHero(
         val backX = frontX - cover * 0.62f
         val textWidth = maxOf(0.dp, backX - Ui.space4 - inset)
 
+        val claude = dev.t1m3.qplayer.app.LocalClaudeDesign.current
         Box(Modifier.fillMaxSize().background(colors.surfaceRaised, shape))
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
-                    listOf(colors.accentAlpha(if (colors.dark) 0.40f else 0.26f), colors.accentAlpha(0.03f)),
+                    listOf(
+                        if (claude) colors.brandAccent.copy(alpha = if (colors.dark) 0.14f else 0.09f)
+                        else colors.accentAlpha(if (colors.dark) 0.40f else 0.26f),
+                        if (claude) colors.brandAccent.copy(alpha = 0.01f)
+                        else colors.accentAlpha(0.03f),
+                    ),
                 ),
                 shape,
             ),
@@ -120,12 +126,12 @@ fun HomeDailyHero(
 
         Column(Modifier.offset(inset, inset).width(textWidth)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Glyph("today", size = 16.dp, color = colors.accent)
+                Glyph("today", size = 16.dp, color = colors.hint)
                 Spacer(Modifier.width(Ui.space1))
                 BasicText(
                     bridge.text("home.daily.date", today.month.number, today.day),
                     Modifier.weight(1f),
-                    style = uiText(Ui.textCaption, bold = true, color = colors.accent),
+                    style = uiText(Ui.textCaption, bold = true, color = colors.hint),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

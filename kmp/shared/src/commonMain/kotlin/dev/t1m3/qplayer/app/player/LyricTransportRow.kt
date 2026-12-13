@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.LocalClaudeDesign
 import dev.t1m3.qplayer.app.bridge.PlayMode
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.GlyphIconButton
@@ -23,6 +24,10 @@ import kotlin.math.roundToInt
 
 private val Fg = Color(0xFFFFFFFF)
 private val FgMuted = Color(0x8CFFFFFF)
+private val FgDisabled = Color(0x40FFFFFF)
+private val LightFg = Color(0xFF262420)
+private val LightFgMuted = Color(0x99262420)
+private val LightFgDisabled = Color(0x40262420)
 
 /** Half-row budget in side-button units: two side buttons plus half the 1.25× play button. */
 private const val Units = 2.625f
@@ -42,11 +47,26 @@ private fun lyricButtonSize(width: Dp): Dp {
  * overflow the row; the row is as tall as the play button.
  */
 @Composable
-fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: Dp = 18.dp) {
+fun LyricTransportRow(
+    bridge: PlayerBridge,
+    modifier: Modifier = Modifier,
+    gap: Dp = 18.dp,
+    lightChrome: Boolean = false,
+) {
     val playback by bridge.playback.state.collectAsState()
     val interactive = LocalLyricInteractive.current
+    val claudeMonochrome = LocalClaudeDesign.current
     val pausePop = rememberPop()
     val likePop = rememberPop()
+    val fg = if (lightChrome) LightFg else Fg
+    val fgMuted = if (lightChrome) LightFgMuted else FgMuted
+    val fgDisabled = if (lightChrome) LightFgDisabled else FgDisabled
+    val playIconColor = when {
+        claudeMonochrome && lightChrome -> Color(0xFFFFFFFF)
+        claudeMonochrome -> Color(0xFF141413)
+        lightChrome -> Color(0xFFEEE9DC)
+        else -> Color(0xE6000000)
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val w = maxWidth
         val btn = lyricButtonSize(w)
@@ -71,8 +91,8 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 type = IconButtonType.Filled,
                 width = play,
                 height = play,
-                containerColor = Fg,
-                contentColor = Color(0xE6000000),
+                containerColor = fg,
+                contentColor = playIconColor,
             )
             GlyphIconButton(
                 icon = "skip_previous",
@@ -81,7 +101,7 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 enabled = interactive,
                 width = btn,
                 height = btn,
-                contentColor = Fg,
+                contentColor = fg,
             )
             GlyphIconButton(
                 icon = "skip_next",
@@ -90,7 +110,7 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 enabled = interactive,
                 width = btn,
                 height = btn,
-                contentColor = Fg,
+                contentColor = fg,
             )
             // Sequential repeat is the resting state (muted); shuffle / repeat-one read as "on".
             GlyphIconButton(
@@ -104,7 +124,7 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 enabled = interactive,
                 width = btn,
                 height = btn,
-                contentColor = if (playback.playMode == PlayMode.LIST_LOOP) FgMuted else Fg,
+                contentColor = if (playback.playMode == PlayMode.LIST_LOOP) fgMuted else fg,
             )
             GlyphIconButton(
                 icon = if (playback.currentLiked) "favorite" else "favorite_border",
@@ -121,9 +141,9 @@ fun LyricTransportRow(bridge: PlayerBridge, modifier: Modifier = Modifier, gap: 
                 width = btn,
                 height = btn,
                 contentColor = when {
-                    !playback.currentLikeable -> Color(0x40FFFFFF)
-                    playback.currentLiked -> Ui.colors.like
-                    else -> FgMuted
+                    !playback.currentLikeable -> fgDisabled
+                    playback.currentLiked -> if (claudeMonochrome) fg else Ui.colors.like
+                    else -> fgMuted
                 },
             )
         }

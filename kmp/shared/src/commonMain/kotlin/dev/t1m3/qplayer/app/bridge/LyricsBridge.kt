@@ -89,6 +89,9 @@ interface LyricsBridge {
     /** Opens the current track's artist (the lyric page artist link). */
     fun openPlayingArtist()
 
+    /** Opens the current track's album (the lyric page title link). */
+    fun openPlayingAlbum()
+
     fun setSongCommentsPanelOpen(open: Boolean)
     fun setSongCommentsSort(sort: String)
     fun reloadSongComments()

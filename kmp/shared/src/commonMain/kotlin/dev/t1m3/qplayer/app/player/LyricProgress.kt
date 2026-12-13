@@ -44,6 +44,8 @@ import kotlin.math.sin
 
 private val TrackColor = Color(0x33FFFFFF)
 private val ActiveColor = Color(0xF2FFFFFF)
+private val LightTrackColor = Color(0x2E262420)
+private val LightActiveColor = Color(0xE6262420)
 private const val TwoPi = (2 * PI).toFloat()
 
 /** One indeterminate bar of the straight style, as fractions of the track width. */
@@ -80,6 +82,7 @@ fun LyricProgress(
     modifier: Modifier = Modifier,
     seekSlop: Dp = 0.dp,
     onSeek: ((Float) -> Unit)? = null,
+    lightChrome: Boolean = false,
 ) {
     val target = value.coerceIn(0f, 1f)
     val indeterminateNow by rememberUpdatedState(indeterminate)
@@ -191,36 +194,51 @@ fun LyricProgress(
             }
         }
     }
+    val trackColor = if (lightChrome) LightTrackColor else TrackColor
+    val activeColor = if (lightChrome) LightActiveColor else ActiveColor
     Box(modifier.then(input).padding(vertical = seekSlop)) {
         Canvas(Modifier.fillMaxWidth().height(if (wavy) 16.dp else 4.dp)) {
             if (wavy) {
-                drawWavy(display, wavyIndet, phase)
+                drawWavy(display, wavyIndet, phase, trackColor, activeColor)
             } else {
-                drawStraight(display, straightIndet, bar1, bar2)
+                drawStraight(display, straightIndet, bar1, bar2, trackColor, activeColor)
             }
         }
     }
 }
 
-private fun DrawScope.drawStraight(display: Float, indet: Boolean, bar1: SweepBar, bar2: SweepBar) {
+private fun DrawScope.drawStraight(
+    display: Float,
+    indet: Boolean,
+    bar1: SweepBar,
+    bar2: SweepBar,
+    trackColor: Color,
+    activeColor: Color,
+) {
     val w = size.width
     val h = size.height
     val r = CornerRadius(h / 2)
-    drawRoundRect(TrackColor, cornerRadius = r)
+    drawRoundRect(trackColor, cornerRadius = r)
     val track = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, r)) }
     clipPath(track) {
         if (!indet) {
-            drawRoundRect(ActiveColor, size = Size(w * display, h), cornerRadius = r)
+            drawRoundRect(activeColor, size = Size(w * display, h), cornerRadius = r)
         } else {
             for (bar in arrayOf(bar1, bar2)) {
                 if (bar.width <= 0f) continue
-                drawRoundRect(ActiveColor, Offset(bar.x * w, 0f), Size(bar.width * w, h), r)
+                drawRoundRect(activeColor, Offset(bar.x * w, 0f), Size(bar.width * w, h), r)
             }
         }
     }
 }
 
-private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
+private fun DrawScope.drawWavy(
+    display: Float,
+    indet: Boolean,
+    phase: Float,
+    trackColor: Color,
+    activeColor: Color,
+) {
     val dp = 1.dp.toPx()
     val lw = 4 * dp
     val cy = size.height / 2
@@ -247,7 +265,7 @@ private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
         return path
     }
 
-    drawPath(wave(x0, x1, exactEnd = false, inclusive = true), TrackColor, style = stroke)
+    drawPath(wave(x0, x1, exactEnd = false, inclusive = true), trackColor, style = stroke)
     if (indet) {
         val progress = (phase % TwoPi) / TwoPi
         val span = x1 - x0
@@ -255,9 +273,9 @@ private fun DrawScope.drawWavy(display: Float, indet: Boolean, phase: Float) {
         val startX = x0 + (span + barWidth) * progress - barWidth
         val endX = startX + barWidth
         val firstX = x0 + maxOf(0f, ceil((startX - x0) / step)) * step
-        drawPath(wave(firstX, minOf(x1, endX), exactEnd = false, inclusive = true), ActiveColor, style = stroke)
+        drawPath(wave(firstX, minOf(x1, endX), exactEnd = false, inclusive = true), activeColor, style = stroke)
     } else {
         val endX = x0 + (x1 - x0) * display.coerceIn(0f, 1f)
-        drawPath(wave(x0, endX, exactEnd = true, inclusive = false), ActiveColor, style = stroke)
+        drawPath(wave(x0, endX, exactEnd = true, inclusive = false), activeColor, style = stroke)
     }
 }

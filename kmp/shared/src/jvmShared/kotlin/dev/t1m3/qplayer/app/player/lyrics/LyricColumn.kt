@@ -39,8 +39,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toIntSize
+import dev.t1m3.qplayer.app.LocalClaudeDesign
 import dev.t1m3.qplayer.app.LyricRenderTimeline
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
+import dev.t1m3.qplayer.app.design.LocalUiFontFamily
 import dev.t1m3.qplayer.app.lyricFontWeight
 import dev.t1m3.qplayer.app.bridge.SettingsState
 import dev.t1m3.qplayer.app.player.LyricMotion
@@ -76,7 +78,7 @@ internal fun LyricColumn(
     val ink = remember(measurer) { LyricInk(measurer) }
     DisposableEffect(ink) { onDispose { ink.close() } }
     LaunchedEffect(ink) { ink.prepareShader() }
-    val family = LocalLyricFontFamily.current
+    val family = if (LocalClaudeDesign.current) LocalUiFontFamily.current else LocalLyricFontFamily.current
     val weight = lyricFontWeight(settings.int("lyricFontWeight", 2))
     val zoom = !settings.has("lyricScale") || settings.bool("lyricScale")
     val pointSize = settings.int("lyricFontSize", 28)

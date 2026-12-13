@@ -5,12 +5,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
+import dev.t1m3.qplayer.app.design.LocalNativeTextClipboard
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -18,9 +20,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -47,7 +52,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * [onAccepted].
  */
 @Composable
-internal fun DialogTextField(
+fun DialogTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -57,12 +62,15 @@ internal fun DialogTextField(
     isPassword: Boolean = false,
     errorText: String = "",
     enabled: Boolean = true,
+    allowPasteButton: Boolean = false,
     onAccepted: () -> Unit = {},
 ) {
     val scheme = MiuixTheme.colorScheme
+    val clipboard = LocalNativeTextClipboard.current
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     var passwordVisible by remember { mutableStateOf(false) }
+    var selectAllPending by remember { mutableStateOf(false) }
     val error = errorText.isNotEmpty()
     val shape = RoundedCornerShape(16.dp)
     val border = when {
@@ -76,19 +84,54 @@ internal fun DialogTextField(
         value.isNotEmpty() && enabled -> "clear"
         else -> ""
     }
+    val showPaste = allowPasteButton && enabled && clipboard != null
+    fun pasteFromClipboard(replaceAll: Boolean) {
+        val raw = clipboard?.getText() ?: return
+        val clean = raw.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+        onValueChange(if (replaceAll || value.isEmpty()) clean else value + clean)
+        selectAllPending = false
+    }
     Column(modifier.fillMaxWidth()) {
         TextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = {
+                selectAllPending = false
+                onValueChange(it)
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .then(border)
-                .onPreviewKeyEvent {
-                    if (it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter)) {
-                        onAccepted()
-                        true
-                    } else {
-                        false
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val mod = ev.isCtrlPressed || ev.isMetaPressed
+                    when {
+                        ev.key == Key.Enter || ev.key == Key.NumPadEnter -> {
+                            selectAllPending = false
+                            onAccepted()
+                            true
+                        }
+                        mod && ev.key == Key.A -> {
+                            selectAllPending = true
+                            false
+                        }
+                        mod && ev.key == Key.V && enabled && clipboard != null -> {
+                            pasteFromClipboard(replaceAll = selectAllPending)
+                            true
+                        }
+                        mod && ev.key == Key.C && clipboard != null && (!isPassword || passwordVisible) -> {
+                            if (value.isNotEmpty()) clipboard.setText(value)
+                            true
+                        }
+                        mod && ev.key == Key.X && enabled && clipboard != null && (!isPassword || passwordVisible) -> {
+                            if (value.isNotEmpty()) clipboard.setText(value)
+                            onValueChange("")
+                            selectAllPending = false
+                            true
+                        }
+                        else -> {
+                            if (!mod) selectAllPending = false
+                            false
+                        }
                     }
                 },
             colors = TextFieldDefaults.textFieldColors(
@@ -113,28 +156,45 @@ internal fun DialogTextField(
                     }
                 }
             },
-            trailingIcon = if (action.isEmpty()) null else {
+            trailingIcon = if (action.isEmpty() && !showPaste) null else {
                 {
-                    GlyphIconButton(
-                        icon = when (action) {
-                            "password" -> if (passwordVisible) "visibility_off" else "visibility"
-                            "error" -> "error"
-                            else -> "close"
-                        },
-                        onClick = {
-                            when (action) {
-                                "password" -> passwordVisible = !passwordVisible
-                                "clear" -> onValueChange("")
-                            }
-                        },
-                        modifier = Modifier.padding(end = 4.dp),
-                        enabled = enabled && action != "error",
-                        contentColor = when {
-                            action == "error" -> scheme.error
-                            enabled -> scheme.onSurface
-                            else -> scheme.disabledOnSecondaryVariant
-                        },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+                        if (showPaste) {
+                            GlyphIconButton(
+                                icon = "content_paste",
+                                onClick = { pasteFromClipboard(replaceAll = true) },
+                                enabled = enabled,
+                                width = 34.dp,
+                                height = 34.dp,
+                                iconSize = 18.dp,
+                                contentColor = scheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        if (action.isNotEmpty()) {
+                            GlyphIconButton(
+                                icon = when (action) {
+                                    "password" -> if (passwordVisible) "visibility_off" else "visibility"
+                                    "error" -> "error"
+                                    else -> "close"
+                                },
+                                onClick = {
+                                    when (action) {
+                                        "password" -> passwordVisible = !passwordVisible
+                                        "clear" -> onValueChange("")
+                                    }
+                                },
+                                enabled = enabled && action != "error",
+                                width = 36.dp,
+                                height = 36.dp,
+                                iconSize = 20.dp,
+                                contentColor = when {
+                                    action == "error" -> scheme.error
+                                    enabled -> scheme.onSurface
+                                    else -> scheme.disabledOnSecondaryVariant
+                                },
+                            )
+                        }
+                    }
                 }
             },
             visualTransformation = if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None,

@@ -27,12 +27,27 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val GlassShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.22f))
 private val GaussianBlurShadow = Shadow(radius = 8.dp, color = Color.Black.copy(alpha = 0.12f))
 
+/** Sample the page into the capsule and blur only that layer, below the transport controls. */
+@Composable
+internal fun Modifier.playbackBlur(backdrop: Backdrop, shape: Shape): Modifier {
+    val colors = Ui.colors
+    val tint = colors.surfaceRaised.copy(alpha = if (colors.dark) 0.62f else 0.72f)
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = { blur(18.dp.toPx()) },
+        highlight = { null },
+        onDrawSurface = { drawRect(tint) },
+    )
+}
+
 @Composable
 internal fun Modifier.playbackGlass(
     backdrop: Backdrop?,
     shape: Shape,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     glassEffectStyle: Int = 0,
+    corner: androidx.compose.ui.unit.Dp? = null,
 ): Modifier {
     val surface = MiuixTheme.colorScheme.surfaceContainer
     if (backdrop == null || !isRuntimeShaderSupported()) return background(surface, shape)
@@ -68,7 +83,7 @@ internal fun Modifier.playbackGlass(
                 blur(48.dp.toPx())
             } else {
                 blur(4.dp.toPx())
-                capsuleLens(refraction)
+                capsuleLens(refraction, cornerRadius = corner?.toPx())
             }
         },
         layerBlock = layerBlock,
@@ -83,6 +98,7 @@ internal fun BackdropEffectScope.capsuleLens(
     amount: Float = height,
     depth: Boolean = false,
     dispersion: Float = 0f,
+    cornerRadius: Float? = null,
 ) {
     if (size.isEmpty() || height <= 0f || amount <= 0f) return
     padding = maxOf(padding, amount)
@@ -90,7 +106,7 @@ internal fun BackdropEffectScope.capsuleLens(
     runtimeShaderEffect("QPlayerCapsuleLens", CapsuleLens, "content") {
         setFloatUniform("halfSize", size.width * 0.5f / scale, size.height * 0.5f / scale)
         setFloatUniform("padding", padding / scale)
-        setFloatUniform("radius", size.minDimension * 0.5f / scale)
+        setFloatUniform("radius", (cornerRadius ?: (size.minDimension * .5f)) / scale)
         setFloatUniform("refractionHeight", height / scale)
         setFloatUniform("refractionAmount", amount / scale)
         setFloatUniform("depthEffect", if (depth) 1f else 0f)

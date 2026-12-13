@@ -1,5 +1,7 @@
 package dev.t1m3.qplayer.app.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +19,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.t1m3.qplayer.app.design.BasicText
+import dev.t1m3.qplayer.app.design.Glyph
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +63,7 @@ import dev.t1m3.qplayer.app.components.MarqueeText
 import dev.t1m3.qplayer.app.components.pop
 import dev.t1m3.qplayer.app.components.rememberPop
 import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.design.playbackBlur
 import dev.t1m3.qplayer.app.design.playbackGlass
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.PageHost
@@ -68,9 +80,12 @@ private val WideMin: Dp = 720.dp
 /** Width the queue button claims at the far right (`queueSlot`). */
 private val QueueSlot: Dp = 44.dp
 
-/** The MiniPlayer's own height for a bar [width]: the compact glass pill is 80, every other bar 76. */
-fun miniPlayerHeight(width: Dp, liquidGlass: Boolean): Dp =
-    if (liquidGlass && width < WideMin) 80.dp else Ui.playerBarHeight
+/** Desktop uses a 56 dp capsule; the mobile transport keeps its own compact / wide height. */
+fun miniPlayerHeight(width: Dp, liquidGlass: Boolean, desktop: Boolean = false): Dp = when {
+    desktop -> 56.dp
+    liquidGlass && width < WideMin -> 80.dp
+    else -> Ui.playerBarHeight
+}
 
 /**
  * QML `onSurfaceVariantColor`, the muted tint of the bar's like and play-mode buttons.
@@ -156,6 +171,7 @@ internal fun MiniPlayer(
     val settings by bridge.settings.state.collectAsState()
     val system by bridge.system.state.collectAsState()
     val desktopVolume = system.isDesktop
+    val playButtonType = if (desktopVolume && settings.int("desktopInterfaceMode") == 1) IconButtonType.Standard else IconButtonType.Filled
 
     val target = if (playback.durationMs > 0) {
         (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
@@ -174,9 +190,9 @@ internal fun MiniPlayer(
 
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val w = maxWidth
-        val wide = w >= WideMin
+        val wide = w >= if (desktopVolume) 560.dp else WideMin
         val glassCompact = liquidGlass && !wide
-        val h = miniPlayerHeight(w, liquidGlass)
+        val h = miniPlayerHeight(w, liquidGlass, desktopVolume)
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
@@ -195,7 +211,7 @@ internal fun MiniPlayer(
                 .clickable(interactionSource = null, indication = null, onClick = onLyricsRequested),
         ) {
             // ---- cover --------------------------------------------------------
-            val coverSize = if (glassCompact) 60.dp else if (wide) 52.dp else 48.dp
+            val coverSize = if (desktopVolume) 36.dp else if (glassCompact) 60.dp else if (wide) 52.dp else 48.dp
             val coverY = (h - coverSize) / 2
             val coverX = if (liquidGlass) coverY else 12.dp
             val coverRadius = if (liquidGlass) coverSize / 2 else Ui.radiusSm
@@ -222,9 +238,11 @@ internal fun MiniPlayer(
 
             // ---- compact / glass transport ---------------------------------------
             val showLike = w >= (if (desktopVolume) 380.dp else 280.dp) + QueueSlot
-            val clusterW = (if (desktopVolume) 40.dp else 0.dp) + (if (showLike) 40.dp else 0.dp) + 44.dp + 40.dp + 8.dp
+            val compactPlayW = 46.dp
+            val compactPlayH = 32.dp
+            val clusterW = (if (desktopVolume) 40.dp else 0.dp) + (if (showLike) 40.dp else 0.dp) + compactPlayW + 40.dp + 12.dp
             val clusterX = w - clusterW - 6.dp - QueueSlot
-            val clusterY = (h - 44.dp) / 2
+            val clusterY = if (desktopVolume && !wide && !liquidGlass) 1.dp else (h - 44.dp) / 2
             val compactLikePop = rememberPop()
             val compactPlayPop = rememberPop()
             if (!wide) {
@@ -256,17 +274,19 @@ internal fun MiniPlayer(
                         contentColor = if (playback.currentLiked) Ui.colors.like else onSurfaceVariantColor,
                     )
                 }
-                GlyphIconButton(
-                    icon = if (playback.playing) "pause" else "play_arrow",
+                MiniPlayerPlayPillButton(
+                    playing = playback.playing,
                     onClick = {
                         compactPlayPop.play(0.86f)
                         bridge.playback.toggle()
                     },
-                    modifier = Modifier.offset(clusterX + clusterW - 92.dp, clusterY)
-                        .lyricSource(LyricPart.Play).pop(compactPlayPop),
-                    type = IconButtonType.Filled,
-                    width = 44.dp,
-                    height = 44.dp,
+                    width = compactPlayW,
+                    height = compactPlayH,
+                    iconSize = 20.dp,
+                    modifier = Modifier
+                        .offset(clusterX + clusterW - 44.dp - compactPlayW - 4.dp, clusterY + (44.dp - compactPlayH) / 2)
+                        .lyricSource(LyricPart.Play)
+                        .pop(compactPlayPop),
                 )
                 GlyphIconButton(
                     icon = "skip_next",
@@ -298,6 +318,7 @@ internal fun MiniPlayer(
                     sweeping = sweeping,
                     onSeek = ::seekTo,
                     host = host,
+                    playButtonType = playButtonType,
                     modifier = Modifier.offset(wideX, 0.dp),
                 )
                 if (desktopVolume) {
@@ -318,7 +339,7 @@ internal fun MiniPlayer(
             GlyphIconButton(
                 icon = "queue_music",
                 onClick = onQueueRequested,
-                modifier = Modifier.offset(w - 40.dp - (if (wide) 12.dp else 6.dp), (h - 44.dp) / 2 + 2.dp).miniPlayerFade(),
+                modifier = Modifier.offset(w - 40.dp - (if (wide) 12.dp else 6.dp), clusterY + 2.dp).miniPlayerFade(),
             )
 
             // ---- title / artist ----------------------------------------------------
@@ -359,16 +380,26 @@ internal fun MiniPlayer(
 internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifier: Modifier, glassEffectStyle: Int = 0) {
     val transition = LocalLyricTransition.current
     BoxWithConstraints(modifier) {
-        val radius = if (liquidGlass) maxHeight / 2 else Ui.radiusLg
+        val radius = if (backdrop != null || liquidGlass) maxHeight / 2 else Ui.radiusLg
         val shape = remember(radius) { RoundedCornerShape(radius) }
         if (transition != null) SideEffect {
             transition.barRadius = radius
-            transition.barUsesGlass = liquidGlass && backdrop != null
+            transition.barUsesBackdrop = backdrop != null
         }
-        val surface = if (liquidGlass) Modifier.playbackGlass(backdrop, shape, glassEffectStyle = glassEffectStyle) else Modifier
-            .background(Ui.colors.surfaceRaised, shape)
-            .border(1.dp, Ui.colors.hairline, shape)
-        Box(Modifier.matchParentSize().then(surface))
+        val surface = when {
+            liquidGlass -> Modifier.playbackGlass(backdrop, shape, glassEffectStyle = glassEffectStyle)
+            backdrop != null -> Modifier.playbackBlur(backdrop, shape).border(1.dp, Ui.colors.hairline, shape)
+            else -> Modifier.background(Ui.colors.surfaceRaised, shape).border(1.dp, Ui.colors.hairline, shape)
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val f = transition?.fraction ?: 0f
+                    alpha = 1f - f.reveal(0f, 0.14f)
+                }
+                .then(surface),
+        )
     }
 }
 
@@ -404,6 +435,7 @@ private fun WideTransport(
     sweeping: Boolean,
     onSeek: (Float) -> Unit,
     host: PageHost,
+    playButtonType: IconButtonType,
     modifier: Modifier,
 ) {
     val bridge = host.bridge
@@ -412,8 +444,19 @@ private fun WideTransport(
     val playPop = rememberPop()
     val likePop = rememberPop()
     Box(modifier.width(width).height(height)) {
-        // play mode, prev, play (44), next, like at spacing 6 → 228 wide
-        val rowX = (width - 228.dp) / 2
+        val shortBar = height == 56.dp
+        val buttonSize = if (shortBar) 28.dp else 40.dp
+        val playW = if (shortBar) 42.dp else 52.dp
+        val playH = if (shortBar) 27.dp else 36.dp
+        val iconSize = if (shortBar) 17.dp else 22.dp
+        val gap = 6.dp
+        val step = buttonSize + gap
+        val totalW = buttonSize * 4 + playW + gap * 4
+        val rowX = (width - totalW) / 2
+        val playY = if (shortBar) 7.5.dp else 8.dp
+        val buttonY = playY + (playH - buttonSize) / 2
+        val progressH = if (shortBar) 12.dp else 16.dp
+        val progressY = if (shortBar) (height - 6.dp - progressH) else (height - 24.dp)
         GlyphIconButton(
             icon = when (playback.playMode) {
                 PlayMode.SHUFFLE -> "shuffle"
@@ -421,29 +464,32 @@ private fun WideTransport(
                 else -> "repeat"
             },
             onClick = bridge.playback::cyclePlayMode,
-            modifier = Modifier.offset(rowX, 8.dp).lyricSource(LyricPart.Mode),
+            width = buttonSize, height = buttonSize, iconSize = iconSize,
+            modifier = Modifier.offset(rowX, buttonY).lyricSource(LyricPart.Mode),
             contentColor = onSurfaceVariantColor,
         )
         GlyphIconButton(
             icon = "skip_previous",
             onClick = bridge.playback::prev,
-            modifier = Modifier.offset(rowX + 46.dp, 8.dp).lyricSource(LyricPart.Previous),
+            width = buttonSize, height = buttonSize, iconSize = iconSize,
+            modifier = Modifier.offset(rowX + step, buttonY).lyricSource(LyricPart.Previous),
         )
-        GlyphIconButton(
-            icon = if (playback.playing) "pause" else "play_arrow",
+        MiniPlayerPlayPillButton(
+            playing = playback.playing,
             onClick = {
                 playPop.play(0.86f)
                 bridge.playback.toggle()
             },
-            modifier = Modifier.offset(rowX + 92.dp, 6.dp).lyricSource(LyricPart.Play).pop(playPop),
-            type = IconButtonType.Filled,
-            width = 44.dp,
-            height = 44.dp,
+            width = playW,
+            height = playH,
+            iconSize = iconSize,
+            modifier = Modifier.offset(rowX + step * 2, playY).lyricSource(LyricPart.Play).pop(playPop),
         )
         GlyphIconButton(
             icon = "skip_next",
             onClick = bridge.playback::next,
-            modifier = Modifier.offset(rowX + 142.dp, 8.dp).lyricSource(LyricPart.Next),
+            width = buttonSize, height = buttonSize, iconSize = iconSize,
+            modifier = Modifier.offset(rowX + step * 2 + playW + gap, buttonY).lyricSource(LyricPart.Next),
         )
         GlyphIconButton(
             icon = if (playback.currentLiked) "favorite" else "favorite_border",
@@ -452,32 +498,34 @@ private fun WideTransport(
                 bridge.playback.toggleLike()
             },
             modifier = Modifier
-                .offset(rowX + 188.dp, 8.dp)
+                .offset(rowX + step * 3 + playW + gap, buttonY)
                 .lyricSource(LyricPart.Like)
                 .swallowPresses(!playback.currentLikeable)
                 .pop(likePop),
+            width = buttonSize, height = buttonSize, iconSize = iconSize,
             enabled = playback.currentLikeable,
             contentColor = if (playback.currentLiked) Ui.colors.like else onSurfaceVariantColor,
         )
 
         val timeStyle = uiText(Ui.textMicro, color = Ui.colors.textTertiary)
-        Box(Modifier.offset(0.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
+        Box(Modifier.offset(0.dp, progressY).width(44.dp).height(progressH).miniPlayerFade(), contentAlignment = Alignment.CenterEnd) {
             BasicText(
                 text = Ui.formatTime(scrub?.let { (it * playback.durationMs).toLong() } ?: playback.positionMs),
                 style = timeStyle.copy(textAlign = TextAlign.End),
+                softWrap = false,
                 maxLines = 1,
             )
         }
         SeekBar(
             value = target * progress.settled,
             onSeek = onSeek,
-            modifier = Modifier.offset(52.dp, 52.dp).width(width - 104.dp).height(16.dp).miniPlayerFade(),
+            modifier = Modifier.offset(50.dp, progressY).width((width - 100.dp).coerceAtLeast(0.dp)).height(progressH).miniPlayerFade(),
             sweeping = sweeping,
             sweepPhase = { progress.phase },
             onScrub = { scrub = it },
         )
-        Box(Modifier.offset(width - 44.dp, 52.dp).width(44.dp).height(16.dp).miniPlayerFade(), contentAlignment = androidx.compose.ui.Alignment.CenterStart) {
-            BasicText(text = Ui.formatTime(playback.durationMs), style = timeStyle, maxLines = 1)
+        Box(Modifier.offset(width - 44.dp, progressY).width(44.dp).height(progressH).miniPlayerFade(), contentAlignment = Alignment.CenterStart) {
+            BasicText(text = Ui.formatTime(playback.durationMs), style = timeStyle, softWrap = false, maxLines = 1)
         }
     }
 }
@@ -542,5 +590,58 @@ private fun ProgressRing(
                 style = arcStroke,
             )
         }
+    }
+}
+
+/**
+ * MiniPlayer 圆扁胶囊形播放/暂停按钮（图三背景色 #E8E6DC + 图四圆扁形）：
+ * - 默认态：暖石米色背景 (#E8E6DC) + 纯黑图标 (#141413)；
+ * - 悬停态：纯黑背景 (#141413) + 纯白图标 (#FFFFFF)。
+ */
+@Composable
+private fun MiniPlayerPlayPillButton(
+    playing: Boolean,
+    onClick: () -> Unit,
+    width: Dp,
+    height: Dp,
+    iconSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val dark = Ui.colors.dark
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val bg by animateColorAsState(
+        targetValue = if (hovered) Color(0xFF141413) else Color(0xFFE8E6DC),
+        animationSpec = tween(160),
+    )
+    val border by animateColorAsState(
+        targetValue = when {
+            hovered && dark -> Color(0xFF4C4B44)
+            hovered -> Color(0xFF141413)
+            else -> Color(0xFFDEDCD1)
+        },
+        animationSpec = tween(160),
+    )
+    val iconColor by animateColorAsState(
+        targetValue = if (hovered) Color(0xFFFFFFFF) else Color(0xFF141413),
+        animationSpec = tween(160),
+    )
+
+    Box(
+        modifier = modifier
+            .size(width, height)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, border, CircleShape)
+            .hoverable(hover)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(interactionSource = hover, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(
+            name = if (playing) "pause" else "play_arrow",
+            size = iconSize,
+            color = iconColor,
+        )
     }
 }
