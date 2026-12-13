@@ -37,6 +37,23 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+val motionDecoder = configurations.create("motionDecoder")
+val windowsHost = System.getProperty("os.name").startsWith("Windows")
+val armHost = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+val decoderPlatform = when {
+    windowsHost -> if (armHost) "win-arm64" else "win64"
+    macOs -> if (armHost) "osxm1" else "osx64"
+    else -> if (armHost) "linux-arm64" else "linux64"
+}
+dependencies.add(motionDecoder.name, "ws.schild:jave-nativebin-$decoderPlatform:4.2.0@jar")
+tasks.processResources {
+    from({ zipTree(motionDecoder.singleFile) }) {
+        include("**/ffmpeg-*")
+        eachFile { path = "motion-decoder/" + if (windowsHost) "ffmpeg.exe" else "ffmpeg" }
+        includeEmptyDirs = false
+    }
+}
+
 // Build-only generator for the GraalVM metadata of our own dynamic interop (Gson
 // models, JNA, jaudiotagger, Rhino); its output joins the main resources.
 val nativeMetadata: SourceSet = sourceSets.create("nativeMetadata")

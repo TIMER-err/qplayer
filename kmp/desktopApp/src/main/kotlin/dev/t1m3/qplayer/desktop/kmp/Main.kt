@@ -304,6 +304,9 @@ fun main(args: Array<String>) {
                 },
             ) { file, weight -> Font(file, weight) }
             CompositionLocalProvider(
+                dev.t1m3.qplayer.app.player.LocalMotionArtwork provides if (!lyricSettings.has("desktopDynamicArtwork") || lyricSettings.bool("desktopDynamicArtwork")) {
+                    { state, mod -> dev.t1m3.qplayer.desktop.kmp.artwork.DesktopMotionCover(state, mod) }
+                } else null,
                 LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
                 LocalLyricFontFamily provides lyricFont,
                 LocalMiuixMenuVisibility provides keys.onMenuVisibilityChanged,

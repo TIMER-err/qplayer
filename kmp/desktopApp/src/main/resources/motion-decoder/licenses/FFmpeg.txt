@@ -1,0 +1,8 @@
+QPlayer uses FFmpeg as a separate program to decode silent album artwork.
+This distribution includes the unmodified executable from the platform-specific
+ws.schild:jave-nativebin artifact, version 4.2.0 (JAVE2).
+FFmpeg is Copyright the FFmpeg developers, licensed under GPL version 3 or later
+for this build. See COPYING and the executable's -L and -buildconf output.
+Upstream source and build information:
+https://ffmpeg.org/download.html
+https://github.com/a-schild/jave2
