@@ -460,6 +460,7 @@ public final class PlayerController {
     public final Property<Long> playingArtistId = new Property<>(0L);
     public final Property<String> playingArtistIdsCsv = new Property<>("");
     public final Property<String> playingArtistNamesCsv = new Property<>("");
+    public final Property<String> playingAlbumMediaId = new Property<>("");
     public final Property<String> album = new Property<>("");
     public final Property<String> coverUrl = new Property<>("");
     /** Absolute path to the current track's cover in the disk cache, or "" when not
@@ -742,6 +743,7 @@ public final class PlayerController {
     /** Guards the picker's background avatar fetch (below) against a newer
      *  "查看歌手" click superseding a slower, still-in-flight older one. */
     private volatile long songArtistPickerRevision;
+    private volatile long playingAlbumRevision;
     /** Mirrors Main.qml's `app.wide` (width >= 600) -- QML pushes this over on
      *  every change (and once at startup) since Java has no window-layout
      *  awareness of its own. Read by {@link #gridCoverSize()} to pick a
@@ -4328,6 +4330,7 @@ public final class PlayerController {
         t.artistIdsCsv = src.artistIdsCsv;
         t.artistNamesCsv = src.artistNamesCsv;
         t.album = src.album;
+        t.albumMediaId = src.albumMediaId;
         t.durationMs = src.durationMs;
         t.coverUrl = src.coverUrl;
         t.coverThumbPath = src.coverThumbPath;
@@ -4571,6 +4574,7 @@ public final class PlayerController {
         t.artistIdsCsv = src.artistIdsCsv;
         t.artistNamesCsv = src.artistNamesCsv;
         t.album = src.album;
+        t.albumMediaId = src.albumMediaId;
         t.coverUrl = src.coverUrl;
         t.coverThumbPath = src.coverThumbPath != null ? src.coverThumbPath
                 : NeteaseClient.thumbUrl(src.coverUrl);
@@ -4717,6 +4721,131 @@ public final class PlayerController {
             publishOpenLocalPlaylist();
         }
         return saveLocalPlaylists();
+    }
+
+    public List<Track> djCollectionSamples() {
+        List<Track> samples = new ArrayList<>();
+        for (LocalPlaylistStore.Summary summary : localPlaylistStore.summaries()) {
+            LocalPlaylist playlist = localPlaylistStore.get(summary.id);
+            if (playlist == null) continue;
+            for (int i = 0; i < Math.min(8, playlist.tracks.size()); i++) samples.add(playlist.tracks.get(i).toTrack());
+            if (samples.size() >= 64) break;
+        }
+        return samples;
+    }
+
+    /** Search without replacing the search page or its cursors. Called on the owner thread. */
+    public CompletableFuture<List<Track>> searchForDj(String query) {
+        List<CompletableFuture<List<Track>>> requests = new ArrayList<>();
+        for (PluginManifest manifest : pluginManager.enabledProviders()) {
+            if (!manifest.capabilitySet().contains(ProviderCapability.SEARCH_SONGS)) continue;
+            requests.add(pluginProviders.searchSongs(manifest.id, query, "", 8).thenApply(page -> {
+                List<Track> result = new ArrayList<>();
+                if (page != null && page.items != null) for (Song song : page.items) {
+                    if (song.playable && !song.restricted) result.add(toTrackPlugin(song));
+                }
+                return result;
+            }).exceptionally(error -> Collections.emptyList()));
+        }
+        return CompletableFuture.allOf(requests.toArray(new CompletableFuture<?>[0])).thenApply(done -> {
+            List<Track> result = new ArrayList<>();
+            for (CompletableFuture<List<Track>> request : requests) result.addAll(request.join());
+            return result;
+        });
+    }
+
+    public void playDjSelection(List<Track> songs, int index) {
+        playQueue(new ArrayList<>(songs), index);
+    }
+
+    /** Fetch a plugin playlist without mutating the currently open playlist page. */
+    public CompletableFuture<dev.t1m3.qplayer.media.Playlist> fetchPluginPlaylist(String mediaId) {
+        if (mediaId == null || mediaId.isEmpty() || mediaId.indexOf(':') < 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+        try {
+            MediaId id = MediaId.parse(mediaId).requireKind(MediaKind.PLAYLIST);
+            return pluginProviders.playlist(id).exceptionally(err -> null);
+        } catch (IllegalArgumentException ignored) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Fetch a plugin album without mutating the currently open album page. */
+    public CompletableFuture<dev.t1m3.qplayer.media.Album> fetchPluginAlbum(String mediaId) {
+        if (mediaId == null || mediaId.isEmpty() || mediaId.indexOf(':') < 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+        try {
+            MediaId id = MediaId.parse(mediaId).requireKind(MediaKind.ALBUM);
+            return pluginProviders.album(id).exceptionally(err -> null);
+        } catch (IllegalArgumentException ignored) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Fetch a plugin artist profile (including avatar URL) without changing navigation state. */
+    public CompletableFuture<dev.t1m3.qplayer.media.Artist> fetchPluginArtist(String mediaId) {
+        if (mediaId == null || mediaId.isEmpty() || mediaId.indexOf(':') < 0) {
+            return CompletableFuture.completedFuture(null);
+        }
+        try {
+            MediaId id = MediaId.parse(mediaId).requireKind(MediaKind.ARTIST);
+            return pluginProviders.artist(id).exceptionally(err -> null);
+        } catch (IllegalArgumentException ignored) {
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Immediately load and start playing a plugin playlist from track 0, opening the playback page. */
+    public void playPluginPlaylistImmediate(String mediaId) {
+        synchronized (ControllerLock.MONITOR) {
+            if (mediaId == null || mediaId.isEmpty() || mediaId.indexOf(':') < 0) return;
+            final MediaId id;
+            try {
+                id = MediaId.parse(mediaId).requireKind(MediaKind.PLAYLIST);
+            } catch (IllegalArgumentException ignored) {
+                return;
+            }
+            pluginProviders.playlist(id).whenComplete((pl, err) -> post(() -> {
+                if (err != null || pl == null || pl.songs == null || pl.songs.isEmpty()) return;
+                playPluginSongList(pl.songs, 0, id.toString());
+                setLyricsOpen(true);
+            }));
+        }
+    }
+
+    /** Immediately load and start playing a plugin album from track 0, opening the playback page. */
+    public void playPluginAlbumImmediate(String mediaId) {
+        synchronized (ControllerLock.MONITOR) {
+            if (mediaId == null || mediaId.isEmpty() || mediaId.indexOf(':') < 0) return;
+            final MediaId id;
+            try {
+                id = MediaId.parse(mediaId).requireKind(MediaKind.ALBUM);
+            } catch (IllegalArgumentException ignored) {
+                return;
+            }
+            pluginProviders.album(id).whenComplete((al, err) -> post(() -> {
+                if (err != null || al == null || al.songs == null || al.songs.isEmpty()) return;
+                playPluginSongList(al.songs, 0);
+                setLyricsOpen(true);
+            }));
+        }
+    }
+
+    public CompletableFuture<Boolean> saveDjSelection(String name, List<Track> songs) {
+        List<PlaylistTrack> entries = new ArrayList<>();
+        for (Track song : songs) {
+            PlaylistTrack entry = PlaylistTrack.from(song, PlaylistTrack.MANUAL, System.currentTimeMillis());
+            if (entry.valid()) entries.add(entry);
+        }
+        if (entries.isEmpty()) return CompletableFuture.completedFuture(false);
+        LocalPlaylist created = localPlaylistStore.create(name);
+        localPlaylistStore.mutate(created.id, playlist -> {
+            for (PlaylistTrack entry : entries) playlist.add(entry);
+            return true;
+        });
+        return afterLocalPlaylistChange(created.id);
     }
 
     public void createLocalPlaylist(String name) {
@@ -7374,6 +7503,7 @@ public final class PlayerController {
         t.artistIdsCsv = s.artistIdsCsv;
         t.artistNamesCsv = s.artistNamesCsv;
         t.album = s.album;
+        t.albumMediaId = s.albumId > 0 ? "netease:album:" + s.albumId : "";
         t.coverUrl = s.coverUrl;
         t.coverThumbPath = s.coverThumbPath != null ? s.coverThumbPath : NeteaseClient.thumbUrl(s.coverUrl);
         t.durationMs = s.durationMs;
@@ -7393,6 +7523,7 @@ public final class PlayerController {
         track.artistIdsCsv = song.artistIdsCsv;
         track.artistNamesCsv = song.artistNamesCsv;
         track.album = song.album != null ? song.album.name : "";
+        track.albumMediaId = song.album != null ? orEmpty(song.album.id) : "";
         track.coverUrl = song.artworkUrl;
         track.coverThumbPath = song.artworkUrl;
         track.durationMs = song.durationMs;
@@ -8544,12 +8675,56 @@ public final class PlayerController {
         if (ids.isEmpty() && t != null) ids = orEmpty(t.artistMediaId);
         playingArtistIdsCsv.set(ids);
         playingArtistNamesCsv.set(t != null ? orEmpty(t.artistNamesCsv) : "");
+        playingAlbumMediaId.set(t != null ? orEmpty(t.albumMediaId) : "");
     }
 
     /** Lyric-page artist tap: picker when several credits, otherwise the one artist. */
     public void openPlayingArtist() {
         synchronized (ControllerLock.MONITOR) {
             openSongArtistPicker(playingArtistIdsCsv.peek(), playingArtistNamesCsv.peek());
+        }
+    }
+
+    /** Lyric-page title tap: jump straight to the current track's album page. */
+    public void openPlayingAlbum() {
+        synchronized (ControllerLock.MONITOR) {
+            Track playing = playbackSession.current();
+            String albumId = playingAlbumMediaId.peek();
+            if (albumId.isEmpty() && playing != null) albumId = orEmpty(playing.albumMediaId);
+            if (!albumId.isEmpty()) {
+                if (Boolean.TRUE.equals(lyricsOpen.peek())) setLyricsOpen(false);
+                openMediaAlbum(albumId);
+                return;
+            }
+            if (playing == null) return;
+            String songMediaId = playing.canonicalId();
+            if (songMediaId.isEmpty() || songMediaId.indexOf(':') < 0) return;
+            final MediaId id;
+            try {
+                id = MediaId.parse(songMediaId).requireKind(dev.t1m3.qplayer.media.MediaKind.SONG);
+            } catch (IllegalArgumentException error) {
+                return;
+            }
+            if (!pluginHasCapability(id.provider(), ProviderCapability.SONG_DETAILS)) return;
+            final long revision = ++playingAlbumRevision;
+            pluginProviders.songsByIds(id.provider(), Collections.singletonList(songMediaId))
+                    .whenComplete((songs, error) -> post(() -> {
+                        if (playingAlbumRevision != revision) return;
+                        if (error == null && songs != null) {
+                            for (Song song : songs) {
+                                if (songMediaId.equals(song.id) && song.album != null
+                                        && song.album.id != null && !song.album.id.isEmpty()) {
+                                    if (playing == playbackSession.current()) {
+                                        playing.albumMediaId = song.album.id;
+                                        playingAlbumMediaId.set(song.album.id);
+                                    }
+                                    if (Boolean.TRUE.equals(lyricsOpen.peek())) setLyricsOpen(false);
+                                    openMediaAlbum(song.album.id);
+                                    return;
+                                }
+                            }
+                        }
+                    }));
         }
     }
 

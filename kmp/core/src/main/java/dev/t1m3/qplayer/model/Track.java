@@ -55,6 +55,8 @@ public class Track {
     public String artistIdsCsv = "";
     public String artistNamesCsv = "";
     public String album;
+    /** Canonical album id (e.g. netease:album:123) for click-title-to-album navigation. */
+    public String albumMediaId = "";
     public long durationMs;
 
     /** Embedded / sidecar cover bytes (JPEG/PNG), or null. */
