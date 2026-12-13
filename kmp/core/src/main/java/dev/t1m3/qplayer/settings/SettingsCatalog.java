@@ -94,9 +94,9 @@ public final class SettingsCatalog {
     public static final int MODE_LIGHT = 1;
     public static final int MODE_DARK = 2;
 
-    /** Shared full-page transition presets. QML and the host-drawn lyric page
-     *  both read this index so navigation never changes motion language when it
-     *  crosses the QML/Skia rendering boundary. */
+    public static final String FADE_DURATION_KEY = "fadeDuration";
+
+    /** Shared full-page transition presets. */
     public static final String PAGE_TRANSITION_KEY = "pageTransitionPreset";
     public static final int PAGE_TRANSITION_ZOOM = 0;
     public static final int PAGE_TRANSITION_FADE = 1;
@@ -254,6 +254,16 @@ public final class SettingsCatalog {
         // ---- 播放 -----------------------------------------------------------
         out.add(SettingSpec.toggle("fade", PLAYBACK, "settings.fade.title", false)
                 .desc("settings.fade.desc")
+                .group("audio")
+                .build());
+        out.add(SettingSpec.dropdown(FADE_DURATION_KEY, PLAYBACK,
+                        "settings.fadeDuration.title", 0,
+                        "settings.fadeDuration.default",
+                        "settings.fadeDuration.150",
+                        "settings.fadeDuration.300",
+                        "settings.fadeDuration.600",
+                        "settings.fadeDuration.1000")
+                .desc("settings.fadeDuration.desc")
                 .group("audio")
                 .build());
         out.add(SettingSpec.toggle("highQuality", PLAYBACK, "settings.highQuality.title", true)

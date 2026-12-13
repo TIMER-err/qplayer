@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.components.AlbumCard
 import dev.t1m3.qplayer.app.components.ButtonType
+import dev.t1m3.qplayer.app.components.EmptyState
 import dev.t1m3.qplayer.app.components.HeroHeader
 import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.components.SectionHeader
@@ -43,6 +44,7 @@ import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.components.heroHeaderHeight
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
+import dev.t1m3.qplayer.app.pages.detail.FilterField
 import dev.t1m3.qplayer.app.pages.detail.HeaderTapBlocker
 import dev.t1m3.qplayer.app.pages.detail.LoadingIndicator
 import dev.t1m3.qplayer.app.pages.detail.heroTitleBottom
@@ -75,6 +77,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     var activeTab by remember { mutableIntStateOf(0) }
     var songsPage by remember { mutableIntStateOf(0) }
     var pendingNextPage by remember { mutableStateOf(false) }
+    var filterText by remember { mutableStateOf("") }
     val loading = artist.loading
     LaunchedEffect(loading) {
         if (loading) {
@@ -83,6 +86,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
             activeTab = 0
             songsPage = 0
             pendingNextPage = false
+            filterText = ""
         }
     }
 
@@ -97,6 +101,19 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val currentSongsPage = minOf(songsPage, maxOf(0, songsLoadedPages - 1))
     val pageSongStart = currentSongsPage * SongsPageSize
     val pageSongCount = maxOf(0, minOf(SongsPageSize, allSongs.size - pageSongStart))
+    val query = filterText.trim()
+    val matched = if (activeTab == 0 && artist.supportsAllSongs && query.isNotEmpty()) {
+        remember(allSongs, query) {
+            allSongs.indices.filter { index ->
+                val song = allSongs[index]
+                song.title.contains(query, ignoreCase = true) ||
+                    song.artist.contains(query, ignoreCase = true) ||
+                    song.album.contains(query, ignoreCase = true)
+            }
+        }
+    } else {
+        null
+    }
     val shownTopSongs = minOf(songCount, TopSongsPreview)
     val heroMeta = if (albumCount > 0 || totalSongCount > 0) bridge.text("artist.counts", albumCount, totalSongCount) else ""
 
@@ -235,8 +252,37 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                     }
                 }
                 if (activeTab == 0 && (allSongs.isNotEmpty() || artist.supportsAllSongs)) {
-                    items(pageSongCount, key = { "pageSong${pageSongStart + it}" }, contentType = { "song" }) { offset ->
-                        val realIndex = pageSongStart + offset
+                    if (artist.supportsAllSongs && allSongs.isNotEmpty()) {
+                        item(key = "allSongsSearch", contentType = "search") {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 8.dp)) {
+                                FilterField(
+                                    bridge = bridge,
+                                    text = filterText,
+                                    onTextChange = { filterText = it },
+                                    enabled = true,
+                                    width = minOf(320.dp, (width - gutter * 2).coerceAtLeast(0.dp)),
+                                    label = bridge.text("search.hint.songs"),
+                                )
+                            }
+                        }
+                    }
+                    if (matched?.isEmpty() == true) {
+                        item(key = "allSongsNoMatch", contentType = "empty") {
+                            EmptyState(
+                                icon = "search_off",
+                                title = bridge.text("playlist.noMatches"),
+                                message = "",
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                            )
+                        }
+                    }
+                    fun sourceIndex(offset: Int) = matched?.get(offset) ?: (pageSongStart + offset)
+                    items(
+                        count = matched?.size ?: pageSongCount,
+                        key = { "pageSong${sourceIndex(it)}" },
+                        contentType = { "song" },
+                    ) { offset ->
+                        val realIndex = sourceIndex(offset)
                         val song = allSongs[realIndex]
                         SongRow(
                             bridge = bridge,
@@ -246,7 +292,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                             contentInset = gutter,
                         )
                     }
-                    if (songsTotalPages > 1 || artist.songsHasMore || artist.songsLoadingMore) {
+                    if (matched == null && (songsTotalPages > 1 || artist.songsHasMore || artist.songsLoadingMore)) {
                         item(key = "songsPagination", contentType = "pagination") {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 14.dp),
@@ -296,7 +342,7 @@ fun ArtistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                             }
                         }
                     } else {
-                        item(key = "songsEnd") { Spacer(Modifier.height(24.dp)) }
+                        item(key = "songsEnd", contentType = "spacer") { Spacer(Modifier.height(24.dp)) }
                     }
                 }
                 if (activeTab == 1 && albumCount > 0) {

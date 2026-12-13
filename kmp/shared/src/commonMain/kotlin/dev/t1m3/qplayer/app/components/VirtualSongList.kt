@@ -126,6 +126,7 @@ fun VirtualSongList(
     onLoadMore: () -> Unit = {},
     onLikeClicked: () -> Unit = {},
     onDownloadClicked: () -> Unit = {},
+    sourceIndices: List<Int>? = null,
 ) {
     val density = LocalDensity.current
     val rowPx = with(density) { Ui.rowHeight.toPx() }
@@ -218,8 +219,13 @@ fun VirtualSongList(
                     Box(Modifier.fillMaxWidth().height(headerHeight)) { header() }
                 }
             }
-            items(songs.size, contentType = { "song" }) { index ->
+            items(
+                songs.size,
+                key = if (queueList) { index -> sourceIndices?.get(index) ?: index } else null,
+                contentType = { "song" },
+            ) { index ->
                 val song = songs[index]
+                val sourceIndex = sourceIndices?.get(index) ?: index
                 val dragging = reorder.active
                 val target = when {
                     !dragging || reorder.dropIndex < 0 -> 0f
@@ -242,18 +248,18 @@ fun VirtualSongList(
                         translationY = if (reorder.active) shift.value else 0f
                         alpha = if (reorder.dragFrom == index) 0f else 1f
                     },
-                    onClick = { onActivated(index) },
+                    onClick = { onActivated(sourceIndex) },
                     highlighted = highlighted,
                     contentInset = rowInset,
                     offlineReady = showOfflineBadge && song.cachedOffline,
                     removable = removable && !selectMode,
-                    onRemove = { onRemove(index) },
+                    onRemove = { onRemove(sourceIndex) },
                     hasMenu = songMenu && eligible,
                     menuEnabled = songMenu && !selectMode && eligible,
                     inOwnedPlaylist = ownedPlaylist,
                     inCacheList = cacheList,
                     inQueue = queueList,
-                    queueIndex = index,
+                    queueIndex = sourceIndex,
                     selectMode = selectMode,
                     selected = selectMode && selection.isSelected(song),
                     onSelectionToggle = { selection.toggle(song) },

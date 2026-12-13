@@ -33,14 +33,17 @@ fun PlaylistContextMenu(
     onDelete: () -> Unit = {},
     onUnsubscribe: () -> Unit = {},
 ) {
-    val open by rememberUpdatedState(onOpen)
-    val delete by rememberUpdatedState(onDelete)
-    val unsubscribe by rememberUpdatedState(onUnsubscribe)
-    var entries by remember(expanded, playlist) { mutableStateOf<List<MenuEntry>>(emptyList()) }
-    LaunchedEffect(expanded, playlist) {
-        if (expanded && playlist != null && playlist.id.isNotEmpty()) {
-            entries = buildPlaylistMenu(bridge, playlist, { open() }, { delete() }, { unsubscribe() })
+    val entries = if (expanded && playlist != null && playlist.id.isNotEmpty()) {
+        val open by rememberUpdatedState(onOpen)
+        val delete by rememberUpdatedState(onDelete)
+        val unsubscribe by rememberUpdatedState(onUnsubscribe)
+        var built by remember(bridge, playlist) { mutableStateOf<List<MenuEntry>>(emptyList()) }
+        LaunchedEffect(bridge, playlist) {
+            built = buildPlaylistMenu(bridge, playlist, { open() }, { delete() }, { unsubscribe() })
         }
+        built
+    } else {
+        emptyList()
     }
     MiuixMenu(
         expanded = expanded,

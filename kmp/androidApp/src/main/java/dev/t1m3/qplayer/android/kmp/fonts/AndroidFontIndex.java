@@ -63,6 +63,7 @@ public final class AndroidFontIndex {
     private volatile String[] families = new String[0];
     private volatile boolean scanned;
     private boolean scanning;
+    private List<Runnable> pendingCallbacks;
 
     private AndroidFontIndex() {
     }
@@ -75,29 +76,42 @@ public final class AndroidFontIndex {
      */
     public void scanAsync(Runnable onReady) {
         synchronized (this) {
-            if (scanned) {
-                if (onReady != null) onReady.run();
+            if (!scanned) {
+                if (onReady != null) {
+                    if (pendingCallbacks == null) pendingCallbacks = new ArrayList<>();
+                    pendingCallbacks.add(onReady);
+                }
+                if (!scanning) {
+                    scanning = true;
+                    startScan();
+                }
                 return;
             }
-            if (scanning) return;
-            scanning = true;
         }
+        if (onReady != null) onReady.run();
+    }
+
+    private void startScan() {
         Thread worker = new Thread(() -> {
             try {
                 scan();
             } catch (Throwable t) {
                 Logger.warn("font index scan failed: {}", t);
             } finally {
-                synchronized (AndroidFontIndex.this) {
+                List<Runnable> callbacks;
+                synchronized (this) {
+                    callbacks = pendingCallbacks;
+                    pendingCallbacks = null;
                     scanned = true;
-                    scanning = false;
                 }
-            }
-            if (onReady != null) {
-                try {
-                    onReady.run();
-                } catch (Throwable ignored) {
-                    // The caller's republish failing must not kill this thread.
+                if (callbacks != null) {
+                    for (Runnable callback : callbacks) {
+                        try {
+                            callback.run();
+                        } catch (Throwable ignored) {
+                            // One callback must not prevent the others from running.
+                        }
+                    }
                 }
             }
         }, "qplayer-font-index");

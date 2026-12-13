@@ -213,6 +213,9 @@ private fun Modifier.lyricTarget(part: LyricPart, motion: LyricMotion, coverScal
     }
 }
 
+/** Finish revealing the lyric backdrop before fading the MiniPlayer glass. */
+internal const val GlassHandoff = 0.18f
+
 /** Crossfade the background only; the cover, lyrics and controls have their own motion. */
 @Composable
 internal fun Modifier.lyricBackdropTransition(): Modifier {
@@ -221,7 +224,7 @@ internal fun Modifier.lyricBackdropTransition(): Modifier {
         // Leave the real glass and its sampled backdrop visible at the collapsed
         // end rather than replacing them with a solid approximation.
         return graphicsLayer {
-            alpha = transition.fraction
+            alpha = transition.fraction.reveal(0f, GlassHandoff)
             compositingStrategy = CompositingStrategy.ModulateAlpha
         }
     }

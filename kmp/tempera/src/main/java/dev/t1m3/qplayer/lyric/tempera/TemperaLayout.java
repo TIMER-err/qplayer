@@ -120,8 +120,10 @@ public final class TemperaLayout {
         int maxLength = 0;
         for (int index = 0; index < segments.size(); index++) {
             TemperaTypes.Segment segment = segments.get(index);
-            lengths[index] = segment.isWordLike && segment.graphemes != null
-                    ? segment.graphemes.size() : 0;
+            if (!segment.isWordLike) continue;
+            for (TemperaTypes.GraphemeTiming grapheme : segment.graphemes) {
+                if (TemperaText.isWordGrapheme(grapheme.charText)) lengths[index]++;
+            }
             maxLength = Math.max(maxLength, lengths[index]);
         }
         List<Integer> heroCandidates = new ArrayList<>();

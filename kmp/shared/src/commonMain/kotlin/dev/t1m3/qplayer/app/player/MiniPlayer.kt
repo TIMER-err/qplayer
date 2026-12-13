@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,11 +31,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -356,19 +360,33 @@ internal fun MiniPlayer(
 
 /** Kept below the lyric backdrop; the controls and artwork are separate siblings. */
 @Composable
-internal fun MiniPlayerSurface(liquidGlass: Boolean, backdrop: Backdrop?, modifier: Modifier, glassEffectStyle: Int = 0) {
+internal fun MiniPlayerSurface(
+    liquidGlass: Boolean,
+    backdrop: Backdrop?,
+    modifier: Modifier,
+    glassEffectStyle: Int = 0,
+) {
     val transition = LocalLyricTransition.current
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val radius = if (liquidGlass) maxHeight / 2 else Ui.radiusLg
         val shape = remember(radius) { RoundedCornerShape(radius) }
+        val samplesGlass = liquidGlass && backdrop != null
         if (transition != null) SideEffect {
             transition.barRadius = radius
-            transition.barUsesGlass = liquidGlass && backdrop != null
+            transition.barUsesGlass = samplesGlass
         }
         val surface = if (liquidGlass) Modifier.playbackGlass(backdrop, shape, glassEffectStyle = glassEffectStyle) else Modifier
             .background(Ui.colors.surfaceRaised, shape)
             .border(1.dp, Ui.colors.hairline, shape)
-        Box(Modifier.matchParentSize().then(surface))
+        val bounds = if (samplesGlass && transition != null) {
+            // An alpha layer clips to its bounds. Include the glass shadow inside those bounds.
+            val shadowPad = 24.dp
+            Modifier
+                .requiredSize(maxWidth + shadowPad * 2, maxHeight + shadowPad * 2)
+                .graphicsLayer { alpha = 1f - transition.fraction.reveal(GlassHandoff, 0.28f) }
+                .padding(shadowPad)
+        } else Modifier.matchParentSize()
+        Box(bounds.then(surface))
     }
 }
 
