@@ -1001,6 +1001,10 @@ public final class PlayerController {
                                         cancelFadeAtGain(1f);
                                         notifyPlayback();
                                     }));
+            // A permanent focus loss with the screen on (another app's video) is a real
+            // pause: keeping the intent made the UI show "playing" over silence and let
+            // ensurePlaying() restart the music on return (issue #185).
+            backend.setOnFocusLost(() -> onMain(() -> pauseIntent(false)));
             backend.setOnResumed(
                     () ->
                             onMain(
