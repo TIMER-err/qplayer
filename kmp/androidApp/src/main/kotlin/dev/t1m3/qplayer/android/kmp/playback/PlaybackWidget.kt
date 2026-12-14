@@ -231,7 +231,6 @@ class PlaybackWidget : AppWidgetProvider() {
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), FLAGS)
             views.setOnClickPendingIntent(R.id.widget_background, open)
             views.setOnClickPendingIntent(R.id.widget_metadata, open)
-            views.setOnClickPendingIntent(R.id.widget_badge, open)
             val queue = Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_OPEN_QUEUE, true)
                 .setData(Uri.parse("qplayer-widget://queue"))
