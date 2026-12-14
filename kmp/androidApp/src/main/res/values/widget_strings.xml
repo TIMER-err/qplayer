@@ -10,4 +10,7 @@
     <string name="widget_next">Next track</string>
     <string name="widget_like">Add to favorites</string>
     <string name="widget_unlike">Remove from favorites</string>
+    <string name="widget_large_name">QPlayer player card</string>
+    <string name="widget_large_description">A larger player with the cover, progress and a shortcut to the queue</string>
+    <string name="widget_queue">Play queue</string>
 </resources>

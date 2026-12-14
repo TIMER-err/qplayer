@@ -76,6 +76,14 @@ class PlaybackWidget : AppWidgetProvider() {
         art = null
     }
 
+    /** Large-card helpers: blurred backdrop, rounded cover and live progress. */
+    private object Large {
+        const val COVER_DP = 56f
+        const val COVER_RADIUS_DP = 10f
+        /** Progress refresh while playing; the elapsed-time text ticks on its own. */
+        const val PROGRESS_TICK_MS = 5_000L
+    }
+
     companion object {
         const val PREVIOUS = "dev.t1m3.qplayer.widget.PREVIOUS"
         const val TOGGLE = "dev.t1m3.qplayer.widget.TOGGLE"
@@ -125,7 +133,6 @@ class PlaybackWidget : AppWidgetProvider() {
             try {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, PlaybackWidget::class.java))
-                if (ids.isEmpty()) return
                 val track = snapshot?.track()
                 val content = Content(
                     track?.title()?.takeIf { it.isNotBlank() } ?: context.getString(R.string.widget_idle),
@@ -136,6 +143,8 @@ class PlaybackWidget : AppWidgetProvider() {
                     track?.takeIf { it.likeable() }?.canonicalId(),
                     track?.liked() == true,
                 )
+                updateLarge(context, manager, content, snapshot, force)
+                if (ids.isEmpty()) return
                 // A seek or position update doesn't change what the launcher displays.
                 if (!force && content == published) return
                 val art = artFor(content.cover, content.accent)
@@ -146,6 +155,169 @@ class PlaybackWidget : AppWidgetProvider() {
                 // A launcher failure must not disrupt playback or service cleanup.
                 Logger.warn("playback widget update failed: {}", error.toString())
             }
+        }
+
+        // ---- 4x2 player card -------------------------------------------------------------
+
+        private data class LargeKey(val content: Content, val durationMs: Long)
+
+        private var largePublished: LargeKey? = null
+        private var largePositionMs = -1L
+        private var largeBackdrop: Pair<Bitmap?, Bitmap?>? = null // source cover -> blurred backdrop
+        private var largeCover: Pair<Bitmap?, Bitmap?>? = null // source cover -> rounded cover
+        private val ticker = Handler(Looper.getMainLooper())
+        private val tick = Runnable { PlaybackService.refreshWidgets(appContext ?: return@Runnable, false) }
+        private var appContext: Context? = null
+
+        /** Drops cached bitmaps once the last 4x2 card is removed. */
+        @JvmStatic
+        fun forgetLarge() {
+            ticker.removeCallbacks(tick)
+            largePublished = null
+            largeBackdrop = null
+            largeCover = null
+        }
+
+        private fun updateLarge(context: Context, manager: AppWidgetManager, content: Content,
+                                snapshot: PlaybackSnapshot?, force: Boolean) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, PlaybackWidgetLarge::class.java))
+            ticker.removeCallbacks(tick)
+            if (ids.isEmpty()) return
+            appContext = context.applicationContext
+            val hasTrack = snapshot?.track() != null
+            val duration = if (hasTrack) snapshot!!.durationMs().coerceAtLeast(0L) else 0L
+            val position = if (hasTrack) snapshot!!.positionMs().coerceIn(0L, duration.coerceAtLeast(0L)) else 0L
+            val key = LargeKey(content, duration)
+            // Position alone changes every frame; redraw for it only on a seek-sized jump
+            // or on the periodic tick, so the bar advances without flooding the launcher.
+            val expected = if (largePositionMs >= 0 && content.playing) largePositionMs else position
+            val jumped = kotlin.math.abs(position - expected) > 3_000L
+            val tickDue = content.playing && largePositionMs >= 0 &&
+                position - largePositionMs >= Large.PROGRESS_TICK_MS - 250L
+            if (force || key != largePublished || jumped || tickDue || largePositionMs < 0) {
+                for (id in ids) manager.updateAppWidget(id, largeViews(context, manager, id, content, position, duration))
+                largePublished = key
+                largePositionMs = position
+            }
+            if (content.playing) ticker.postDelayed(tick, Large.PROGRESS_TICK_MS)
+        }
+
+        private fun largeViews(context: Context, manager: AppWidgetManager, id: Int, content: Content,
+                               positionMs: Long, durationMs: Long): RemoteViews {
+            val views = RemoteViews(context.packageName, R.layout.playback_widget_large)
+            views.setTextViewText(R.id.widget_title, content.title)
+            views.setTextViewText(R.id.widget_artist, content.artist)
+
+            val cover = roundedCoverFor(context, content.cover)
+            if (cover != null) views.setImageViewBitmap(R.id.widget_cover, cover)
+            else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_cover_placeholder)
+
+            val backdrop = largeBackdropFor(context, manager, id, content.cover, content.accent)
+            if (backdrop == null) views.setImageViewResource(R.id.widget_background, R.drawable.widget_background)
+            else views.setImageViewBitmap(R.id.widget_background, backdrop)
+
+            views.setImageViewResource(R.id.widget_toggle,
+                if (content.playing) R.drawable.ic_widget_pause_dark else R.drawable.ic_widget_play_dark)
+            views.setContentDescription(R.id.widget_toggle, context.getString(
+                if (content.playing) R.string.widget_pause else R.string.widget_play))
+
+            // Elapsed time runs on the launcher; the bar is redrawn on each tick.
+            views.setChronometer(R.id.widget_position,
+                android.os.SystemClock.elapsedRealtime() - positionMs, null, content.playing)
+            views.setTextViewText(R.id.widget_duration, clock(durationMs))
+            views.setProgressBar(R.id.widget_progress, 1000,
+                if (durationMs > 0) (positionMs * 1000 / durationMs).toInt().coerceIn(0, 1000) else 0, false)
+
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), FLAGS)
+            views.setOnClickPendingIntent(R.id.widget_background, open)
+            views.setOnClickPendingIntent(R.id.widget_metadata, open)
+            views.setOnClickPendingIntent(R.id.widget_badge, open)
+            val queue = Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_QUEUE, true)
+                .setData(Uri.parse("qplayer-widget://queue"))
+            views.setOnClickPendingIntent(R.id.widget_queue,
+                PendingIntent.getActivity(context, 1, queue, FLAGS))
+            views.setOnClickPendingIntent(R.id.widget_previous, control(context, PREVIOUS))
+            views.setOnClickPendingIntent(R.id.widget_toggle, control(context, TOGGLE))
+            views.setOnClickPendingIntent(R.id.widget_next, control(context, NEXT))
+
+            val likeableId = content.likeableId
+            views.setImageViewResource(R.id.widget_favorite,
+                if (likeableId != null && content.liked) R.drawable.ic_widget_heart_red
+                else R.drawable.ic_widget_heart_outline)
+            views.setContentDescription(R.id.widget_favorite, context.getString(
+                if (content.liked) R.string.widget_unlike else R.string.widget_like))
+            if (likeableId != null) {
+                val favorite = Intent(context, PlaybackWidget::class.java).setAction(FAVORITE)
+                    .setData(Uri.Builder().scheme("qplayer-widget").appendPath(likeableId).build())
+                views.setOnClickPendingIntent(R.id.widget_favorite,
+                    PendingIntent.getBroadcast(context, 0, favorite, FLAGS))
+            } else {
+                // Keep the five-slot row even when the source can't favorite: the heart opens the app.
+                views.setOnClickPendingIntent(R.id.widget_favorite, open)
+            }
+            return views
+        }
+
+        private fun clock(ms: Long): String {
+            val total = (ms / 1000).coerceAtLeast(0)
+            return "%02d:%02d".format(total / 60, total % 60)
+        }
+
+        private fun roundedCoverFor(context: Context, cover: Bitmap?): Bitmap? {
+            if (cover == null) return null
+            largeCover?.let { if (it.first === cover) return it.second }
+            val density = context.resources.displayMetrics.density
+            val side = (Large.COVER_DP * density).roundToInt().coerceIn(16, 256)
+            val crop = min(cover.width, cover.height)
+            val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            Canvas(square).drawBitmap(cover,
+                Rect((cover.width - crop) / 2, (cover.height - crop) / 2,
+                    (cover.width + crop) / 2, (cover.height + crop) / 2),
+                Rect(0, 0, side, side), Paint(Paint.FILTER_BITMAP_FLAG))
+            val out = rounded(square, Large.COVER_RADIUS_DP * density)
+            largeCover = cover to out
+            return out
+        }
+
+        /**
+         * The NetEase card's look: the cover blurred across the whole card under a
+         * darkening tint, so white text stays readable on any artwork.
+         */
+        private fun largeBackdropFor(context: Context, manager: AppWidgetManager, id: Int,
+                                     cover: Bitmap?, accent: Int): Bitmap? {
+            if (cover == null && accent == 0) return null
+            largeBackdrop?.let { if (it.first === cover && cover != null) return it.second }
+            val density = context.resources.displayMetrics.density
+            val options = manager.getAppWidgetOptions(id)
+            val widthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 320
+            val heightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: 170
+            val width = (widthDp * density * BACKGROUND_SCALE).roundToInt().coerceIn(16, 900)
+            val height = (heightDp * density * BACKGROUND_SCALE).roundToInt().coerceIn(16, 900)
+            val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            val field = readableField(if (accent != 0) accent else FALLBACK_COLOR)
+            canvas.drawColor(field)
+            if (cover != null) {
+                // Downscale hard, then stretch with filtering: a cheap, smooth blur.
+                val crop = min(cover.width, cover.height)
+                val tiny = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+                Canvas(tiny).drawBitmap(cover,
+                    Rect((cover.width - crop) / 2, (cover.height - crop) / 2,
+                        (cover.width + crop) / 2, (cover.height + crop) / 2),
+                    Rect(0, 0, 12, 12), Paint(Paint.FILTER_BITMAP_FLAG))
+                val mid = Bitmap.createScaledBitmap(tiny, 48, 48, true)
+                // Cover-fit: the square fills the card's wider side.
+                val edge = maxOf(width, height)
+                val left = (width - edge) / 2
+                val top = (height - edge) / 2
+                canvas.drawBitmap(mid, null, Rect(left, top, left + edge, top + edge), Paint(Paint.FILTER_BITMAP_FLAG))
+                // Tint toward the readable field so the text keeps contrast.
+                canvas.drawColor((field and 0x00FFFFFF) or (0x80 shl 24))
+            }
+            val result = rounded(out, BACKGROUND_RADIUS_DP * density * BACKGROUND_SCALE)
+            if (cover != null) largeBackdrop = cover to result
+            return result
         }
 
         private fun views(context: Context, manager: AppWidgetManager, id: Int, content: Content, art: Art): RemoteViews {

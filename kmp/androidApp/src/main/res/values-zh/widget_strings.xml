@@ -10,4 +10,7 @@
     <string name="widget_next">下一首</string>
     <string name="widget_like">收藏</string>
     <string name="widget_unlike">取消收藏</string>
+    <string name="widget_large_name">QPlayer 播放卡片</string>
+    <string name="widget_large_description">带封面、进度条和播放列表入口的大尺寸播放控件</string>
+    <string name="widget_queue">播放列表</string>
 </resources>

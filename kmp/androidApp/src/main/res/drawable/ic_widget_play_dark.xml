@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play glyph for the white circle; nudged right so the triangle reads as centred. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF3C4A5A"
+        android:pathData="M9,5.6 Q9,4.4 10.1,5 L19.1,11.1 Q20,11.8 19.1,12.5 L10.1,18.9 Q9,19.6 9,18.4 Z" />
+</vector>
