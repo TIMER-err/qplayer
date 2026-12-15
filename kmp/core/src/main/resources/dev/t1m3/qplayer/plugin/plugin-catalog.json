@@ -17,29 +17,29 @@
     "id": "kuwo",
     "name": "酷我音乐",
     "description": "由独立项目维护的酷我音乐音源插件，提供搜索、播放、歌词与 Cookie 登录。",
-    "repo": "MiaM1ku/qplayer-kuwo-plugin",
-    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb20opVRUPIiFEeYdDli4uVbL1ry/+VVg5zHVC9/tN0rGcmcssS/Ko3mHjzairTmZZtIuWngooAvqOtOguaK/mg=="
+    "repo": "Ink-Stained-Clouds/qplayer-plugin-kuwo",
+    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "migu",
     "name": "咪咕音乐",
     "description": "由独立项目维护的咪咕音乐音源插件，提供搜索、播放、歌词与 Cookie 登录。",
-    "repo": "MiaM1ku/qplayer-migu-plugin",
-    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb20opVRUPIiFEeYdDli4uVbL1ry/+VVg5zHVC9/tN0rGcmcssS/Ko3mHjzairTmZZtIuWngooAvqOtOguaK/mg=="
+    "repo": "Ink-Stained-Clouds/qplayer-plugin-migu",
+    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "kugou",
     "name": "酷狗音乐",
     "description": "由独立项目维护的酷狗音乐音源插件，提供搜索、播放、歌词、扫码登录与用户歌单。",
-    "repo": "MiaM1ku/qplayer-kugou-plugin",
-    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb20opVRUPIiFEeYdDli4uVbL1ry/+VVg5zHVC9/tN0rGcmcssS/Ko3mHjzairTmZZtIuWngooAvqOtOguaK/mg=="
+    "repo": "Ink-Stained-Clouds/qplayer-plugin-kugou",
+    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "soda",
     "name": "汽水音乐",
     "description": "由独立项目维护的汽水音乐音源插件，提供搜索、播放、歌词、扫码登录与用户歌单。",
-    "repo": "MiaM1ku/qplayer-soda-plugin",
-    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb20opVRUPIiFEeYdDli4uVbL1ry/+VVg5zHVC9/tN0rGcmcssS/Ko3mHjzairTmZZtIuWngooAvqOtOguaK/mg=="
+    "repo": "Ink-Stained-Clouds/qplayer-plugin-soda",
+    "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "unlock",
