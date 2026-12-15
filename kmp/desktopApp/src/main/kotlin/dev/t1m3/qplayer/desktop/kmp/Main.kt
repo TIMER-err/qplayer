@@ -1,9 +1,7 @@
 package dev.t1m3.qplayer.desktop.kmp
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,7 +16,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import dev.nucleusframework.window.WindowsBackdrop
+import dev.nucleusframework.window.WindowsBackdropStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -62,9 +68,20 @@ import dev.t1m3.qplayer.app.QPlayerTheme
 import dev.t1m3.qplayer.app.bridge.Insets
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.LocalMiuixMenuVisibility
+import dev.t1m3.qplayer.app.design.IosPagePalette
+import dev.t1m3.qplayer.app.pages.LocalIosDetailPages
+import dev.t1m3.qplayer.app.rememberShellNavigator
+import dev.t1m3.qplayer.app.shell.RootTab
+import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.desktop.kmp.ios.DesktopIosPages
 import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.player.ImmersiveLyricsController
+import dev.t1m3.qplayer.app.player.LocalImmersiveLyrics
 import dev.t1m3.qplayer.app.player.LyricMotion
+import dev.t1m3.qplayer.app.player.lyrics.ClaudeLyricScene
+import dev.t1m3.qplayer.app.player.lyrics.ClaudeStartupOverlay
 import dev.t1m3.qplayer.app.player.lyrics.JvmLyricScene
+import dev.t1m3.qplayer.app.player.lyrics.rememberClaudeStartupSplash
 import dev.t1m3.qplayer.app.rememberLyricFontFamily
 import dev.t1m3.qplayer.app.rememberUiFontFamily
 import dev.t1m3.qplayer.app.shell.ShellInsets
@@ -233,6 +250,7 @@ fun main(args: Array<String>) {
             onQuit = ::quit,
         )
 
+        var mainFrameReady by remember { mutableStateOf(false) }
         val keyScope = rememberCoroutineScope()
         val lyricMotion = remember { LyricMotion() }
         val keys = remember { WindowKeys(bridge, hostWindow, lyricMotion, keyScope) }
@@ -245,6 +263,9 @@ fun main(args: Array<String>) {
             onKeyEvent = keys::onKeyEvent,
         ) {
             val window = nucleusWindow
+            val sidebarExpander = remember(window) {
+                DesktopSidebarWindowExpander { if (windows) window.unsafe.taoWindow?.nativeHandle ?: 0L else 0L }
+            }
             val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
             DisposableEffect(dispatcher, keys) {
                 // Tao gives us the unhandled key but does not feed it to NavigationEvent.
@@ -260,8 +281,14 @@ fun main(args: Array<String>) {
             SideEffect { hostWindow.window = window }
             LaunchedEffect(window) {
                 launch { window.focusFlow.collect { f -> hostWindow.update { it.copy(focused = f) } } }
-                launch { window.maximizedFlow.collect { m -> hostWindow.update { it.copy(maximized = m) } } }
+                launch {
+                    window.maximizedFlow.collect { m ->
+                        if (m) sidebarExpander.resetTrackedShift()
+                        hostWindow.update { it.copy(maximized = m) }
+                    }
+                }
                 window.fullscreenFlow.collect { full ->
+                    if (full) sidebarExpander.resetTrackedShift()
                     hostWindow.update {
                         if (full) it.copy(fullscreen = true)
                         else it.copy(fullscreen = false, fullscreenExitHold = false, fullscreenExitProgress = 0.0)
@@ -274,6 +301,7 @@ fun main(args: Array<String>) {
                 // The first frame is on screen once the frame after it begins.
                 withFrameNanos {}
                 withFrameNanos {}
+                mainFrameReady = true
                 startDeferredServices(if (windows) window.unsafe.taoWindow?.nativeHandle ?: 0L else 0L)
             }
             val windowsClipboard = if (windows) remember(window) {
@@ -281,7 +309,12 @@ fun main(args: Array<String>) {
             } else null
             @Suppress("DEPRECATION") // The text clipboard of the window's own text fields.
             val clipboard = windowsClipboard ?: LocalClipboardManager.current
-            SideEffect { hostServices.clipboardSink = { text -> clipboard.setText(AnnotatedString(text)) } }
+            SideEffect {
+                hostServices.clipboardSink = { text ->
+                    if (windows && windowsClipboard == null) DesktopNativeClipboard.setText(text)
+                    else clipboard.setText(AnnotatedString(text))
+                }
+            }
 
             // The UI scale setting (80–150 %) scales the whole window content.
             val uiScalePercent by remember {
@@ -303,7 +336,61 @@ fun main(args: Array<String>) {
                     FontFamily(if (file != null) Font(file, weight) else SystemFont(family, weight))
                 },
             ) { file, weight -> Font(file, weight) }
+            val nav = rememberShellNavigator(bridge)
+            // Apple artist/album lookups send what the user is viewing to Apple: opt-in only.
+            val appleEditorial = lyricSettings.bool("desktopAppleEditorial")
+            SideEffect { dev.t1m3.qplayer.desktop.kmp.artwork.DesktopEditorial.enabled = appleEditorial }
+            val aiSession = remember(bridge) { dev.t1m3.qplayer.desktop.kmp.ai.DjSession(bridge) }
+            DisposableEffect(aiSession) {
+                onDispose { aiSession.dailyVibes.dispose() }
+            }
+            val iosPages = if (lyricSettings.int("desktopInterfaceMode") == 1) {
+                remember(hostServices) { DesktopIosPages(hostServices::openUrl) }
+            } else null
+            val iosPalette = if (iosPages == null) null else when (nav.currentOverlay) {
+                RouteType.Artist -> IosPagePalette.Artist
+                RouteType.Album -> IosPagePalette.Album
+                else -> if (nav.currentOverlay == null && nav.rootTabs.getOrNull(nav.page) == RootTab.Search
+                    || !lyricSettings.resolvedDark) IosPagePalette.Browse else IosPagePalette.Artist
+            }
+            var sidebarRightDp by remember { mutableStateOf(0.dp) }
+            val sidebarExpanderHost = remember(sidebarExpander) {
+                dev.t1m3.qplayer.app.shell.SidebarWindowExpanderHost(
+                    begin = sidebarExpander::beginTransition,
+                    step = sidebarExpander::stepTransition,
+                )
+            }
             CompositionLocalProvider(
+                dev.t1m3.qplayer.app.design.LocalNativeTextClipboard provides DesktopNativeClipboard,
+                dev.t1m3.qplayer.app.shell.LocalDailyMusicPhrase provides {
+                    dev.t1m3.qplayer.desktop.kmp.ai.DailyMusicPhrase(bridge, aiSession)
+                },
+                dev.t1m3.qplayer.app.shell.LocalMusicAiEntry provides { configure ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.MusicAiEntry(bridge, aiSession, configure) {
+                        nav.pushPage(RouteType.AiDj)
+                    }
+                },
+                dev.t1m3.qplayer.app.shell.LocalHomeAiDailyShelf provides { pad ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.HomeAiDailyShelf(bridge, aiSession, pad) {
+                        nav.pushPage(RouteType.AiDj)
+                    }
+                },
+                dev.t1m3.qplayer.app.shell.LocalHomeClaudeAlbumPosters provides { host, pad ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomeAlbumPosters(host, bridge, aiSession, pad)
+                },
+                dev.t1m3.qplayer.app.shell.LocalHomeClaudePlaylistCard provides { playlist, onOpen, cardMod ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomePlaylistCard(bridge, playlist, onOpen, cardMod)
+                },
+                dev.t1m3.qplayer.app.shell.LocalSidebarWindowExpander provides sidebarExpanderHost,
+                dev.t1m3.qplayer.app.player.lyrics.LocalRhymeAiEnhancer provides dev.t1m3.qplayer.desktop.kmp.ai.DesktopRhymeAiEnhancer::enhance,
+                dev.t1m3.qplayer.app.shell.LocalSidebarRightReporter provides { sidebarRightDp = it },
+                dev.t1m3.qplayer.app.shell.LocalAiDjPage provides { host ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.AiDjChatPage(host, bridge, aiSession)
+                },
+                dev.t1m3.qplayer.app.shell.LocalClaudeArtistPage provides { host, pageMod ->
+                    dev.t1m3.qplayer.desktop.kmp.ai.ClaudeArtistDetailPage(host, pageMod)
+                },
+                LocalIosDetailPages provides iosPages,
                 LocalDensity provides Density(baseDensity.density * uiScale, baseDensity.fontScale),
                 LocalLyricFontFamily provides lyricFont,
                 LocalMiuixMenuVisibility provides keys.onMenuVisibilityChanged,
@@ -311,13 +398,24 @@ fun main(args: Array<String>) {
                 @Suppress("DEPRECATION")
                 (LocalClipboardManager provides clipboard),
             ) {
-                QPlayerTheme(bridge, fontFamily) {
+                QPlayerTheme(bridge, fontFamily, iosPalette) {
                     val system by bridge.system.state.collectAsState()
                     val lyrics by bridge.lyrics.state.collectAsState()
+                    var immersiveLyrics by remember { mutableStateOf(false) }
+                    LaunchedEffect(lyrics.lyricsOpen) {
+                        if (!lyrics.lyricsOpen) immersiveLyrics = false
+                    }
+                    val startupSplash = rememberClaudeStartupSplash(
+                        enabled = remember { lyricSettings.int("desktopInterfaceMode") == 2 },
+                    )
                     val showTitleBar by remember {
-                        derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion) }
+                        derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion) && !startupSplash.active }
                     }
                     val colors = Ui.colors
+                    val desktopBackdrop = windows && lyricSettings.bool("liquidGlassNavigation")
+                    if (desktopBackdrop) {
+                        WindowsBackdrop(WindowsBackdropStyle.Acrylic, tint = colors.sidebar.copy(alpha = 0.57f))
+                    }
                     val titleBarStyle = TitleBarStyle(
                         colors = TitleBarColors(
                             background = colors.background,
@@ -337,28 +435,73 @@ fun main(args: Array<String>) {
                         metrics = TitleBarMetrics(height = TitleBarHeight),
                     )
                     if (showTitleBar) {
-                        TitleBar(style = titleBarStyle) {
+                        TitleBar(
+                            modifier = Modifier.drawBehind {
+                                if (!desktopBackdrop) {
+                                    drawRect(colors.background, Offset.Zero, size)
+                                } else {
+                                    val splitX = sidebarRightDp.toPx().coerceIn(0f, size.width)
+                                    if (splitX < size.width) {
+                                        drawRect(
+                                            color = colors.background,
+                                            topLeft = Offset(splitX, 0f),
+                                            size = Size(size.width - splitX, size.height),
+                                        )
+                                    }
+                                }
+                            },
+                            style = TitleBarStyle(
+                                colors = TitleBarColors(
+                                    background = Color.Transparent,
+                                    inactiveBackground = Color.Transparent,
+                                    content = colors.textPrimary,
+                                    border = Color.Transparent,
+                                    fullscreenControlButtonsBackground = colors.background,
+                                    iconButtonHoveredBackground = colors.surfaceHover,
+                                    iconButtonPressedBackground = colors.surfacePressed,
+                                    controlButtonIconColor = if (system.hostWindow.focused) {
+                                        colors.textPrimary
+                                    } else {
+                                        colors.textTertiary
+                                    },
+                                    controlButtonIconHoverColor = colors.textPrimary,
+                                ),
+                                metrics = TitleBarMetrics(height = TitleBarHeight),
+                            ),
+                        ) {
                             TitleBarContent(
                                 focused = system.hostWindow.focused,
                                 modifier = Modifier.align(Alignment.Start),
                             )
                         }
                     }
-                    // While the bar is hidden over the content (lyric page, Tempera), the shell
-                    // keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
+                    // While the bar is hidden over the content (lyric page, Tempera, startup splash),
+                    // the shell keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
                     val topInset = if (showTitleBar || system.hostWindow.fullscreen) 0.dp else TitleBarHeight
-                    Box {
-                        QPlayerApp(
-                            bridge = bridge,
-                            insets = ShellInsets(top = topInset),
-                            lyricScene = JvmLyricScene,
-                            lyricMotion = lyricMotion,
-                            temperaScene = temperaScene.content,
-                        )
-                        if (!showTitleBar && system.hostWindow.available && !system.hostWindow.fullscreen) {
-                            // The pages draw their own buttons in the bar's band, so the caption
-                            // slides in over them only while the pointer reaches the top edge.
-                            // The edge band clears the window's native resize border.
+                    Box(Modifier.fillMaxSize()) {
+                        val splashBlur = startupSplash.blurDp
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(if (startupSplash.active && splashBlur > 0.dp) Modifier.blur(splashBlur) else Modifier),
+                        ) {
+                            CompositionLocalProvider(
+                                LocalImmersiveLyrics provides ImmersiveLyricsController(
+                                    active = immersiveLyrics,
+                                    onToggle = { immersiveLyrics = !immersiveLyrics },
+                                ),
+                            ) {
+                                QPlayerApp(
+                                    bridge = bridge,
+                                    insets = ShellInsets(top = topInset),
+                                    nav = nav,
+                                    lyricScene = if (immersiveLyrics) ClaudeLyricScene else JvmLyricScene,
+                                    lyricMotion = lyricMotion,
+                                    desktopBackdrop = desktopBackdrop,
+                                    temperaScene = temperaScene.content,
+                                )
+                            }
+                        }
+                        if (!showTitleBar && !startupSplash.active && system.hostWindow.available && !system.hostWindow.fullscreen) {
                             var revealed by remember { mutableStateOf(false) }
                             Box(
                                 Modifier.fillMaxWidth()
@@ -387,12 +530,19 @@ fun main(args: Array<String>) {
                                 }
                             }
                         }
+                        if (startupSplash.active) {
+                            ClaudeStartupOverlay(
+                                progress = startupSplash.progress,
+                                dark = colors.dark,
+                                onSkip = startupSplash::skip,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        DesktopLyricWindow(bridge, store, desktopLyricHost)
+        if (mainFrameReady) DesktopLyricWindow(bridge, store, desktopLyricHost)
     }
 }
 

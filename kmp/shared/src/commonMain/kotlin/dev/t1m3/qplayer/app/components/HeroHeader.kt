@@ -1,5 +1,13 @@
 package dev.t1m3.qplayer.app.components
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.draw.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.sp
+import dev.t1m3.qplayer.app.LocalClaudeDesign
+import dev.t1m3.qplayer.app.design.claudeMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -79,6 +87,8 @@ fun HeroHeader(
     meta: String = "",
     topInset: Dp = Ui.headerHeight,
     onSubtitleClick: () -> Unit = {},
+    archive: String = "PLAYLIST",
+    albumPanel: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = Ui.colors
@@ -89,6 +99,83 @@ fun HeroHeader(
         val gutter = Ui.gutter(width)
         val band = heroTextBand(compact, subtitle, meta)
         val height = heroHeaderHeight(width, subtitle, meta, topInset)
+        if (LocalClaudeDesign.current) {
+            val artSlot = LocalArchiveArtwork.current
+            val paper = colors.background
+            if (round || archive == "ALBUM") {
+                val stacked = compact || albumPanel
+                val artwork: @Composable (Modifier) -> Unit = { bounds ->
+                    Box(bounds.clip(RoundedCornerShape(8.dp)).background(colors.surfaceSunken)) {
+                        CoverImage(coverSource, Modifier.fillMaxSize(), radius = 8.dp, icon = coverIcon, crop = true)
+                        artSlot?.invoke(if (round) "ARTIST" else "ALBUM", title, subtitle, Modifier.fillMaxSize())
+                    }
+                }
+                val info: @Composable (Modifier) -> Unit = { bounds ->
+                    Column(bounds) {
+                        HeroText(kind, title, subtitle, subtitleLink, meta, false, onSubtitleClick)
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
+                }
+                val bounds = if (albumPanel) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().height(height)
+                val padded = bounds.padding(start = gutter, end = gutter, top = if (albumPanel) 0.dp else topInset + 8.dp)
+                if (stacked) {
+                    Column(padded, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (round) artwork(Modifier.fillMaxWidth().height(coverSize))
+                        else artwork(Modifier.size(if (albumPanel) (width - gutter * 2).coerceIn(1.dp, 320.dp) else coverSize))
+                        info(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(padded.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (round) {
+                            info(Modifier.weight(1f))
+                            artwork(Modifier.width((width * .40f).coerceAtMost(400.dp)).fillMaxHeight())
+                        } else {
+                            artwork(Modifier.size(coverSize))
+                            info(Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                val artwork: @Composable () -> Unit = {
+                    Box(Modifier.size(coverSize)) {
+                        val shape = RoundedCornerShape(8.dp)
+                        Box(Modifier.fillMaxSize().clip(shape).border(1.dp, colors.hairline, shape)) {
+                            CoverImage(coverSource, Modifier.fillMaxSize(), radius = 8.dp, crop = true)
+                        }
+                        BasicText("$archive ARCHIVE", Modifier.align(Alignment.TopStart)
+                            .offset(x = 9.dp, y = 3.dp).rotate(-3f).background(paper)
+                            .border(1.dp, colors.brandAccent.copy(alpha = 0.45f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = uiText(10.sp, color = colors.brandAccent).copy(fontFamily = claudeMono(), letterSpacing = 1.sp))
+                    }
+                }
+                val info: @Composable () -> Unit = {
+                    Column(horizontalAlignment = if (compact) Alignment.CenterHorizontally else Alignment.Start) {
+                        HeroText("", title, subtitle, subtitleLink, meta, compact, onSubtitleClick)
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(height).padding(top = topInset + 8.dp)) {
+                    if (compact) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) { artwork(); info() }
+                    else Row(Modifier.fillMaxWidth().padding(horizontal = gutter), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(32.dp)) { artwork(); info() }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = gutter)
+                        .height(1.dp).background(colors.hairline))
+                }
+            }
+            return@BoxWithConstraints
+        }
         Layout(
             modifier = Modifier.fillMaxWidth().height(height),
             contents = listOf<@Composable () -> Unit>(
@@ -214,3 +301,6 @@ private fun HeroText(
         }
     }
 }
+
+
+val LocalArchiveArtwork = staticCompositionLocalOf<(@Composable (String, String, String, Modifier) -> Unit)?> { null }

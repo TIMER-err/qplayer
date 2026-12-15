@@ -42,6 +42,7 @@ data class PlaybackState(
     val playingArtistId: Long = 0L,
     val playingArtistIdsCsv: String = "",
     val playingArtistNamesCsv: String = "",
+    val playingAlbumMediaId: String = "",
     val coverPath: String = "",
     val coverUrl: String = "",
     val cover: ByteArray? = null,

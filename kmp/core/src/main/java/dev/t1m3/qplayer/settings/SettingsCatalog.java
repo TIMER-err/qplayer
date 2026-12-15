@@ -175,6 +175,15 @@ public final class SettingsCatalog {
                         "settings.darkMode.dark")
                 .group("interface")
                 .build());
+        out.add(SettingSpec.segmented("desktopInterfaceMode", APPEARANCE, "settings.desktopInterfaceMode.title", 0,
+                        "settings.interface.md3", "settings.interface.ios", "settings.interface.anthropic")
+                .onlyOn(DESKTOP).group("interface").build());
+        out.add(SettingSpec.dropdown("claudeLyricBg", APPEARANCE, "settings.claudeLyricBg.title", 0,
+                        "settings.claudeLyricBg.green", "settings.claudeLyricBg.parchment",
+                        "settings.claudeLyricBg.charcoal", "settings.claudeLyricBg.ivory",
+                        "settings.claudeLyricBg.mirrorCover", "settings.claudeLyricBg.fluid")
+                .desc("settings.claudeLyricBg.desc")
+                .onlyOn(DESKTOP).group("interface").build());
         out.add(SettingSpec.slider(UI_SCALE_KEY, APPEARANCE, "settings.uiScale.title",
                         UI_SCALE_DEFAULT, UI_SCALE_MIN, UI_SCALE_MAX, 5)
                 .desc("settings.uiScale.desc")
@@ -294,6 +303,12 @@ public final class SettingsCatalog {
                 .desc("settings.lyricCoverStyle.desc")
                 .group("lyricDisplay")
                 .build());
+        // Opt-in: looks up the artist/album being viewed on Apple's public pages.
+        out.add(SettingSpec.toggle("desktopAppleEditorial", LYRIC, "settings.desktopAppleEditorial.title", false)
+                .desc("settings.desktopAppleEditorial.desc")
+                .onlyOn(DESKTOP)
+                .group("lyricDisplay")
+                .build());
         out.add(SettingSpec.segmented("lyricProgressStyle", LYRIC,
                         "settings.lyricProgressStyle.title", 1,
                         "settings.lyricProgressStyle.wave",
@@ -355,6 +370,16 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.toggle("lyricEdgeBlur", LYRIC, "settings.lyricEdgeBlur.title", false)
                 .desc("settings.lyricEdgeBlur.desc")
+                .group("lyricMotion")
+                .build());
+        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", true)
+                .desc("settings.lyricRhymeHighlight.desc")
+                .group("lyricMotion")
+                .build());
+        // Opt-in: sends each track's lyrics to the configured AI endpoint.
+        out.add(SettingSpec.toggle("lyricRhymeAi", LYRIC, "settings.lyricRhymeAi.title", false)
+                .desc("settings.lyricRhymeAi.desc")
+                .onlyOn(DESKTOP)
                 .group("lyricMotion")
                 .build());
         // Wide-window layout: no cover, lyrics across the whole page, transport

@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -55,6 +56,7 @@ class LyricMotion {
     var fullWidth by mutableFloatStateOf(0f)
     var temperaOpacity by mutableFloatStateOf(0f)
     var temperaSeedRevision by mutableIntStateOf(0)
+    var lightChrome by mutableStateOf(false)
     val temperaVisible: Boolean get() = temperaOpacity > 0.001f
 }
 
@@ -64,6 +66,7 @@ class LyricMotion {
  */
 class LyricScene(
     val interpolatesProgress: Boolean = false,
+    val captionStage: Boolean = false,
     val backdrop: @Composable (playback: PlaybackState, bridge: PlayerBridge, active: Boolean, frozen: Boolean) -> Unit,
     val content: @Composable (playback: PlaybackState, lyrics: LyricsState, bridge: PlayerBridge, motion: LyricMotion) -> Unit,
 )

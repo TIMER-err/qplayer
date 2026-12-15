@@ -62,6 +62,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
+    if (dev.t1m3.qplayer.app.LocalClaudeDesign.current) {
+        ClaudePlaylistDetailPage(host, modifier)
+        return
+    }
     val bridge = host.bridge
     val detail by bridge.playlistDetail.state.collectDerived { it }
     val sourceId by bridge.navigation.state.collectDerived { it.openSourcePlaylistId }
@@ -179,7 +183,7 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                     if (detail.subscribed) "bookmark" else "bookmark_border",
                                     onClick = { bridge.playlistDetail.togglePlaylistSubscribe() },
                                     type = IconButtonType.FilledTonal,
-                                    contentColor = if (detail.subscribed) Ui.colors.accent else Color.Unspecified,
+                                    contentColor = if (detail.subscribed) Ui.colors.brandAccent else Color.Unspecified,
                                 )
                             }
                             if (canHeart) {

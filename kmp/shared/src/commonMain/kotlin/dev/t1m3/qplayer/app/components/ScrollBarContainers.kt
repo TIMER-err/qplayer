@@ -62,7 +62,7 @@ internal fun ScrollBarColumn(
 
 @OptIn(ExperimentalScrollBarApi::class)
 @Composable
-internal fun ScrollBarLazyColumn(
+fun ScrollBarLazyColumn(
     modifier: Modifier,
     state: LazyListState,
     trackPadding: PaddingValues = NoPadding,
