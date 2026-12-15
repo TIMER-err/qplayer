@@ -52,6 +52,8 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             currentLiked = c.currentLiked.peek() == true,
             currentLikeable = c.currentLikeable.peek() == true,
             sleepTimerRemainingMinutes = c.sleepTimerRemainingMinutes.peek() ?: 0,
+            sleepTimerFinishTrack = c.sleepTimerFinishTrack.peek() == true,
+            sleepTimerWaitingTrackEnd = c.sleepTimerWaitingTrackEnd.peek() == true,
         )
     }
 
@@ -64,6 +66,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
     override fun setVolume(volume: Float) = core.act { c.setVolume(volume) }
     override fun toggleLike() = core.act { c.toggleLike() }
     override fun setSleepTimer(minutes: Int) = core.act { c.setSleepTimer(minutes) }
+    override fun setSleepTimerFinishTrack(enabled: Boolean) = core.act { c.setSleepTimerFinishTrack(enabled) }
     override fun playQueueIndex(index: Int) = core.act { c.playQueueIndex(index) }
     override fun removeFromQueue(position: Int) = core.act { c.removeFromQueue(position) }
     override fun moveQueueItem(from: Int, to: Int) = core.act { c.moveQueueItem(from, to) }
