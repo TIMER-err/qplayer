@@ -29,9 +29,25 @@ public final class PluginSongCommentsTest {
     public TemporaryFolder temp = new TemporaryFolder();
 
     private SongCommentPage parseCommentPage(Object raw) throws Exception {
+        return parseCommentPage(raw, Collections.emptyList());
+    }
+
+    private SongCommentPage parseCommentPage(Object raw, List<String> allowedDomains) throws Exception {
         CorePluginHostApi hostApi = new CorePluginHostApi(
                 temp.newFolder().toPath(),
                 new PluginCredentialVault());
+        if (!allowedDomains.isEmpty()) {
+            PluginManifest manifest = new PluginManifest();
+            manifest.schemaVersion = 1;
+            manifest.id = "netease";
+            manifest.name = "Netease";
+            manifest.version = "1.0.0";
+            manifest.apiVersion = "1.0";
+            manifest.capabilities = Collections.singletonList("songComments");
+            manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+            manifest.networkDomains = new ArrayList<>(allowedDomains);
+            hostApi.register(manifest);
+        }
         PluginProviderService service = new PluginProviderService(null, hostApi);
         Method parse = PluginProviderService.class.getDeclaredMethod(
                 "parseCommentPage", String.class, Object.class);
@@ -139,5 +155,38 @@ public final class PluginSongCommentsTest {
         Map<String, Object> badEntry = Collections.singletonMap(
                 "items", Collections.singletonList("not-an-object"));
         assertThrows(PluginExecutionException.class, () -> parseCommentPage(badEntry));
+    }
+
+    @Test
+    public void parsesCommentImagesWithObjectNormalizationDedupCapAndDomainFilter() throws Exception {
+        List<Object> rawImages = new ArrayList<>();
+        rawImages.add("http://127.0.0.1/1.jpg");
+        rawImages.add(Collections.singletonMap("originUrl", "http://127.0.0.1/2.jpg"));
+        rawImages.add(Collections.singletonMap("url", "http://127.0.0.1/3.jpg"));
+        rawImages.add(Collections.singletonMap("picUrl", "http://127.0.0.1/4.jpg"));
+        rawImages.add(Collections.singletonMap("pcSquareUrl", "http://127.0.0.1/5.jpg"));
+        rawImages.add("http://127.0.0.1/1.jpg");
+        rawImages.add("https://evil.example.com/blocked.jpg");
+        for (int i = 6; i <= 12; i++) {
+            rawImages.add("http://127.0.0.1/" + i + ".jpg");
+        }
+
+        Map<String, Object> parent = commentItem("c1", "Alice", "Comment with pics");
+        parent.put("images", rawImages);
+
+        SongCommentPage page = parseCommentPage(
+                Collections.singletonMap("items", Collections.singletonList(parent)),
+                Collections.singletonList("127.0.0.1"));
+
+        assertEquals(1, page.items.size());
+        SongComment root = page.items.get(0);
+        assertEquals(9, root.images.size());
+        assertEquals("http://127.0.0.1/1.jpg", root.images.get(0));
+        assertEquals("http://127.0.0.1/2.jpg", root.images.get(1));
+        assertEquals("http://127.0.0.1/3.jpg", root.images.get(2));
+        assertEquals("http://127.0.0.1/4.jpg", root.images.get(3));
+        assertEquals("http://127.0.0.1/5.jpg", root.images.get(4));
+        assertEquals("http://127.0.0.1/9.jpg", root.images.get(8));
+        assertFalse(root.images.contains("https://evil.example.com/blocked.jpg"));
     }
 }

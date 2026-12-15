@@ -184,7 +184,9 @@ tracks, not the first page of `artistSongs`.
 For `songComments`, `sort` is `hot` or `latest`. Set `supportsLatest` to `false`
 if the source does not provide latest-first sorting. Each item has `content` and
 may include `id`, `author`, `avatarUrl`, `timeMs`, `timeText`, `likeCount`, `liked`,
-`ipLocation`, `replyToAuthor`, and `replyToContent`.
+`ipLocation`, `replyToAuthor`, `replyToContent`, and `images` (up to 9 URL strings
+or objects with `originUrl`/`url`/`picUrl`/`pcSquareUrl`, deduplicated and filtered
+by the plugin's network domain grant).
 
 For `scrobble`, `phase: "start"` reports a playback start with `playedMs: 0`.
 `phase: "finish"` reports the end or interruption of that playback, without

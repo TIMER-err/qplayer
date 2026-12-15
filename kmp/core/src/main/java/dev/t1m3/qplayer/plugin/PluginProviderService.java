@@ -836,6 +836,18 @@ public final class PluginProviderService {
                     "comment.replyToAuthor", false);
             comment.replyToContent = boundedString(item.get("replyToContent"), 4096,
                     "comment.replyToContent", false);
+            Object rawImages = item.get("images");
+            if (rawImages instanceof List) {
+                java.util.Set<String> seenImages = new java.util.LinkedHashSet<>();
+                for (Object imgEntry : (List<?>) rawImages) {
+                    if (seenImages.size() >= 9) break;
+                    String rawUrl = extractCommentImageUrl(imgEntry);
+                    if (rawUrl.isEmpty() || rawUrl.length() > 4096) continue;
+                    String allowed = allowedUrl(provider, rawUrl);
+                    if (!allowed.isEmpty()) seenImages.add(allowed);
+                }
+                comment.images.addAll(seenImages);
+            }
             page.items.add(comment);
         }
         page.nextCursor = boundedString(root.get("nextCursor"), MAX_CURSOR_CHARS,
@@ -844,6 +856,23 @@ public final class PluginProviderService {
         Object supportsLatest = root.get("supportsLatest");
         page.supportsLatest = supportsLatest == null || Boolean.TRUE.equals(supportsLatest);
         return page;
+    }
+
+    private static String extractCommentImageUrl(Object entry) {
+        if (entry instanceof String) {
+            return ((String) entry).trim();
+        }
+        if (entry instanceof Map) {
+            Map<?, ?> obj = (Map<?, ?>) entry;
+            for (String key : new String[]{"originUrl", "url", "picUrl", "pcSquareUrl"}) {
+                Object val = obj.get(key);
+                if (val instanceof String) {
+                    String s = ((String) val).trim();
+                    if (!s.isEmpty()) return s;
+                }
+            }
+        }
+        return "";
     }
 
     private static String requiredOperation(String value) {

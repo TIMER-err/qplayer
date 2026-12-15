@@ -26,17 +26,24 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongCommentItem
@@ -79,8 +86,13 @@ fun SongCommentsPanel(
 
     val listState = rememberLazyListState()
     val mediaId by bridge.playback.state.collectDerived { it.currentMediaId }
+    var lightboxImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var lightboxIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(open, mediaId, lyrics.songCommentsSort) {
-        if (open) listState.scrollToItem(0)
+        if (open) {
+            listState.scrollToItem(0)
+            lightboxImages = emptyList()
+        }
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -235,7 +247,14 @@ fun SongCommentsPanel(
                                 lyrics.songComments,
                                 key = { idx, item -> "${idx}_${item.id}" },
                             ) { _, item ->
-                                SongCommentCard(bridge, item)
+                                SongCommentCard(
+                                    bridge = bridge,
+                                    item = item,
+                                    onImageClick = { imgs, idx ->
+                                        lightboxImages = imgs
+                                        lightboxIndex = idx
+                                    },
+                                )
                             }
                             if (lyrics.songCommentsHasMore || lyrics.songCommentsLoadingMore) {
                                 item(key = "load_more") {
@@ -264,6 +283,14 @@ fun SongCommentsPanel(
                 }
             }
         }
+        CommentImageLightboxHost(
+            images = lightboxImages,
+            index = lightboxIndex,
+            topPad = topPad,
+            bottomInset = bottomInset,
+            onIndexChange = { lightboxIndex = it },
+            onDismiss = { lightboxImages = emptyList() },
+        )
     }
 }
 
@@ -290,7 +317,11 @@ private fun SortPill(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongCommentCard(bridge: PlayerBridge, item: SongCommentItem) {
+private fun SongCommentCard(
+    bridge: PlayerBridge,
+    item: SongCommentItem,
+    onImageClick: (List<String>, Int) -> Unit,
+) {
     val cardColor = MiuixTheme.colorScheme.surfaceContainer
     val quoteColor = MiuixTheme.colorScheme.surfaceContainerHigh
     val cardShape = RoundedCornerShape(Ui.radiusMd)
@@ -360,6 +391,10 @@ private fun SongCommentCard(bridge: PlayerBridge, item: SongCommentItem) {
             text = item.content,
             style = uiText(Ui.textBody, color = Ui.colors.textPrimary),
         )
+        if (item.images.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            CommentImageGrid(images = item.images, onImageClick = onImageClick)
+        }
         if (item.replyToContent.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             val quoteShape = RoundedCornerShape(Ui.radiusSm)
@@ -381,6 +416,237 @@ private fun SongCommentCard(bridge: PlayerBridge, item: SongCommentItem) {
                 BasicText(
                     text = item.replyToContent,
                     style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentImageGrid(
+    images: List<String>,
+    onImageClick: (List<String>, Int) -> Unit,
+) {
+    val capped = remember(images) { images.take(9) }
+    if (capped.isEmpty()) return
+    if (capped.size == 1) {
+        val shape = RoundedCornerShape(10.dp)
+        Box(
+            modifier = Modifier
+                .width(180.dp)
+                .height(148.dp)
+                .clip(shape)
+                .border(0.5.dp, Ui.colors.hairline, shape)
+                .clickable { onImageClick(capped, 0) },
+        ) {
+            CoverImage(
+                source = capped[0],
+                modifier = Modifier.fillMaxSize(),
+                radius = 10.dp,
+                icon = "image",
+                iconSize = 24.dp,
+                crop = true,
+                fadeIn = true,
+            )
+        }
+    } else {
+        val rows = remember(capped) { capped.chunked(3) }
+        val cellShape = RoundedCornerShape(8.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            rows.forEachIndexed { rowIdx, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEachIndexed { colIdx, url ->
+                        val imageIdx = rowIdx * 3 + colIdx
+                        Box(
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(cellShape)
+                                .border(0.5.dp, Ui.colors.hairline, cellShape)
+                                .clickable { onImageClick(capped, imageIdx) },
+                        ) {
+                            CoverImage(
+                                source = url,
+                                modifier = Modifier.fillMaxSize(),
+                                radius = 8.dp,
+                                icon = "image",
+                                iconSize = 20.dp,
+                                crop = true,
+                                fadeIn = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentImageLightboxHost(
+    images: List<String>,
+    index: Int,
+    topPad: Dp,
+    bottomInset: Dp,
+    onIndexChange: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var activeImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var activeIndex by remember { mutableIntStateOf(0) }
+    val open = images.isNotEmpty()
+    if (open) {
+        activeImages = images
+        activeIndex = index
+    }
+    val kState = animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (open) Ui.motionBase else Ui.motionFast,
+            easing = if (open) Ui.easeEnter else Ui.easeLeave,
+        ),
+        label = "commentLightboxZoom",
+    )
+    val visible by remember(kState) { derivedStateOf { kState.value > 0.005f } }
+    LaunchedEffect(open, visible) {
+        if (!open && !visible) activeImages = emptyList()
+    }
+    if (activeImages.isEmpty() || (!open && !visible)) return
+
+    CommentImageLightbox(
+        images = activeImages,
+        index = activeIndex,
+        progress = { kState.value },
+        topPad = topPad,
+        bottomInset = bottomInset,
+        onIndexChange = onIndexChange,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun CommentImageLightbox(
+    images: List<String>,
+    index: Int,
+    progress: () -> Float,
+    topPad: Dp,
+    bottomInset: Dp,
+    onIndexChange: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val safeIndex = index.coerceIn(0, (images.size - 1).coerceAtLeast(0))
+    val currentUrl = images.getOrNull(safeIndex).orEmpty()
+    var imageState by remember(currentUrl) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = 0.88f * progress().coerceIn(0f, 1f) }
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = progress()
+                    val alphaK = p.coerceIn(0f, 1f)
+                    val contentScale = 0.90f + 0.10f * p.coerceIn(0f, 1.04f)
+                    scaleX = contentScale
+                    scaleY = contentScale
+                    alpha = alphaK
+                }
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topPad + 56.dp,
+                    bottom = bottomInset + 56.dp,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AsyncImage(
+                model = currentUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                onState = { imageState = it },
+            )
+            when (imageState) {
+                is AsyncImagePainter.State.Loading -> LoadingIndicator()
+                is AsyncImagePainter.State.Error -> Glyph(
+                    name = "broken_image",
+                    size = 36.dp,
+                    color = Color.White.copy(alpha = 0.65f),
+                )
+                else -> Unit
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = topPad + 12.dp, start = 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            if (images.size > 1) {
+                val pillShape = RoundedCornerShape(Ui.radiusFull)
+                Box(
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.50f), pillShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    BasicText(
+                        text = "${safeIndex + 1} / ${images.size}",
+                        style = uiText(Ui.textCaption, bold = true, color = Color.White),
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
+            GlyphIconButton(
+                icon = "close",
+                onClick = onDismiss,
+                width = 36.dp,
+                height = 36.dp,
+                iconSize = 20.dp,
+                containerColor = Color.White.copy(alpha = 0.14f),
+                contentColor = Color.White,
+            )
+        }
+
+        if (images.size > 1) {
+            if (safeIndex > 0) {
+                GlyphIconButton(
+                    icon = "chevron_left",
+                    onClick = { onIndexChange(safeIndex - 1) },
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp),
+                    width = 40.dp,
+                    height = 40.dp,
+                    iconSize = 24.dp,
+                    containerColor = Color.Black.copy(alpha = 0.45f),
+                    contentColor = Color.White,
+                )
+            }
+            if (safeIndex < images.lastIndex) {
+                GlyphIconButton(
+                    icon = "chevron_right",
+                    onClick = { onIndexChange(safeIndex + 1) },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp),
+                    width = 40.dp,
+                    height = 40.dp,
+                    iconSize = 24.dp,
+                    containerColor = Color.Black.copy(alpha = 0.45f),
+                    contentColor = Color.White,
                 )
             }
         }
