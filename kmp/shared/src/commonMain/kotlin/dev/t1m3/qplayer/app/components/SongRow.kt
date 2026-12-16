@@ -107,6 +107,7 @@ fun SongRow(
     liked: Boolean = false,
     onLikeToggle: () -> Unit = {},
     showDownloadButton: Boolean = false,
+    downloaded: Boolean = false,
     onDownload: () -> Unit = {},
     onMenuDownload: () -> Unit = {},
 ) {
@@ -409,7 +410,7 @@ fun SongRow(
                 modifier = Modifier.offset(maxOf(0.dp, downloadX), (h - 36.dp) / 2),
                 width = 36.dp,
                 height = 36.dp,
-                contentColor = colors.textSecondary,
+                contentColor = if (downloaded) colors.accent else colors.textSecondary,
             )
         }
 

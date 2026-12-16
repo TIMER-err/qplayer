@@ -284,6 +284,8 @@ fun VirtualSongList(
                         onLikeClicked()
                     },
                     showDownloadButton = actionsState.downloadHelperEnabled && songMenu && !selectMode,
+                    downloaded = song.key in actionsState.downloadedIds ||
+                        actionsState.batchEntries.any { it.state == "downloading" && it.id == song.key },
                     onDownload = {
                         bridge.songActions.requestDownloadQuality(song.key)
                         onDownloadClicked()
@@ -308,6 +310,8 @@ fun VirtualSongList(
                 menuEnabled = false,
                 removable = removable,
                 showDownloadButton = actionsState.downloadHelperEnabled && songMenu,
+                downloaded = dragRow.key in actionsState.downloadedIds ||
+                    actionsState.batchEntries.any { it.state == "downloading" && it.id == dragRow.key },
                 highlighted = false,
                 contentInset = rowInset,
                 offlineReady = showOfflineBadge && dragRow.cachedOffline,

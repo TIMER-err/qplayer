@@ -23,6 +23,8 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
     private var likeProviders: Set<String> = emptySet()
     private var batchEntriesCore: List<dev.t1m3.qplayer.bridge.PlayerController.BatchDownloadEntry>? = null
     private var batchEntriesMapped: List<BatchEntryState> = emptyList()
+    private var downloadedSetCore: Set<String>? = null
+    private var downloadedIdsMapped: Set<String> = emptySet()
 
     /** Owner thread, under the controller lock. */
     fun publish() {
@@ -45,7 +47,12 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
         if (coreEntries !== batchEntriesCore) {
             batchEntriesCore = coreEntries
             batchEntriesMapped = coreEntries.orEmpty()
-                .map { row -> BatchEntryState(title = row.title, state = row.state) }
+                .map { row -> BatchEntryState(id = row.id, title = row.title, state = row.state) }
+        }
+        val downloaded = c.downloadedMediaIdsSnapshot.peek()
+        if (downloaded !== downloadedSetCore) {
+            downloadedSetCore = downloaded
+            downloadedIdsMapped = downloaded.orEmpty()
         }
         mutable.value = SongActionsState(
             likedRevision = revision,
@@ -62,6 +69,7 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
             batchDownloadCurrentBytes = c.batchDownloadCurrentBytes.peek() ?: 0L,
             batchDownloadCurrentTotal = c.batchDownloadCurrentTotal.peek() ?: 0L,
             batchEntries = batchEntriesMapped,
+            downloadedIds = downloadedIdsMapped,
         )
     }
 

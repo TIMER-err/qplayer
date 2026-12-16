@@ -1047,6 +1047,7 @@ public final class PlayerController {
             legacySourceMigrationAvailable.set(detectLegacySourceMigration());
             publishPlugins();
         }
+        ensureDownloadedLoaded();
     }
 
     /** Enable/disable an installed provider without coupling it to a QML scene. */
@@ -1826,9 +1827,11 @@ public final class PlayerController {
 
     /** One row of the batch download panel; `state` is pending/downloading/saved/skipped/failed. */
     public static final class BatchDownloadEntry {
+        public final String id;
         public final String title;
         public String state;
-        public BatchDownloadEntry(String title, String state) {
+        public BatchDownloadEntry(String id, String title, String state) {
+            this.id = id;
             this.title = title;
             this.state = state;
         }
@@ -1836,6 +1839,49 @@ public final class PlayerController {
 
     /** Byte progress hook of the batch download currently in flight, null for single downloads. */
     private volatile java.util.function.LongBinaryConsumer downloadProgressHook;
+
+    /** Row keys (SongItem.key) whose audio already sits in the download folder, persisted in the
+     *  state dir so the per-row download button can render blue across restarts. */
+    private final java.util.Set<String> downloadedMediaIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile boolean downloadedLoaded;
+    public final Property<java.util.Set<String>> downloadedMediaIdsSnapshot =
+            new Property<>(java.util.Set.of());
+
+    private void ensureDownloadedLoaded() {
+        if (downloadedLoaded) return;
+        synchronized (downloadedMediaIds) {
+            if (downloadedLoaded) return;
+            try {
+                java.nio.file.Path file = dev.t1m3.qplayer.store.AppDirs.stateFile("downloaded-media-ids.txt");
+                if (java.nio.file.Files.exists(file)) {
+                    for (String line : java.nio.file.Files.readAllLines(file)) {
+                        String trimmed = line.trim();
+                        if (!trimmed.isEmpty()) downloadedMediaIds.add(trimmed);
+                    }
+                }
+            } catch (Exception error) {
+                Logger.warn("load downloaded ids failed: {}", safeMessage(error));
+            }
+            downloadedLoaded = true;
+        }
+        downloadedMediaIdsSnapshot.set(java.util.Set.copyOf(downloadedMediaIds));
+    }
+
+    private void recordDownloaded(String mediaId) {
+        if (mediaId == null || mediaId.isEmpty()) return;
+        ensureDownloadedLoaded();
+        if (!downloadedMediaIds.add(mediaId)) return;
+        downloadedMediaIdsSnapshot.set(java.util.Set.copyOf(downloadedMediaIds));
+        worker.submit(() -> {
+            try {
+                java.nio.file.Path file = dev.t1m3.qplayer.store.AppDirs.stateFile("downloaded-media-ids.txt");
+                java.nio.file.Files.createDirectories(file.getParent());
+                java.nio.file.Files.write(file, String.join("\n", downloadedMediaIds).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception error) {
+                Logger.warn("save downloaded ids failed: {}", safeMessage(error));
+            }
+        });
+    }
 
     /**
      * Open the host quality sheet. The picker needs a per-song callback, which a static
@@ -1961,7 +2007,7 @@ public final class PlayerController {
         List<BatchDownloadEntry> entries = new ArrayList<>();
         Map<String, BatchDownloadEntry> entryById = new HashMap<>();
         for (String id : ids) {
-            BatchDownloadEntry entry = new BatchDownloadEntry(titleForDownload(id), "pending");
+            BatchDownloadEntry entry = new BatchDownloadEntry(id, titleForDownload(id), "pending");
             entries.add(entry);
             entryById.put(id, entry);
         }
@@ -2086,6 +2132,11 @@ public final class PlayerController {
             return withSongDestination(destination -> downloadRemoteAudio(destination, id, track, level))
                     .whenComplete((result, failure) -> {
                         if (failure != null) showToast(I18n.tr("toast.download.failed", safeMessage(failure)));
+                    })
+                    .whenComplete((result, failure) -> {
+                        // SAVED and SKIPPED both mean the audio now sits in the download folder.
+                        if (failure == null && (result == SongDownload.Result.SAVED
+                                || result == SongDownload.Result.SKIPPED)) recordDownloaded(mediaId);
                     });
         }
     }
