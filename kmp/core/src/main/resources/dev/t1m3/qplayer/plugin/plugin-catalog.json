@@ -17,28 +17,28 @@
     "id": "kuwo",
     "name": "酷我音乐",
     "description": "由独立项目维护的酷我音乐音源插件，提供搜索、播放、歌词与 Cookie 登录。",
-    "repo": "Ink-Stained-Clouds/qplayer-plugin-kuwo",
+    "repo": "Ink-Stained-Clouds/qplayer-kuwo-plugin",
     "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "migu",
     "name": "咪咕音乐",
     "description": "由独立项目维护的咪咕音乐音源插件，提供搜索、播放、歌词与 Cookie 登录。",
-    "repo": "Ink-Stained-Clouds/qplayer-plugin-migu",
+    "repo": "Ink-Stained-Clouds/qplayer-migu-plugin",
     "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "kugou",
     "name": "酷狗音乐",
     "description": "由独立项目维护的酷狗音乐音源插件，提供搜索、播放、歌词、扫码登录与用户歌单。",
-    "repo": "Ink-Stained-Clouds/qplayer-plugin-kugou",
+    "repo": "Ink-Stained-Clouds/qplayer-kugou-plugin",
     "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
     "id": "soda",
     "name": "汽水音乐",
     "description": "由独立项目维护的汽水音乐音源插件，提供搜索、播放、歌词、扫码登录与用户歌单。",
-    "repo": "Ink-Stained-Clouds/qplayer-plugin-soda",
+    "repo": "Ink-Stained-Clouds/qplayer-soda-plugin",
     "publisherKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5K+nZNay5tBroia2YUxjYkJdL6t+OIiBZbSG6uRJIzatz3wISjF+pw7h2h823h4D84GLbI2mB4NtAJBhfQ38Ig=="
   },
   {
