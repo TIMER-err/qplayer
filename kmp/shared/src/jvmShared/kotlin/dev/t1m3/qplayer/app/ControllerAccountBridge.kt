@@ -62,7 +62,7 @@ internal class ControllerAccountBridge(private val core: ControllerBridge) : Acc
     override fun cancelWebLogin() = core.act { c.cancelWebLogin() }
     override fun clearWebLoginError() = core.act { c.clearWebLoginError() }
     override fun submitCookieLogin(cookieHeader: String) = core.act { c.submitCookieLogin(cookieHeader) }
-    override fun startQrLogin() = core.act { c.startQrLogin() }
+    override fun startQrLogin(methodId: String) = core.act { c.startQrLogin(methodId.ifEmpty { null }) }
     override fun startAppLogin() = core.act { c.startAppLogin() }
     override fun openLoginApp() = core.act { c.openLoginApp() }
     override fun pollQrLogin() = core.act { c.pollQrLogin() }

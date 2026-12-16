@@ -79,22 +79,31 @@ internal fun LoginDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit)
     val dismiss by rememberUpdatedState(onDismiss)
 
     var loginMode by remember { mutableIntStateOf(-1) }
+    var selectedQrMethodId by remember { mutableStateOf("") }
     var ready by remember { mutableStateOf(false) }
     var cookieText by remember { mutableStateOf("") }
     val jobs = remember { arrayOfNulls<Job>(2) } // [0] mode selection, [1] QR reveal
     val modes = availableModes(login)
+    val qrMethods = remember(login.methods) { login.methods.filter { it.type == "qr" } }
+
+    fun launchQr(methodId: String = selectedQrMethodId) {
+        val targetId = methodId.takeIf { id -> qrMethods.any { it.id == id } }
+            ?: qrMethods.firstOrNull()?.id.orEmpty()
+        selectedQrMethodId = targetId
+        ready = false
+        account.startQrLogin(targetId)
+        jobs[1]?.cancel()
+        jobs[1] = scope.launch {
+            delay(280)
+            ready = true
+        }
+    }
 
     fun startCurrentMode() {
         val state = account.state.value.login
         if (!isActive || !state.methodsReady || loginMode !in availableModes(state)) return
         if (loginMode == ModeQr) {
-            ready = false
-            account.startQrLogin()
-            jobs[1]?.cancel()
-            jobs[1] = scope.launch {
-                delay(280)
-                ready = true
-            }
+            launchQr()
         } else if (loginMode == ModeApp) {
             account.startAppLogin()
         }
@@ -130,6 +139,7 @@ internal fun LoginDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit)
         if (nowActive) {
             account.clearWebLoginError()
             setMode(-1)
+            selectedQrMethodId = ""
             cookieText = ""
             ready = false
             restartModeSelection()
@@ -160,9 +170,10 @@ internal fun LoginDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit)
         rejectText = bridge.text("common.cancel"),
         closeOnScrim = false,
         closeOnEscape = !login.webBusy,
+        maxHeightFraction = 0.90f,
         onClosed = { account.cancelWebLogin() },
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space4)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space3)) {
             if (!login.pluginLoginActive || (!login.methodsReady && login.webError.isNotEmpty())) {
                 SecondaryText(if (login.pluginLoginActive) login.webError else bridge.text("login.unsupported"))
             }
@@ -190,7 +201,18 @@ internal fun LoginDialog(host: PageHost, active: Boolean, onDismiss: () -> Unit)
             }
             if (login.methodsReady) {
                 when (loginMode) {
-                    ModeQr -> QrMode(bridge, login, active, ready)
+                    ModeQr -> QrMode(
+                        bridge = bridge,
+                        login = login,
+                        active = active,
+                        ready = ready,
+                        qrMethods = qrMethods,
+                        selectedQrMethodId = selectedQrMethodId,
+                        onSelectQrMethod = { id ->
+                            if (id != selectedQrMethodId) launchQr(id)
+                        },
+                        onRetry = { launchQr() },
+                    )
                     ModeApp -> AppMode(bridge, login)
                     ModeWeb -> WebMode(bridge, login)
                     ModeCookie -> CookieMode(bridge, login, cookieText, onCookieChange = { cookieText = it })
@@ -230,11 +252,39 @@ private fun StatusText(bridge: PlayerBridge, login: LoginState, appMode: Boolean
 }
 
 @Composable
-private fun QrMode(bridge: PlayerBridge, login: LoginState, active: Boolean, ready: Boolean) {
+private fun QrMode(
+    bridge: PlayerBridge,
+    login: LoginState,
+    active: Boolean,
+    ready: Boolean,
+    qrMethods: List<dev.t1m3.qplayer.app.bridge.LoginMethod>,
+    selectedQrMethodId: String,
+    onSelectQrMethod: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
     val account = bridge.account
+    val colors = Ui.colors
+    val selectedIdx = qrMethods.indexOfFirst { it.id == selectedQrMethodId }.coerceAtLeast(0)
+    val selectedMethod = qrMethods.getOrNull(selectedIdx)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space3)) {
+        if (qrMethods.size > 1) {
+            TabRowWithContour(
+                tabs = qrMethods.map { it.label.ifEmpty { it.id } },
+                selectedTabIndex = selectedIdx,
+                onTabSelected = { idx -> qrMethods.getOrNull(idx)?.let { onSelectQrMethod(it.id) } },
+                modifier = Modifier.fillMaxWidth(),
+                colors = TabRowDefaults.tabRowColors(
+                    backgroundColor = colors.surfaceSunken,
+                    contentColor = colors.textSecondary,
+                    selectedBackgroundColor = colors.accentSoft,
+                    selectedContentColor = colors.accent,
+                ),
+                height = 36.dp,
+                cornerRadius = Ui.radiusSm,
+            )
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val side = minOf(220.dp, maxWidth)
+            val side = minOf(200.dp, maxWidth)
             // White in both themes: scanners need the light quiet zone.
             Box(
                 Modifier
@@ -276,6 +326,9 @@ private fun QrMode(bridge: PlayerBridge, login: LoginState, active: Boolean, rea
             }
         }
         StatusText(bridge, login, appMode = false)
+        if (selectedMethod != null && selectedMethod.instructions.isNotEmpty() && qrMethods.size > 1) {
+            SecondaryText(selectedMethod.instructions)
+        }
         if (login.appOpenAvailable) {
             MiuixButton(
                 text = login.appButtonLabel,
@@ -288,7 +341,7 @@ private fun QrMode(bridge: PlayerBridge, login: LoginState, active: Boolean, rea
         if (login.qrStatus == QrStatus.EXPIRED) {
             MiuixButton(
                 text = bridge.text("login.qr.retry"),
-                onClick = { account.startQrLogin() },
+                onClick = onRetry,
                 modifier = Modifier.fillMaxWidth(),
                 icon = "refresh",
                 type = ButtonType.FilledTonal,

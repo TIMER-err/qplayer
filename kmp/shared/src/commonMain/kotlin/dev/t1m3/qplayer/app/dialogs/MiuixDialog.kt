@@ -121,6 +121,7 @@ fun MiuixDialog(
     showNeutralButton: Boolean = false,
     closeOnScrim: Boolean = true,
     closeOnEscape: Boolean = true,
+    maxHeightFraction: Float = 2f / 3f,
     backPriority: BackPriority = BackPriority.Overlay,
     onAccept: () -> Unit = {},
     onReject: () -> Unit = {},
@@ -176,7 +177,7 @@ fun MiuixDialog(
             val windowH = maxHeight
             val largeScreen = windowW >= 840.dp && windowH >= 480.dp
             val available = (windowH - topInset - bottomInset - (OutsideMarginDp * 2).dp).coerceAtLeast(0.dp)
-            val cap = if (largeScreen) available * 2f / 3f else available
+            val cap = if (largeScreen) available * maxHeightFraction.coerceIn(0.4f, 1f) else available
             val panelW = min(MaxWidthDp.toFloat(), (windowW - (OutsideMarginDp * 2).dp).value).coerceAtLeast(0f).dp
 
             // Scrim: swallows every pointer event (wheel included); a tap closes when allowed.
