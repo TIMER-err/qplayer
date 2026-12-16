@@ -253,6 +253,16 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
     }
 
     /**
+     * Byte progress callback for {@link #downloadReturnedFile}: called with (bytesDone,
+     * bytesTotal) at most every 256 KiB while the response streams. `bytesTotal` is the
+     * response Content-Length, or -1 when the server does not declare one.
+     */
+    @FunctionalInterface
+    public interface DownloadProgressListener {
+        void onProgress(long bytesDone, long bytesTotal);
+    }
+
+    /**
      * Same download with an optional byte progress callback: called with (bytesDone, totalBytes)
      * at most every 256 KiB while the response streams. `totalBytes` is the response
      * Content-Length, or -1 when the server does not declare one.
@@ -262,7 +272,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                                                             Path target, long maxBytes,
                                                             int timeoutMs,
                                                             boolean followPlaybackRedirects,
-                                                            java.util.function.LongBinaryConsumer progress) {
+                                                            DownloadProgressListener progress) {
         PluginManifest manifest = policies.get(pluginId);
         if (manifest == null) return failed(new SecurityException("plugin is not active"));
         if (target == null) return failed(new IllegalArgumentException("target is null"));
@@ -533,7 +543,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                               Map<String, String> headers, Path target,
                               long limit, int timeout,
                               boolean followPlaybackRedirects,
-                              java.util.function.LongBinaryConsumer progress) throws IOException {
+                              DownloadProgressListener progress) throws IOException {
         String current = initial;
         Path normalized = target.toAbsolutePath().normalize();
         Path parent = normalized.getParent();
@@ -564,7 +574,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                         long total = 0L;
                         long reported = 0L;
                         long contentLength = response.body().contentLength();
-                        if (progress != null && contentLength > 0) progress.accept(0L, contentLength);
+                        if (progress != null && contentLength > 0) progress.onProgress(0L, contentLength);
                         int count;
                         while ((count = input.read(buffer)) >= 0) {
                             total += count;
@@ -572,11 +582,11 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                             network.checkCancelled();
                             output.write(buffer, 0, count);
                             if (progress != null && total - reported >= 256L * 1024L) {
-                                progress.accept(total, contentLength > 0 ? contentLength : -1L);
+                                progress.onProgress(total, contentLength > 0 ? contentLength : -1L);
                                 reported = total;
                             }
                         }
-                        if (progress != null) progress.accept(total, contentLength > 0 ? contentLength : -1L);
+                        if (progress != null) progress.onProgress(total, contentLength > 0 ? contentLength : -1L);
                     }
                     network.checkCancelled();
                     StorageFiles.replace(pending, normalized);

@@ -1838,7 +1838,7 @@ public final class PlayerController {
     }
 
     /** Byte progress hook of the batch download currently in flight, null for single downloads. */
-    private volatile java.util.function.LongBinaryConsumer downloadProgressHook;
+    private volatile dev.t1m3.qplayer.plugin.CorePluginHostApi.DownloadProgressListener downloadProgressHook;
 
     /** Row keys (SongItem.key) whose audio already sits in the download folder, persisted in the
      *  state dir so the per-row download button can render blue across restarts. */
@@ -2031,8 +2031,8 @@ public final class PlayerController {
                         batchDownloadCurrent.set(entry.title);
                         batchDownloadCurrentBytes.set(0L);
                         batchDownloadCurrentTotal.set(0L);
-                        downloadProgressHook = (done, bytesTotal) -> {
-                            batchDownloadCurrentBytes.set(done);
+                        downloadProgressHook = (bytesDone, bytesTotal) -> {
+                            batchDownloadCurrentBytes.set(bytesDone);
                             batchDownloadCurrentTotal.set(bytesTotal);
                         };
                         return downloadMediaSongAtQualityResult(id, quality);
@@ -2266,9 +2266,9 @@ public final class PlayerController {
                 pluginHostApi.downloadReturnedFile(
                                 id.provider(), url, headers, java.nio.file.Paths.get(path),
                                 1024L * 1024L * 1024L, 120_000, true,
-                                (done, total) -> {
+                                (bytesDone, bytesTotal) -> {
                                     var hook = downloadProgressHook;
-                                    if (hook != null) hook.accept(done, total);
+                                    if (hook != null) hook.onProgress(bytesDone, bytesTotal);
                                 })
                         .thenApplyAsync(ok -> {
                             if (Boolean.TRUE.equals(ok)) saveDownloadedLyricsAndTags(id, track, path);
