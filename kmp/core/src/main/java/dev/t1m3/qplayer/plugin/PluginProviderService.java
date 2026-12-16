@@ -441,6 +441,32 @@ public final class PluginProviderService {
                 .thenApply(this::parseLyrics);
     }
 
+    /**
+     * Ask a provider advertising {@link ProviderCapability#MATCH_SONG} to locate a
+     * single equivalent song by metadata. Expects either a single Song DTO object
+     * or {@code null}.
+     */
+    public CompletableFuture<Song> matchSong(String provider, String title, String artist,
+                                             String album, long durationMs) {
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("title", title != null ? title : "");
+        arguments.put("artist", artist != null ? artist : "");
+        arguments.put("album", album != null ? album : "");
+        arguments.put("durationMs", Math.max(0L, durationMs));
+        return manager.invoke(provider, ProviderCapability.MATCH_SONG.wireName(), arguments)
+                .thenApply(raw -> parseMatchedSong(provider, raw));
+    }
+
+    private Song parseMatchedSong(String provider, Object raw) {
+        if (raw == null) return null;
+        Map<String, Object> object = map(raw, "matchSong response");
+        if (optionalString(object.get("id")).isEmpty()) {
+            throw new PluginExecutionException(
+                    "matchSong response must be null or a Song object with non-empty id");
+        }
+        return parseSong(provider, object);
+    }
+
     private Page<Song> parseSongPage(String provider, Object raw) {
         Map<String, Object> object = map(raw, "searchSongs response");
         List<Object> items = boundedList(object.get("items"), "searchSongs.items", 200);

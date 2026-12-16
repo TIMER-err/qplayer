@@ -235,4 +235,43 @@ public final class PluginProviderServiceTest {
         assertEquals("第一首", page.items.get(0).title);
         assertEquals("qqmusic:song:002", page.items.get(1).id);
     }
+
+    @Test
+    public void matchSongAcceptsNullOrSingleSongAndRejectsOtherShapes() throws Exception {
+        PluginProviderService service = new PluginProviderService(null, null);
+        Method parse = PluginProviderService.class.getDeclaredMethod(
+                "parseMatchedSong", String.class, Object.class);
+        parse.setAccessible(true);
+
+        assertNull(parse.invoke(service, "qqmusic", null));
+
+        Map<String, Object> songObj = new LinkedHashMap<>();
+        songObj.put("id", "001");
+        songObj.put("title", "Matched");
+        songObj.put("artist", "Artist");
+        songObj.put("durationMs", 180000L);
+        Song parsed = (Song) parse.invoke(service, "qqmusic", songObj);
+        assertEquals("qqmusic:song:001", parsed.id);
+        assertEquals("Matched", parsed.title);
+
+        InvocationTargetException arrayErr = assertThrows(
+                InvocationTargetException.class,
+                () -> parse.invoke(service, "qqmusic", List.of(songObj)));
+        assertEquals(PluginExecutionException.class, arrayErr.getCause().getClass());
+
+        InvocationTargetException wrapperErr = assertThrows(
+                InvocationTargetException.class,
+                () -> parse.invoke(service, "qqmusic", Map.of("song", songObj)));
+        assertEquals(PluginExecutionException.class, wrapperErr.getCause().getClass());
+
+        InvocationTargetException itemsErr = assertThrows(
+                InvocationTargetException.class,
+                () -> parse.invoke(service, "qqmusic", Map.of("items", List.of(songObj))));
+        assertEquals(PluginExecutionException.class, itemsErr.getCause().getClass());
+
+        InvocationTargetException emptyIdErr = assertThrows(
+                InvocationTargetException.class,
+                () -> parse.invoke(service, "qqmusic", Map.of("title", "Missing Id")));
+        assertEquals(PluginExecutionException.class, emptyIdErr.getCause().getClass());
+    }
 }
