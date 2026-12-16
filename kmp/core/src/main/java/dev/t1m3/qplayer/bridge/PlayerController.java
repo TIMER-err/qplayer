@@ -10777,8 +10777,24 @@ public final class PlayerController {
 
     /** Mint a login key + matrix off-thread; publishes to {@link #qrImage}/{@link #qrStatus}. */
     public void startQrLogin() {
+        startQrLogin(null);
+    }
+
+    /** Mint a login key + matrix for a specific QR method (or the default when null/empty). */
+    public void startQrLogin(String methodId) {
         synchronized (ControllerLock.MONITOR) {
             if (!Boolean.TRUE.equals(pluginLoginMethodsReady.peek())) return;
+            if (methodId != null && !methodId.isEmpty()) {
+                List<LoginMethod> methods = loginMethods.peek();
+                if (methods != null) {
+                    for (LoginMethod m : methods) {
+                        if (m != null && "qr".equals(m.type) && methodId.equals(m.id)) {
+                            pluginQrMethodId = m.id;
+                            break;
+                        }
+                    }
+                }
+            }
             final long generation = invalidatePluginLoginAttempt();
             qrStatus.set(0);
             qrImage.set(Collections.<List<Boolean>>emptyList());
@@ -10787,8 +10803,9 @@ public final class PlayerController {
             webLoginError.set("");
             if (!pendingPluginLoginProvider.isEmpty() && !pluginQrMethodId.isEmpty()) {
                 final String provider = pendingPluginLoginProvider;
+                final String activeMethodId = pluginQrMethodId;
                 pluginAccounts
-                        .begin(provider, pluginQrMethodId)
+                        .begin(provider, activeMethodId)
                         .whenComplete(
                                 (challenge, error) ->
                                         post(

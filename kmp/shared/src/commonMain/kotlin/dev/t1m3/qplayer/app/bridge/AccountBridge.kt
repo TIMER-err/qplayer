@@ -86,7 +86,7 @@ interface AccountBridge {
     fun cancelWebLogin()
     fun clearWebLoginError()
     fun submitCookieLogin(cookieHeader: String)
-    fun startQrLogin()
+    fun startQrLogin(methodId: String = "")
     fun startAppLogin()
     fun openLoginApp()
 
