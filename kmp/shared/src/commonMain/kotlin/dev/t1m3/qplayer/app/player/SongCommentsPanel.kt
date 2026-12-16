@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,13 +38,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import dev.t1m3.qplayer.app.bridge.LyricsState
@@ -535,6 +543,25 @@ private fun CommentImageLightbox(
     val safeIndex = index.coerceIn(0, (images.size - 1).coerceAtLeast(0))
     val currentUrl = images.getOrNull(safeIndex).orEmpty()
     var imageState by remember(currentUrl) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    var targetScale by remember(currentUrl) { mutableFloatStateOf(1f) }
+    var targetOffset by remember(currentUrl) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun clampOffset(offset: Offset, scale: Float): Offset {
+        if (scale <= 1.001f || containerSize.width <= 0 || containerSize.height <= 0) return Offset.Zero
+        val maxX = containerSize.width * (scale - 1f) / 2f
+        val maxY = containerSize.height * (scale - 1f) / 2f
+        return Offset(
+            x = offset.x.coerceIn(-maxX, maxX),
+            y = offset.y.coerceIn(-maxY, maxY),
+        )
+    }
+
+    fun applyScale(newScale: Float, pan: Offset = Offset.Zero) {
+        val clamped = newScale.coerceIn(1f, 5f)
+        targetScale = clamped
+        targetOffset = clampOffset(targetOffset + pan, clamped)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -563,14 +590,51 @@ private fun CommentImageLightbox(
                     start = 16.dp,
                     end = 16.dp,
                     top = topPad + 56.dp,
-                    bottom = bottomInset + 56.dp,
-                ),
+                    bottom = bottomInset + 64.dp,
+                )
+                .onSizeChanged { containerSize = it }
+                .pointerInput(currentUrl) {
+                    detectTapGestures(
+                        onTap = {
+                            if (targetScale <= 1.01f) onDismiss()
+                        },
+                        onDoubleTap = { tapOffset ->
+                            if (targetScale > 1.01f) {
+                                targetScale = 1f
+                                targetOffset = Offset.Zero
+                            } else {
+                                val nextScale = 2.5f
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                val delta = (center - tapOffset) * (nextScale - 1f)
+                                targetScale = nextScale
+                                targetOffset = clampOffset(delta, nextScale)
+                            }
+                        },
+                    )
+                }
+                .pointerInput(currentUrl) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (targetScale * zoom).coerceIn(1f, 5f)
+                        if (nextScale > 1.001f || targetScale > 1.001f) {
+                            val panApplied = if (nextScale > 1.001f) pan else Offset.Zero
+                            targetScale = nextScale
+                            targetOffset = clampOffset(targetOffset + panApplied, nextScale)
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
                 model = currentUrl,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = targetScale
+                        scaleY = targetScale
+                        translationX = targetOffset.x
+                        translationY = targetOffset.y
+                    },
                 contentScale = ContentScale.Fit,
                 onState = { imageState = it },
             )
@@ -649,6 +713,54 @@ private fun CommentImageLightbox(
                     contentColor = Color.White,
                 )
             }
+        }
+
+        val zoomPillShape = RoundedCornerShape(Ui.radiusFull)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomInset + 16.dp)
+                .background(Color.Black.copy(alpha = 0.55f), zoomPillShape)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            GlyphIconButton(
+                icon = "remove",
+                onClick = { applyScale(targetScale - 0.5f) },
+                enabled = targetScale > 1.01f,
+                width = 32.dp,
+                height = 32.dp,
+                iconSize = 18.dp,
+                containerColor = Color.Transparent,
+                contentColor = if (targetScale > 1.01f) Color.White else Color.White.copy(alpha = 0.4f),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(zoomPillShape)
+                    .clickable(enabled = targetScale > 1.01f) {
+                        targetScale = 1f
+                        targetOffset = Offset.Zero
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = "${(targetScale * 100f).roundToInt()}%",
+                    style = uiText(Ui.textCaption, bold = true, color = Color.White),
+                    maxLines = 1,
+                )
+            }
+            GlyphIconButton(
+                icon = "add",
+                onClick = { applyScale(targetScale + 0.5f) },
+                enabled = targetScale < 4.99f,
+                width = 32.dp,
+                height = 32.dp,
+                iconSize = 18.dp,
+                containerColor = Color.Transparent,
+                contentColor = if (targetScale < 4.99f) Color.White else Color.White.copy(alpha = 0.4f),
+            )
         }
     }
 }
