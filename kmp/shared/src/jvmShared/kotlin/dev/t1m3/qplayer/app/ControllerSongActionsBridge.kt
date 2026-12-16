@@ -58,6 +58,7 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
     override fun cacheMediaSong(mediaId: String) = core.act { c.cacheMediaSong(mediaId) }
     override fun removeMediaCache(mediaId: String) = core.act { c.removeMediaCache(mediaId) }
     override fun requestDownloadQuality(mediaId: String) = core.act { c.requestDownloadQuality(mediaId) }
+    override fun requestDownloadQualityBatch(idsText: String) = core.act { c.requestDownloadQualityBatch(idsText) }
     override fun confirmDownloadQuality(quality: String) = core.act { c.confirmDownloadQuality(quality) }
     override fun cancelDownloadQuality() = core.act { c.cancelDownloadQuality() }
     override fun copyMediaReference(mediaId: String) = core.act { c.copyMediaReference(mediaId) }

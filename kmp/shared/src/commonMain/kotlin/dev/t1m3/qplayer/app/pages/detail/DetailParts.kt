@@ -166,7 +166,8 @@ internal fun CoverEditOverlay(
 
 /**
  * The floating batch bar while selecting: min(560, w − 2g) × 56, radius 28,
- * surfaceRaised with a hairline border; count text and done_all / heart_minus / delete.
+ * surfaceRaised with a hairline border; count text and done_all / heart_minus /
+ * download (when [showDownload]) / delete.
  */
 @Composable
 internal fun SelectBar(
@@ -174,8 +175,10 @@ internal fun SelectBar(
     count: Int,
     allLiked: Boolean,
     showDelete: Boolean,
+    showDownload: Boolean = false,
     onSelectAll: () -> Unit,
     onUnlike: () -> Unit,
+    onDownload: () -> Unit = {},
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -201,6 +204,7 @@ internal fun SelectBar(
         Row(Modifier.height(Ui.iconButton), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             GlyphIconButton("done_all", onSelectAll)
             if (allLiked) GlyphIconButton("heart_minus", onUnlike)
+            if (showDownload) GlyphIconButton("download", onDownload, enabled = count > 0)
             if (showDelete) {
                 val enabled = count > 0
                 GlyphIconButton(

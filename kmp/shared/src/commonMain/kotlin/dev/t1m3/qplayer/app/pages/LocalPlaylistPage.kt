@@ -314,9 +314,14 @@ fun LocalPlaylistPage(host: PageHost, modifier: Modifier = Modifier) {
                 count = selection.count,
                 allLiked = selection.allLiked(actions),
                 showDelete = true,
+                showDownload = actions.downloadHelperEnabled,
                 onSelectAll = { selection.selectAll(filtered) },
                 onUnlike = {
                     bridge.songActions.unlikeMediaMany(selection.idsText)
+                    exitSelectMode()
+                },
+                onDownload = {
+                    bridge.songActions.requestDownloadQualityBatch(selection.idsText)
                     exitSelectMode()
                 },
                 onDelete = {

@@ -58,6 +58,13 @@ interface SongActionsBridge {
     /** Opens the download quality dialog for a song ([SongItem.key]). */
     fun requestDownloadQuality(mediaId: String)
 
+    /**
+     * Opens the download quality dialog once for the selected songs (`idsText` = keys joined
+     * by "\n"), then downloads them sequentially with the chosen quality. Non-song keys
+     * (local files) are skipped.
+     */
+    fun requestDownloadQualityBatch(idsText: String)
+
     /** @param quality one of [DownloadQualities] */
     fun confirmDownloadQuality(quality: String)
     fun cancelDownloadQuality()

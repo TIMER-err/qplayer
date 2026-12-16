@@ -160,6 +160,8 @@ public final class PlayerController {
     private CompletableFuture<Void> shutdownFuture;
     private CompletableFuture<Object> downloadChoiceResult;
     private String downloadChoiceMediaId = "";
+    /** Non-empty while the quality sheet was opened for a batch download (`idsText` split). */
+    private List<String> downloadQualityBatch = List.of();
     private ScheduledFuture<?> cacheResizeTask;
     private final AtomicLong cacheResizeRevision = new AtomicLong();
     // Monet must never wait behind the general network queue: on Android in
@@ -1850,12 +1852,59 @@ public final class PlayerController {
         }
     }
 
+    /**
+     * Multi-select download: open the quality sheet once for every selected song
+     * (`idsText` = selected keys joined by "\n"), then {@link #confirmDownloadQuality}
+     * downloads them sequentially with the chosen quality. Local file keys are skipped.
+     */
+    public void requestDownloadQualityBatch(String idsText) {
+        synchronized (ControllerLock.MONITOR) {
+            List<String> ids = new ArrayList<>();
+            if (idsText != null && !idsText.isEmpty()) {
+                for (String id : idsText.split("\n")) {
+                    if (id == null) continue;
+                    String trimmed = id.trim();
+                    if (trimmed.isEmpty() || ids.contains(trimmed)) continue;
+                    try {
+                        MediaId.parse(trimmed).requireKind(dev.t1m3.qplayer.media.MediaKind.SONG);
+                    } catch (IllegalArgumentException error) {
+                        continue;
+                    }
+                    ids.add(trimmed);
+                }
+            }
+            if (downloadChoiceResult != null) {
+                completeDownloadChoice(CompletableFuture.completedFuture(Boolean.FALSE));
+            }
+            // The quality sheet must not be buried under a plugin dialog.
+            closePluginDialog();
+            if (songSave == null) {
+                showToast(I18n.tr("toast.download.unsupported"));
+                return;
+            }
+            if (ids.isEmpty()) {
+                showToast(I18n.tr("toast.id.song"));
+                return;
+            }
+            downloadQualityBatch = ids;
+            downloadQualityMediaId.set("");
+            downloadQualityTitle.set(I18n.tr("download.quality.batchTitle", String.valueOf(ids.size())));
+            downloadQualityOpen.set(true);
+        }
+    }
+
     public void confirmDownloadQuality(String quality) {
         synchronized (ControllerLock.MONITOR) {
             String canonical = downloadQualityMediaId.peek();
+            List<String> batch = downloadQualityBatch;
             downloadQualityOpen.set(false);
             downloadQualityMediaId.set("");
             downloadQualityTitle.set("");
+            downloadQualityBatch = List.of();
+            if (!batch.isEmpty()) {
+                startBatchDownload(batch, quality);
+                return;
+            }
             completeDownloadChoice(downloadMediaSongAtQuality(canonical, quality));
         }
     }
@@ -1865,8 +1914,34 @@ public final class PlayerController {
             downloadQualityOpen.set(false);
             downloadQualityMediaId.set("");
             downloadQualityTitle.set("");
+            downloadQualityBatch = List.of();
             completeDownloadChoice(CompletableFuture.completedFuture(Boolean.FALSE));
         }
+    }
+
+    /**
+     * Sequentially download every selected song at the chosen quality, with progress
+     * and a summary toast. Failures are counted, one bad song never stops the rest.
+     */
+    private void startBatchDownload(List<String> ids, String quality) {
+        AtomicInteger okCount = new AtomicInteger();
+        AtomicInteger failedCount = new AtomicInteger();
+        int total = ids.size();
+        showToast(I18n.tr("toast.download.batchStarted", String.valueOf(total)));
+        CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(Boolean.TRUE);
+        for (String id : ids) {
+            chain = chain
+                    .thenCompose(any -> downloadMediaSongAtQuality(id, quality))
+                    .whenComplete((saved, error) -> {
+                        if (error != null || !Boolean.TRUE.equals(saved)) failedCount.incrementAndGet();
+                        else okCount.incrementAndGet();
+                        showToast(I18n.tr("toast.download.batchProgress",
+                                String.valueOf(okCount.get() + failedCount.get()),
+                                String.valueOf(total)));
+                    });
+        }
+        chain.whenComplete((any, error) -> showToast(I18n.tr("toast.download.batchDone",
+                String.valueOf(okCount.get()), String.valueOf(failedCount.get()))));
     }
 
     /**
