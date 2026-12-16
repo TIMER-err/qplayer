@@ -45,6 +45,11 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
             downloadHelperEnabled = c.downloadHelperEnabled.peek() == true,
             downloadQualityOpen = c.downloadQualityOpen.peek() == true,
             downloadQualityTitle = c.downloadQualityTitle.peek().orEmpty(),
+            batchDownloadTotal = c.batchDownloadTotal.peek() ?: 0,
+            batchDownloadDone = c.batchDownloadDone.peek() ?: 0,
+            batchDownloadSkipped = c.batchDownloadSkipped.peek() ?: 0,
+            batchDownloadFailed = c.batchDownloadFailed.peek() ?: 0,
+            batchDownloadCurrent = c.batchDownloadCurrent.peek().orEmpty(),
         )
     }
 

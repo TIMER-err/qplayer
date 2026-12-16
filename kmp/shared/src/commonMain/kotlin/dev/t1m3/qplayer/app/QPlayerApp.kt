@@ -76,6 +76,7 @@ import dev.t1m3.qplayer.app.settings.SettingsPage
 import dev.t1m3.qplayer.app.shell.AppNavigationRail
 import dev.t1m3.qplayer.app.shell.BottomNav
 import dev.t1m3.qplayer.app.shell.DebugLogOverlay
+import dev.t1m3.qplayer.app.shell.DownloadProgressBadge
 import dev.t1m3.qplayer.app.shell.FullscreenExitIndicator
 import dev.t1m3.qplayer.app.shell.LocalShellBack
 import dev.t1m3.qplayer.app.shell.ManagedPageLoader
@@ -484,6 +485,13 @@ fun QPlayerApp(
                         bottomInset = bottomContentInset + 4.dp,
                     )
                 }
+
+                // Persistent batch download badge (top end, never over the title bar).
+                DownloadProgressBadge(
+                    bridge = nav.bridge,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(top = insets.top + 8.dp, end = insets.right + 12.dp),
+                )
 
                 val hostWindow = system.hostWindow
                 FullscreenExitIndicator(

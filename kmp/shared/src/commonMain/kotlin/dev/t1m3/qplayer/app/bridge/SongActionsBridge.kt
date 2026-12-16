@@ -15,6 +15,10 @@ val DownloadQualities: List<String> = listOf("standard", "higher", "exhigh", "lo
  * @property downloadHelperEnabled rows show a download button (`downloadHelperEnabled`).
  * @property downloadQualityOpen / downloadQualityTitle the download quality dialog and its song
  *   title (`downloadQualityOpen` / `downloadQualityTitle`).
+ * @property batchDownloadTotal / Done / Skipped / Failed batch download progress for the
+ *   persistent badge (`batchDownloadTotal` is 0 while no batch runs); `batchDownloadCurrent` is
+ *   the title of the song currently downloading, "" between songs. Skipped counts same-name
+ *   files already in the download folder.
  */
 data class SongActionsState(
     val likedRevision: Long = 0L,
@@ -23,6 +27,11 @@ data class SongActionsState(
     val downloadHelperEnabled: Boolean = false,
     val downloadQualityOpen: Boolean = false,
     val downloadQualityTitle: String = "",
+    val batchDownloadTotal: Int = 0,
+    val batchDownloadDone: Int = 0,
+    val batchDownloadSkipped: Int = 0,
+    val batchDownloadFailed: Int = 0,
+    val batchDownloadCurrent: String = "",
 ) {
     /** `isMediaLiked(canonicalId)`. */
     fun isMediaLiked(canonicalId: String): Boolean = canonicalId in likedIds

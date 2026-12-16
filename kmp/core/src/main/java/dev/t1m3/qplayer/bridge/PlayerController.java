@@ -1809,6 +1809,14 @@ public final class PlayerController {
     public final Property<String> downloadQualityMediaId = new Property<>("");
     public final Property<String> downloadQualityTitle = new Property<>("");
 
+    /** Batch download progress for the persistent badge: total songs, saved, skipped, failed and
+     *  the title currently downloading ("" while between songs). `total == 0` means no batch. */
+    public final Property<Integer> batchDownloadTotal = new Property<>(0);
+    public final Property<Integer> batchDownloadDone = new Property<>(0);
+    public final Property<Integer> batchDownloadSkipped = new Property<>(0);
+    public final Property<Integer> batchDownloadFailed = new Property<>(0);
+    public final Property<String> batchDownloadCurrent = new Property<>("");
+
     /**
      * Open the host quality sheet. The picker needs a per-song callback, which a static
      * context-menu model cannot carry.
@@ -1922,26 +1930,58 @@ public final class PlayerController {
     /**
      * Sequentially download every selected song at the chosen quality, with progress
      * and a summary toast. Failures are counted, one bad song never stops the rest.
+     * The {@link #batchDownloadTotal} / done / failed / current properties mirror the
+     * progress for the UI badge.
      */
     private void startBatchDownload(List<String> ids, String quality) {
         AtomicInteger okCount = new AtomicInteger();
+        AtomicInteger skippedCount = new AtomicInteger();
         AtomicInteger failedCount = new AtomicInteger();
         int total = ids.size();
+        batchDownloadTotal.set(total);
+        batchDownloadDone.set(0);
+        batchDownloadSkipped.set(0);
+        batchDownloadFailed.set(0);
+        batchDownloadCurrent.set("");
         showToast(I18n.tr("toast.download.batchStarted", String.valueOf(total)));
-        CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(Boolean.TRUE);
+        CompletableFuture<SongDownload.Result> chain =
+                CompletableFuture.completedFuture(SongDownload.Result.SAVED);
         for (String id : ids) {
             chain = chain
-                    .thenCompose(any -> downloadMediaSongAtQuality(id, quality))
-                    .whenComplete((saved, error) -> {
-                        if (error != null || !Boolean.TRUE.equals(saved)) failedCount.incrementAndGet();
-                        else okCount.incrementAndGet();
+                    .thenCompose(any -> {
+                        batchDownloadCurrent.set(titleForDownload(id));
+                        return downloadMediaSongAtQualityResult(id, quality);
+                    })
+                    .whenComplete((result, error) -> {
+                        if (error != null) failedCount.incrementAndGet();
+                        else switch (result) {
+                            case SAVED -> okCount.incrementAndGet();
+                            case SKIPPED -> skippedCount.incrementAndGet();
+                            case FAILED -> failedCount.incrementAndGet();
+                        }
+                        batchDownloadDone.set(okCount.get());
+                        batchDownloadSkipped.set(skippedCount.get());
+                        batchDownloadFailed.set(failedCount.get());
+                        batchDownloadCurrent.set("");
                         showToast(I18n.tr("toast.download.batchProgress",
-                                String.valueOf(okCount.get() + failedCount.get()),
+                                String.valueOf(okCount.get() + skippedCount.get() + failedCount.get()),
                                 String.valueOf(total)));
                     });
         }
-        chain.whenComplete((any, error) -> showToast(I18n.tr("toast.download.batchDone",
-                String.valueOf(okCount.get()), String.valueOf(failedCount.get()))));
+        chain.whenComplete((any, error) -> {
+            showToast(I18n.tr("toast.download.batchDone",
+                    String.valueOf(okCount.get()), String.valueOf(skippedCount.get()),
+                    String.valueOf(failedCount.get())));
+            batchDownloadTotal.set(0);
+        });
+    }
+
+    /** Display title of a batch download entry: known track title, else the id's tail. */
+    private String titleForDownload(String mediaId) {
+        Track known = findTrackForMedia(mediaId);
+        if (known != null && known.title != null && !known.title.isEmpty()) return known.title;
+        int cut = mediaId.lastIndexOf(':');
+        return cut >= 0 ? mediaId.substring(cut + 1) : mediaId;
     }
 
     /**
@@ -1959,27 +1999,39 @@ public final class PlayerController {
      * relying on Java overload resolution.
      */
     public CompletableFuture<Boolean> downloadMediaSongAtQuality(String mediaId, String quality) {
+        return downloadMediaSongAtQualityResult(mediaId, quality)
+                .thenApply(result -> result != SongDownload.Result.FAILED);
+    }
+
+    /**
+     * Same download as {@link #downloadMediaSongAtQuality(String, String)}, but keeps the storage
+     * outcome ({@code SAVED} / {@code SKIPPED} for an existing same-name file / {@code FAILED})
+     * so batch downloads can count skips instead of reading them as successes.
+     */
+    public CompletableFuture<SongDownload.Result> downloadMediaSongAtQualityResult(String mediaId, String quality) {
         synchronized (ControllerLock.MONITOR) {
             final MediaId id;
             try {
                 id = MediaId.parse(mediaId).requireKind(dev.t1m3.qplayer.media.MediaKind.SONG);
             } catch (IllegalArgumentException error) {
                 showToast(I18n.tr("toast.id.song"));
-                return CompletableFuture.completedFuture(Boolean.FALSE);
+                return CompletableFuture.completedFuture(SongDownload.Result.FAILED);
             }
             boolean localTrack = "local".equals(id.provider());
             if (localTrack ? fileSavePicker == null : songSave == null) {
                 showToast(I18n.tr("toast.download.unsupported"));
-                return CompletableFuture.completedFuture(Boolean.FALSE);
+                return CompletableFuture.completedFuture(SongDownload.Result.FAILED);
             }
             Track known = findTrackForMedia(mediaId);
             if (localTrack) {
                 String local = known != null ? known.filePath : null;
                 if (local == null || local.isEmpty()) {
                     showToast(I18n.tr("toast.download.staleSong"));
-                    return CompletableFuture.completedFuture(Boolean.FALSE);
+                    return CompletableFuture.completedFuture(SongDownload.Result.FAILED);
                 }
-                return saveLocalAudioCopy(fileSavePicker, known, local);
+                return saveLocalAudioCopy(fileSavePicker, known, local)
+                        .thenApply(saved -> Boolean.TRUE.equals(saved)
+                                ? SongDownload.Result.SAVED : SongDownload.Result.FAILED);
             }
             showToast(I18n.tr("toast.download.started"));
             Track track = trackForDownload(mediaId, known);
@@ -1987,8 +2039,7 @@ public final class PlayerController {
             return withSongDestination(destination -> downloadRemoteAudio(destination, id, track, level))
                     .whenComplete((result, failure) -> {
                         if (failure != null) showToast(I18n.tr("toast.download.failed", safeMessage(failure)));
-                    })
-                    .thenApply(result -> result != SongDownload.Result.FAILED);
+                    });
         }
     }
 
