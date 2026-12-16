@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.StateFlow
 /** Download qualities the download dialog offers, in its order (`menu.download.<quality>` labels). */
 val DownloadQualities: List<String> = listOf("standard", "higher", "exhigh", "lossless", "hires")
 
+/** One row of the batch download review panel (`PlayerController.BatchDownloadEntry`). */
+data class BatchEntryState(val title: String, val state: String)
+
 /**
  * Per-song state shared by every song row and the song menu.
  *
@@ -32,6 +35,9 @@ data class SongActionsState(
     val batchDownloadSkipped: Int = 0,
     val batchDownloadFailed: Int = 0,
     val batchDownloadCurrent: String = "",
+    val batchDownloadCurrentBytes: Long = 0L,
+    val batchDownloadCurrentTotal: Long = 0L,
+    val batchEntries: List<BatchEntryState> = emptyList(),
 ) {
     /** `isMediaLiked(canonicalId)`. */
     fun isMediaLiked(canonicalId: String): Boolean = canonicalId in likedIds

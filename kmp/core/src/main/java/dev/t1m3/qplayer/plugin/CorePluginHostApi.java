@@ -248,6 +248,21 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                                                             Path target, long maxBytes,
                                                             int timeoutMs,
                                                             boolean followPlaybackRedirects) {
+        return downloadReturnedFile(pluginId, url, headers, target, maxBytes, timeoutMs,
+                followPlaybackRedirects, null);
+    }
+
+    /**
+     * Same download with an optional byte progress callback: called with (bytesDone, totalBytes)
+     * at most every 256 KiB while the response streams. `totalBytes` is the response
+     * Content-Length, or -1 when the server does not declare one.
+     */
+    public CompletableFuture<Boolean> downloadReturnedFile(String pluginId, String url,
+                                                            Map<String, String> headers,
+                                                            Path target, long maxBytes,
+                                                            int timeoutMs,
+                                                            boolean followPlaybackRedirects,
+                                                            java.util.function.LongBinaryConsumer progress) {
         PluginManifest manifest = policies.get(pluginId);
         if (manifest == null) return failed(new SecurityException("plugin is not active"));
         if (target == null) return failed(new IllegalArgumentException("target is null"));
@@ -257,7 +272,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                 ? new LinkedHashMap<>(headers) : Collections.<String, String>emptyMap();
         return network.submit(() -> {
             downloadFile(manifest, url, safeHeaders, target, limit, timeout,
-                    followPlaybackRedirects);
+                    followPlaybackRedirects, progress);
             return Boolean.TRUE;
         });
     }
@@ -517,7 +532,8 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
     private void downloadFile(PluginManifest manifest, String initial,
                               Map<String, String> headers, Path target,
                               long limit, int timeout,
-                              boolean followPlaybackRedirects) throws IOException {
+                              boolean followPlaybackRedirects,
+                              java.util.function.LongBinaryConsumer progress) throws IOException {
         String current = initial;
         Path normalized = target.toAbsolutePath().normalize();
         Path parent = normalized.getParent();
@@ -546,13 +562,21 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                          OutputStream output = Files.newOutputStream(pending)) {
                         byte[] buffer = new byte[32 * 1024];
                         long total = 0L;
+                        long reported = 0L;
+                        long contentLength = response.body().contentLength();
+                        if (progress != null && contentLength > 0) progress.accept(0L, contentLength);
                         int count;
                         while ((count = input.read(buffer)) >= 0) {
                             total += count;
                             if (total > limit) throw new IOException("plugin download exceeds size limit");
                             network.checkCancelled();
                             output.write(buffer, 0, count);
+                            if (progress != null && total - reported >= 256L * 1024L) {
+                                progress.accept(total, contentLength > 0 ? contentLength : -1L);
+                                reported = total;
+                            }
                         }
+                        if (progress != null) progress.accept(total, contentLength > 0 ? contentLength : -1L);
                     }
                     network.checkCancelled();
                     StorageFiles.replace(pending, normalized);

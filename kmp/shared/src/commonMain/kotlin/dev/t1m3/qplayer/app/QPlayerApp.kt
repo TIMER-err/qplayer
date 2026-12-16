@@ -49,6 +49,7 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.shell.blockInput
 import dev.t1m3.qplayer.app.dialogs.AppDialogs
+import dev.t1m3.qplayer.app.dialogs.DownloadListDialog
 import dev.t1m3.qplayer.app.pages.AccountPage
 import dev.t1m3.qplayer.app.pages.AlbumDetailPage
 import dev.t1m3.qplayer.app.pages.ArtistDetailPage
@@ -235,6 +236,7 @@ fun QPlayerApp(
                 val sidebarExpander = dev.t1m3.qplayer.app.shell.LocalSidebarWindowExpander.current
                 val sidebarRightReporter = dev.t1m3.qplayer.app.shell.LocalSidebarRightReporter.current
                 var desktopRailExpanded by remember { mutableStateOf(false) }
+                var downloadPanelOpen by remember { mutableStateOf(false) }
                 val setDesktopRailExpanded: (Boolean) -> Unit = { next ->
                     if (next != desktopRailExpanded) {
                         val deltaPx = with(density) { (Ui.sidebarWide - Ui.sidebarNarrow).toPx() }.toInt()
@@ -486,9 +488,16 @@ fun QPlayerApp(
                     )
                 }
 
-                // Persistent batch download badge (top end, never over the title bar).
+                // Persistent batch download badge (top end, never over the title bar);
+                // click opens the per-song review panel.
+                DownloadListDialog(
+                    bridge = nav.bridge,
+                    show = downloadPanelOpen,
+                    onDismiss = { downloadPanelOpen = false },
+                )
                 DownloadProgressBadge(
                     bridge = nav.bridge,
+                    onClick = { downloadPanelOpen = true },
                     modifier = Modifier.align(Alignment.TopEnd)
                         .padding(top = insets.top + 8.dp, end = insets.right + 12.dp),
                 )

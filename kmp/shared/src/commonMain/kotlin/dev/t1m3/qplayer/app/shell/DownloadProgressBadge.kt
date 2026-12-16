@@ -2,6 +2,7 @@ package dev.t1m3.qplayer.app.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +26,13 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 /**
  * Persistent batch download badge (`TopEnd` of the main scene): shows while a batch download
  * runs (`batchDownloadTotal > 0`), with the running count, the song title currently downloading
- * and the failed count so the user does not depend on transient toasts.
+ * including its byte percentage (or downloaded MB when the server sends no Content-Length) and
+ * the skipped/failed counts. Clicking it opens the review panel.
  */
 @Composable
 internal fun DownloadProgressBadge(
     bridge: PlayerBridge,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actions by bridge.songActions.state.collectDerived { it }
@@ -43,6 +46,7 @@ internal fun DownloadProgressBadge(
             .clip(shape)
             .background(colors.surfaceRaised)
             .border(1.dp, colors.hairline, shape)
+            .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -69,7 +73,8 @@ internal fun DownloadProgressBadge(
             )
             if (actions.batchDownloadCurrent.isNotEmpty()) {
                 BasicText(
-                    actions.batchDownloadCurrent,
+                    actions.batchDownloadCurrent + " " +
+                        currentProgressText(actions.batchDownloadCurrentBytes, actions.batchDownloadCurrentTotal),
                     Modifier,
                     style = uiText(Ui.textCaption, color = colors.textSecondary),
                     maxLines = 1,
@@ -78,4 +83,11 @@ internal fun DownloadProgressBadge(
             }
         }
     }
+}
+
+/** "45%" with a known Content-Length, else "3.2 MB"; "" while nothing is in flight. */
+internal fun currentProgressText(done: Long, total: Long): String {
+    if (done <= 0L) return ""
+    return if (total > 0L) "${done * 100L / total}%"
+    else "%.1f MB".format(done / 1048576.0)
 }

@@ -1816,6 +1816,26 @@ public final class PlayerController {
     public final Property<Integer> batchDownloadSkipped = new Property<>(0);
     public final Property<Integer> batchDownloadFailed = new Property<>(0);
     public final Property<String> batchDownloadCurrent = new Property<>("");
+    /** Byte progress of the song currently downloading: -1 total when the server sends no
+     *  Content-Length, both 0 while no stream is in flight. */
+    public final Property<Long> batchDownloadCurrentBytes = new Property<>(0L);
+    public final Property<Long> batchDownloadCurrentTotal = new Property<>(0L);
+    /** One immutable snapshot row per batch song for the review panel, replaced as a whole. */
+    public final Property<List<BatchDownloadEntry>> batchDownloadEntries =
+            new Property<>(List.of());
+
+    /** One row of the batch download panel; `state` is pending/downloading/saved/skipped/failed. */
+    public static final class BatchDownloadEntry {
+        public final String title;
+        public String state;
+        public BatchDownloadEntry(String title, String state) {
+            this.title = title;
+            this.state = state;
+        }
+    }
+
+    /** Byte progress hook of the batch download currently in flight, null for single downloads. */
+    private volatile java.util.function.LongBinaryConsumer downloadProgressHook;
 
     /**
      * Open the host quality sheet. The picker needs a per-song callback, which a static
@@ -1938,31 +1958,55 @@ public final class PlayerController {
         AtomicInteger skippedCount = new AtomicInteger();
         AtomicInteger failedCount = new AtomicInteger();
         int total = ids.size();
+        List<BatchDownloadEntry> entries = new ArrayList<>();
+        Map<String, BatchDownloadEntry> entryById = new HashMap<>();
+        for (String id : ids) {
+            BatchDownloadEntry entry = new BatchDownloadEntry(titleForDownload(id), "pending");
+            entries.add(entry);
+            entryById.put(id, entry);
+        }
+        batchDownloadEntries.set(List.copyOf(entries));
         batchDownloadTotal.set(total);
         batchDownloadDone.set(0);
         batchDownloadSkipped.set(0);
         batchDownloadFailed.set(0);
         batchDownloadCurrent.set("");
+        batchDownloadCurrentBytes.set(0L);
+        batchDownloadCurrentTotal.set(0L);
         showToast(I18n.tr("toast.download.batchStarted", String.valueOf(total)));
         CompletableFuture<SongDownload.Result> chain =
                 CompletableFuture.completedFuture(SongDownload.Result.SAVED);
         for (String id : ids) {
             chain = chain
                     .thenCompose(any -> {
-                        batchDownloadCurrent.set(titleForDownload(id));
+                        BatchDownloadEntry entry = entryById.get(id);
+                        entry.state = "downloading";
+                        batchDownloadEntries.set(List.copyOf(entries));
+                        batchDownloadCurrent.set(entry.title);
+                        batchDownloadCurrentBytes.set(0L);
+                        batchDownloadCurrentTotal.set(0L);
+                        downloadProgressHook = (done, bytesTotal) -> {
+                            batchDownloadCurrentBytes.set(done);
+                            batchDownloadCurrentTotal.set(bytesTotal);
+                        };
                         return downloadMediaSongAtQualityResult(id, quality);
                     })
                     .whenComplete((result, error) -> {
-                        if (error != null) failedCount.incrementAndGet();
-                        else switch (result) {
-                            case SAVED -> okCount.incrementAndGet();
-                            case SKIPPED -> skippedCount.incrementAndGet();
-                            case FAILED -> failedCount.incrementAndGet();
-                        }
+                        BatchDownloadEntry entry = entryById.get(id);
+                        if (error != null || result == SongDownload.Result.FAILED) entry.state = "failed";
+                        else if (result == SongDownload.Result.SKIPPED) entry.state = "skipped";
+                        else entry.state = "saved";
+                        if (error != null || result == SongDownload.Result.FAILED) failedCount.incrementAndGet();
+                        else if (result == SongDownload.Result.SKIPPED) skippedCount.incrementAndGet();
+                        else okCount.incrementAndGet();
+                        batchDownloadEntries.set(List.copyOf(entries));
                         batchDownloadDone.set(okCount.get());
                         batchDownloadSkipped.set(skippedCount.get());
                         batchDownloadFailed.set(failedCount.get());
                         batchDownloadCurrent.set("");
+                        batchDownloadCurrentBytes.set(0L);
+                        batchDownloadCurrentTotal.set(0L);
+                        downloadProgressHook = null;
                         showToast(I18n.tr("toast.download.batchProgress",
                                 String.valueOf(okCount.get() + skippedCount.get() + failedCount.get()),
                                 String.valueOf(total)));
@@ -1973,6 +2017,9 @@ public final class PlayerController {
                     String.valueOf(okCount.get()), String.valueOf(skippedCount.get()),
                     String.valueOf(failedCount.get())));
             batchDownloadTotal.set(0);
+            batchDownloadCurrentBytes.set(0L);
+            batchDownloadCurrentTotal.set(0L);
+            downloadProgressHook = null;
         });
     }
 
@@ -2167,7 +2214,11 @@ public final class PlayerController {
         return saver.save(suggested, mime, (path, done) ->
                 pluginHostApi.downloadReturnedFile(
                                 id.provider(), url, headers, java.nio.file.Paths.get(path),
-                                1024L * 1024L * 1024L, 120_000, true)
+                                1024L * 1024L * 1024L, 120_000, true,
+                                (done, total) -> {
+                                    var hook = downloadProgressHook;
+                                    if (hook != null) hook.accept(done, total);
+                                })
                         .thenApplyAsync(ok -> {
                             if (Boolean.TRUE.equals(ok)) saveDownloadedLyricsAndTags(id, track, path);
                             return ok;
