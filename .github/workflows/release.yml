@@ -26,6 +26,9 @@ permissions:
 
 env:
   ANDROID_ABIS: arm64-v8a armeabi-v7a x86 x86_64
+  # Fork-only: skip the setup.exe (ISCC) build and its upgrade verification — the
+  # portable zip is the only Windows artifact we need. Saves ~3-4 minutes per build.
+  QPLAYER_SKIP_SETUP: 'true'
 
 concurrency:
   group: release-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platform || 'all' }}-${{ inputs.source_tag || 'event' }}
@@ -418,11 +421,14 @@ jobs:
           $stem = "${env:ASSET_PREFIX}-windows-x64"
           $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.1-dev' }
           Compress-Archive -Path $app -DestinationPath "$dist/$stem-portable.zip" -CompressionLevel Fastest
-          & $env:QPLAYER_ISCC "/DAppVersion=$version" "/O$dist" "/F$stem-setup" 'desktopApp/windows/qplayer.iss'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:QPLAYER_SKIP_SETUP -eq 'true') { Write-Host 'Skipping setup.exe build (QPLAYER_SKIP_SETUP)' }
+          else {
+            & $env:QPLAYER_ISCC "/DAppVersion=$version" "/O$dist" "/F$stem-setup" 'desktopApp/windows/qplayer.iss'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
 
       - name: Verify Windows upgrades the existing installation
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows' && env.QPLAYER_SKIP_SETUP != 'true'
         shell: pwsh
         run: |
           $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.1-dev' }

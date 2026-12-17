@@ -30,8 +30,10 @@ data class AppAction(
  */
 @Immutable
 data class AppActions(
-    /** Recent, downloads, plugin player actions, sleep timer. */
+    /** Recent, plugin player actions, sleep timer (download has its own primary rail slot). */
     val items: List<AppAction>,
+    /** Download manager — rendered as a primary rail entry right below the tabs. */
+    val downloadItem: AppAction,
     val accountItem: AppAction,
     val settingsItem: AppAction,
     val desktopLyricItem: AppAction,
@@ -39,6 +41,7 @@ data class AppActions(
 ) {
     /** Full ordered list for one-column surfaces such as the compact menu. */
     fun menuEntries(): List<AppAction> = buildList {
+        add(downloadItem)
         addAll(items)
         if (desktopLyricAvailable) add(desktopLyricItem)
         add(accountItem)
@@ -56,7 +59,6 @@ fun rememberAppActions(bridge: PlayerBridge): AppActions {
     return remember(plugins.uiContributions, account.loggedIn, account.userName, settings.values) {
         val items = buildList {
             add(AppAction(AppActionKind.Recent, "history", bridge.text("nav.recent"), RouteType.Recent))
-            add(AppAction(AppActionKind.Download, "download", bridge.text("nav.downloadManager"), RouteType.DownloadManager))
             for (row in plugins.uiContributions) {
                 if (row.placement != "playerAction") continue
                 add(AppAction(AppActionKind.Plugin, row.icon, row.label, pluginId = row.pluginId, contributionId = row.id))
@@ -65,6 +67,7 @@ fun rememberAppActions(bridge: PlayerBridge): AppActions {
         }
         AppActions(
             items = items,
+            downloadItem = AppAction(AppActionKind.Download, "download", bridge.text("nav.downloadManager"), RouteType.DownloadManager),
             accountItem = AppAction(
                 kind = AppActionKind.Account,
                 icon = if (account.loggedIn) "account_circle" else "login",
@@ -86,10 +89,7 @@ fun rememberAppActions(bridge: PlayerBridge): AppActions {
 fun ShellNavigator.runAppAction(entry: AppAction) {
     when (entry.kind) {
         AppActionKind.Recent -> replacePage(RouteType.Recent)
-        AppActionKind.Download -> {
-            bridge.localLibrary.refreshCachedSongs()
-            replacePage(RouteType.CachedSongs)
-        }
+        AppActionKind.Download -> replacePage(RouteType.DownloadManager)
         AppActionKind.Plugin -> bridge.plugins.requestPluginUi(entry.pluginId, entry.contributionId)
         AppActionKind.SleepTimer -> openDialog(AppDialog.SleepTimer)
         AppActionKind.DesktopLyric -> bridge.settings.setValue(

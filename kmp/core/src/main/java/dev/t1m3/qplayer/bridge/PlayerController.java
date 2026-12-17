@@ -2055,7 +2055,12 @@ public final class PlayerController {
                                 if (error != null || result == SongDownload.Result.FAILED) entry.state = "failed";
                                 else if (result == SongDownload.Result.SKIPPED) entry.state = "skipped";
                                 else entry.state = "saved";
-                                batchDownloadEntries.set(List.copyOf(batchDownloadEntries.peek()));
+                                // Rebuild through an ArrayList: List.copyOf of the already
+                                // immutable snapshot returns the SAME reference, which the
+                                // bridge's reference-equality check would skip, leaving the
+                                // row stuck on "downloading" in the UI.
+                                batchDownloadEntries.set(List.copyOf(
+                                        new ArrayList<>(batchDownloadEntries.peek())));
                                 batchDownloadCurrent.set("");
                                 batchDownloadCurrentBytes.set(0L);
                                 batchDownloadCurrentTotal.set(0L);

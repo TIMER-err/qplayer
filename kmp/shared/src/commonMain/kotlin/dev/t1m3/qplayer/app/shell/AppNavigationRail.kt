@@ -103,7 +103,9 @@ fun AppNavigationRail(
     val isMaximized = !system.isDesktop || system.hostWindow.maximized || system.hostWindow.fullscreen
     val visibleRootItems = if (isMaximized) items else items.take(5)
     val showAiChat = hasAiChat && (isMaximized || visibleRootItems.size < 5)
-    val visiblePrimaryCount = visibleRootItems.size + if (showAiChat) 1 else 0
+    // The download manager renders as a primary entry right below the tabs (and AI chat),
+    // never in the tools section — hence the +1 in visiblePrimaryCount.
+    val visiblePrimaryCount = visibleRootItems.size + (if (showAiChat) 1 else 0) + 1
     val visibleTools = if (isMaximized) {
         actions.items
     } else {
@@ -224,6 +226,7 @@ fun AppNavigationRail(
                 val selectionIndex = when {
                     overlay == null -> if (nav.nextPage in 0 until rootCount) nav.nextPage else -1
                     showAiChat && overlay == RouteType.AiDj -> rootCount
+                    overlay == RouteType.DownloadManager -> rootCount + if (showAiChat) 1 else 0
                     else -> tools.indexOfFirst { it.route != null && it.route == overlay }
                         .let { if (it >= 0) primaryCount + it else -1 }
                 }
@@ -284,6 +287,19 @@ fun AppNavigationRail(
                         modifier = Modifier.offset(y = rootListY + PITCH * rootCount),
                     )
                 }
+
+                // 「下载管理」紧跟其后，与 root tabs 平级渲染
+                SidebarItem(
+                    icon = actions.downloadItem.icon,
+                    text = actions.downloadItem.text,
+                    selected = overlay == RouteType.DownloadManager,
+                    expanded = expanded,
+                    monochrome = system.isDesktop,
+                    pillDrawnByParent = true,
+                    expandProgress = t,
+                    onClick = { nav.runAppAction(actions.downloadItem) },
+                    modifier = Modifier.offset(y = rootListY + PITCH * (rootCount + if (showAiChat) 1 else 0)),
+                )
 
                 if (showToolsSection) {
                     if (t > 0.45f) {
