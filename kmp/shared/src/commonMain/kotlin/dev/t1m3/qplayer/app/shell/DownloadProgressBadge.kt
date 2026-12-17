@@ -37,7 +37,8 @@ internal fun DownloadProgressBadge(
 ) {
     val actions by bridge.songActions.state.collectDerived { it }
     val total = actions.batchDownloadTotal
-    if (total <= 0) return
+    val active = actions.batchEntries.any { it.state == "pending" || it.state == "downloading" }
+    if (total <= 0 && !active) return
     val colors = Ui.colors
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -55,7 +56,7 @@ internal fun DownloadProgressBadge(
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val progress = actions.batchDownloadDone + actions.batchDownloadSkipped + actions.batchDownloadFailed
             BasicText(
-                buildString {
+                if (total > 0) buildString {
                     append(bridge.text("download.batch.badge", progress, total))
                     if (actions.batchDownloadSkipped > 0) {
                         append("  ")
@@ -65,7 +66,7 @@ internal fun DownloadProgressBadge(
                         append("  ")
                         append(bridge.text("download.batch.badgeFailed", actions.batchDownloadFailed))
                     }
-                },
+                } else bridge.text("download.batch.stateDownloading"),
                 Modifier,
                 style = uiText(Ui.textCallout, bold = true, color = colors.textPrimary),
                 maxLines = 1,

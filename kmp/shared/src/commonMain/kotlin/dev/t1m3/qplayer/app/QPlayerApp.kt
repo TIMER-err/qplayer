@@ -54,6 +54,7 @@ import dev.t1m3.qplayer.app.pages.AccountPage
 import dev.t1m3.qplayer.app.pages.AlbumDetailPage
 import dev.t1m3.qplayer.app.pages.ArtistDetailPage
 import dev.t1m3.qplayer.app.pages.CachedSongsPage
+import dev.t1m3.qplayer.app.pages.DownloadManagerPage
 import dev.t1m3.qplayer.app.pages.HomePage
 import dev.t1m3.qplayer.app.pages.LibraryPage
 import dev.t1m3.qplayer.app.pages.LocalPage
@@ -364,6 +365,7 @@ fun QPlayerApp(
                         ManagedPageLoader(nav, RouteType.Account) { AccountPage(nav) }
                         ManagedPageLoader(nav, RouteType.PluginSettings) { PluginSettingsPage(nav) }
                         ManagedPageLoader(nav, RouteType.CachedSongs) { CachedSongsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.DownloadManager) { DownloadManagerPage(nav) }
                         ManagedPageLoader(nav, RouteType.AiDj) {
                             dev.t1m3.qplayer.app.shell.LocalAiDjPage.current?.invoke(nav)
                         }

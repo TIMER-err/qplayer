@@ -8,6 +8,9 @@ val DownloadQualities: List<String> = listOf("standard", "higher", "exhigh", "lo
 /** One row of the batch download review panel (`PlayerController.BatchDownloadEntry`). */
 data class BatchEntryState(val id: String, val title: String, val state: String)
 
+/** One row of the download history (`PlayerController.DownloadHistoryRow`); `at` is epoch millis. */
+data class DownloadedRow(val id: String, val title: String, val at: Long)
+
 /**
  * Per-song state shared by every song row and the song menu.
  *
@@ -40,6 +43,8 @@ data class SongActionsState(
     val batchEntries: List<BatchEntryState> = emptyList(),
     /** Row keys already sitting in the download folder; the row download button renders blue. */
     val downloadedIds: Set<String> = emptySet(),
+    /** Download history (saved or skipped), newest first, for the download manager page. */
+    val downloadedHistory: List<DownloadedRow> = emptyList(),
 ) {
     /** `isMediaLiked(canonicalId)`. */
     fun isMediaLiked(canonicalId: String): Boolean = canonicalId in likedIds

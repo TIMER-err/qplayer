@@ -1847,6 +1847,24 @@ public final class PlayerController {
     public final Property<java.util.Set<String>> downloadedMediaIdsSnapshot =
             new Property<>(java.util.Set.of());
 
+    /** One row of the download history page; `at` is epoch millis. */
+    public static final class DownloadHistoryRow {
+        public final String id;
+        public final String title;
+        public final long at;
+        public DownloadHistoryRow(String id, String title, long at) {
+            this.id = id;
+            this.title = title;
+            this.at = at;
+        }
+    }
+
+    private final java.util.List<DownloadHistoryRow> downloadHistory =
+            java.util.Collections.synchronizedList(new ArrayList<>());
+    /** Download history for the manager page, newest first. */
+    public final Property<List<DownloadHistoryRow>> downloadHistorySnapshot =
+            new Property<>(List.of());
+
     private void ensureDownloadedLoaded() {
         if (downloadedLoaded) return;
         synchronized (downloadedMediaIds) {
@@ -1856,8 +1874,16 @@ public final class PlayerController {
                 if (java.nio.file.Files.exists(file)) {
                     for (String line : java.nio.file.Files.readAllLines(file)) {
                         String trimmed = line.trim();
-                        if (!trimmed.isEmpty()) downloadedMediaIds.add(trimmed);
+                        if (trimmed.isEmpty()) continue;
+                        // v2 lines are "id\ttitle\tat"; v1 lines were the bare id.
+                        String[] parts = trimmed.split("\t", 3);
+                        String id = parts[0];
+                        String title = parts.length >= 2 ? parts[1] : idTail(id);
+                        long at = parts.length >= 3 ? parseLongOr(parts[2], 0L) : 0L;
+                        downloadedMediaIds.add(id);
+                        downloadHistory.add(new DownloadHistoryRow(id, title, at));
                     }
+                    downloadHistory.sort((a, b) -> Long.compare(b.at, a.at));
                 }
             } catch (Exception error) {
                 Logger.warn("load downloaded ids failed: {}", safeMessage(error));
@@ -1865,18 +1891,43 @@ public final class PlayerController {
             downloadedLoaded = true;
         }
         downloadedMediaIdsSnapshot.set(java.util.Set.copyOf(downloadedMediaIds));
+        downloadHistorySnapshot.set(List.copyOf(downloadHistory));
     }
 
-    private void recordDownloaded(String mediaId) {
+    private static String idTail(String id) {
+        int cut = id.lastIndexOf(':');
+        return cut >= 0 ? id.substring(cut + 1) : id;
+    }
+
+    private static long parseLongOr(String text, long fallback) {
+        try {
+            return Long.parseLong(text.trim());
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private void recordDownloaded(String mediaId, String title) {
         if (mediaId == null || mediaId.isEmpty()) return;
         ensureDownloadedLoaded();
-        if (!downloadedMediaIds.add(mediaId)) return;
+        boolean fresh = downloadedMediaIds.add(mediaId);
         downloadedMediaIdsSnapshot.set(java.util.Set.copyOf(downloadedMediaIds));
+        if (fresh) {
+            String resolved = title != null && !title.isEmpty() ? title : idTail(mediaId);
+            downloadHistory.add(0, new DownloadHistoryRow(mediaId, resolved, System.currentTimeMillis()));
+            downloadHistorySnapshot.set(List.copyOf(downloadHistory));
+        }
         worker.submit(() -> {
             try {
                 java.nio.file.Path file = dev.t1m3.qplayer.store.AppDirs.stateFile("downloaded-media-ids.txt");
                 java.nio.file.Files.createDirectories(file.getParent());
-                java.nio.file.Files.write(file, String.join("\n", downloadedMediaIds).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder out = new StringBuilder();
+                for (DownloadHistoryRow row : downloadHistory) {
+                    out.append(row.id).append('\t').append(row.title.replace('\t', ' ').replace('\n', ' '))
+                       .append('\t').append(row.at).append('\n');
+                }
+                java.nio.file.Files.write(file,
+                        out.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             } catch (Exception error) {
                 Logger.warn("save downloaded ids failed: {}", safeMessage(error));
             }
@@ -1979,8 +2030,46 @@ public final class PlayerController {
                 startBatchDownload(batch, quality);
                 return;
             }
-            completeDownloadChoice(downloadMediaSongAtQuality(canonical, quality));
+            // Single download: track it in the same entry list as batch downloads so the
+            // badge, the review panel and the download manager page all show it.
+            if (hasDownloadingEntry(canonical)) {
+                showToast(I18n.tr("toast.download.alreadyRunning"));
+                completeDownloadChoice(CompletableFuture.completedFuture(Boolean.FALSE));
+                return;
+            }
+            BatchDownloadEntry entry = new BatchDownloadEntry(
+                    canonical, titleForDownload(canonical), "downloading");
+            List<BatchDownloadEntry> entries = new ArrayList<>(batchDownloadEntries.peek());
+            entries.add(entry);
+            batchDownloadEntries.set(List.copyOf(entries));
+            batchDownloadCurrent.set(entry.title);
+            batchDownloadCurrentBytes.set(0L);
+            batchDownloadCurrentTotal.set(0L);
+            downloadProgressHook = (bytesDone, bytesTotal) -> {
+                batchDownloadCurrentBytes.set(bytesDone);
+                batchDownloadCurrentTotal.set(bytesTotal);
+            };
+            completeDownloadChoice(
+                    downloadMediaSongAtQualityResult(canonical, quality)
+                            .whenComplete((result, error) -> {
+                                if (error != null || result == SongDownload.Result.FAILED) entry.state = "failed";
+                                else if (result == SongDownload.Result.SKIPPED) entry.state = "skipped";
+                                else entry.state = "saved";
+                                batchDownloadEntries.set(List.copyOf(batchDownloadEntries.peek()));
+                                batchDownloadCurrent.set("");
+                                batchDownloadCurrentBytes.set(0L);
+                                batchDownloadCurrentTotal.set(0L);
+                                downloadProgressHook = null;
+                            }));
         }
+    }
+
+    /** True when the entry list already has an in-flight download for this id. */
+    private boolean hasDownloadingEntry(String id) {
+        for (BatchDownloadEntry row : batchDownloadEntries.peek()) {
+            if (id.equals(row.id) && "downloading".equals(row.state)) return true;
+        }
+        return false;
     }
 
     public void cancelDownloadQuality() {
@@ -2136,7 +2225,11 @@ public final class PlayerController {
                     .whenComplete((result, failure) -> {
                         // SAVED and SKIPPED both mean the audio now sits in the download folder.
                         if (failure == null && (result == SongDownload.Result.SAVED
-                                || result == SongDownload.Result.SKIPPED)) recordDownloaded(mediaId);
+                                || result == SongDownload.Result.SKIPPED)) {
+                            recordDownloaded(mediaId,
+                                    known != null && known.title != null && !known.title.isEmpty()
+                                            ? known.title : null);
+                        }
                     });
         }
     }
@@ -2645,6 +2738,20 @@ public final class PlayerController {
         if (primary == null || primary.isEmpty()) return null;
         for (PluginManifest manifest : pluginManager.enabledProviders()) {
             if (primary.equals(manifest.id)) return manifest;
+        }
+        return null;
+    }
+
+    /**
+     * Primary source when it can serve the home feed, else the first enabled source that can.
+     * The primary slot may be held by a helper plugin without content capabilities (e.g. a
+     * download helper); the home page must then fall back instead of showing an empty feed.
+     */
+    private PluginManifest homeProvider() {
+        PluginManifest primary = primaryProviderWith(ProviderCapability.HOME);
+        if (primary != null) return primary;
+        for (PluginManifest manifest : pluginManager.enabledProviders()) {
+            if (manifest.capabilitySet().contains(ProviderCapability.HOME)) return manifest;
         }
         return null;
     }
@@ -8715,7 +8822,7 @@ public final class PlayerController {
             // first result is thrown away by the generation guard below. Collapse the
             // duplicate only while a request is still young, so an explicit refresh
             // (pull-to-refresh, source switch) still supersedes an old in-flight one.
-            PluginManifest wanted = primaryProviderWith(ProviderCapability.HOME);
+            PluginManifest wanted = homeProvider();
             if (wanted != null
                     && wanted.id.equals(homeInFlightProvider)
                     && homeInFlightLimit == homePlaylistLimit
@@ -8728,7 +8835,7 @@ public final class PlayerController {
             // in-flight result land on top of the second one's.
             final long generation = homeGeneration.incrementAndGet();
             homeRequested = true;
-            PluginManifest provider = primaryProviderWith(ProviderCapability.HOME);
+            PluginManifest provider = homeProvider();
             if (provider != null) {
                 // Content first, network second: the provider's home call takes seconds
                 // on a cold start (measured: 5.9 s request-to-callback on the pad, one

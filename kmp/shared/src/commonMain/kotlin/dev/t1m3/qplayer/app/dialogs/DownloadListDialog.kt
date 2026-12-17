@@ -61,9 +61,10 @@ internal fun DownloadListDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    BasicText(
-                        entry.statusText(bridge, actions.batchDownloadCurrentBytes, actions.batchDownloadCurrentTotal),
-                        Modifier,
+                        BasicText(
+                            downloadEntryStatusText(
+                                bridge, entry, actions.batchDownloadCurrentBytes, actions.batchDownloadCurrentTotal),
+                            Modifier,
                         style = uiText(
                             Ui.textCaption,
                             bold = entry.state == "downloading",
@@ -82,16 +83,17 @@ internal fun DownloadListDialog(
 }
 
 /** Localized state line of one row; the downloading row appends its byte progress. */
-private fun dev.t1m3.qplayer.app.bridge.BatchEntryState.statusText(
+internal fun downloadEntryStatusText(
     bridge: PlayerBridge,
+    entry: dev.t1m3.qplayer.app.bridge.BatchEntryState,
     currentBytes: Long,
     currentTotal: Long,
-): String = when (state) {
+): String = when (entry.state) {
     "pending" -> bridge.text("download.batch.statePending")
     "downloading" -> bridge.text("download.batch.stateDownloading") + " " +
         currentProgressText(currentBytes, currentTotal)
     "saved" -> bridge.text("download.batch.stateSaved")
     "skipped" -> bridge.text("download.batch.stateSkipped")
     "failed" -> bridge.text("download.batch.stateFailed")
-    else -> state
+    else -> entry.state
 }

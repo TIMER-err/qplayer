@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.app
 
 import dev.t1m3.qplayer.app.bridge.BatchEntryState
+import dev.t1m3.qplayer.app.bridge.DownloadedRow
 import dev.t1m3.qplayer.app.bridge.SongActionsBridge
 import dev.t1m3.qplayer.app.bridge.SongActionsState
 import dev.t1m3.qplayer.plugin.PluginRow
@@ -24,6 +25,9 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
     private var batchEntriesCore: List<dev.t1m3.qplayer.bridge.PlayerController.BatchDownloadEntry>? = null
     private var batchEntriesMapped: List<BatchEntryState> = emptyList()
     private var downloadedSetCore: Set<String>? = null
+    private var downloadedIdsMapped: Set<String> = emptySet()
+    private var historyCore: List<dev.t1m3.qplayer.bridge.PlayerController.DownloadHistoryRow>? = null
+    private var historyMapped: List<DownloadedRow> = emptyList()
     private var downloadedIdsMapped: Set<String> = emptySet()
 
     /** Owner thread, under the controller lock. */
@@ -54,6 +58,12 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
             downloadedSetCore = downloaded
             downloadedIdsMapped = downloaded.orEmpty()
         }
+        val history = c.downloadHistorySnapshot.peek()
+        if (history !== historyCore) {
+            historyCore = history
+            historyMapped = history.orEmpty()
+                .map { row -> DownloadedRow(id = row.id, title = row.title, at = row.at) }
+        }
         mutable.value = SongActionsState(
             likedRevision = revision,
             likedIds = likedIds,
@@ -70,6 +80,7 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
             batchDownloadCurrentTotal = c.batchDownloadCurrentTotal.peek() ?: 0L,
             batchEntries = batchEntriesMapped,
             downloadedIds = downloadedIdsMapped,
+            downloadedHistory = historyMapped,
         )
     }
 

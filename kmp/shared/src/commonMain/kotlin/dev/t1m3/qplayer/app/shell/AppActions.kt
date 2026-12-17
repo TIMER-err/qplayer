@@ -56,7 +56,7 @@ fun rememberAppActions(bridge: PlayerBridge): AppActions {
     return remember(plugins.uiContributions, account.loggedIn, account.userName, settings.values) {
         val items = buildList {
             add(AppAction(AppActionKind.Recent, "history", bridge.text("nav.recent"), RouteType.Recent))
-            add(AppAction(AppActionKind.Download, "download", bridge.text("nav.downloaded"), RouteType.CachedSongs))
+            add(AppAction(AppActionKind.Download, "download", bridge.text("nav.downloadManager"), RouteType.DownloadManager))
             for (row in plugins.uiContributions) {
                 if (row.placement != "playerAction") continue
                 add(AppAction(AppActionKind.Plugin, row.icon, row.label, pluginId = row.pluginId, contributionId = row.id))
