@@ -23,17 +23,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.bridge.BatchEntryState
-import dev.t1m3.qplayer.app.components.Glyph
+import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
-import dev.t1m3.qplayer.app.pages.detail.RouteHeader
 import dev.t1m3.qplayer.app.shell.PageHost
+import dev.t1m3.qplayer.app.shell.RouteHeader
 import dev.t1m3.qplayer.app.shell.currentProgressText
 import dev.t1m3.qplayer.app.shell.downloadEntryStatusText
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 
