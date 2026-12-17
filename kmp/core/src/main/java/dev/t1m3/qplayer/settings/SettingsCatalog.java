@@ -42,6 +42,10 @@ public final class SettingsCatalog {
     public static final String DESKTOP_LYRIC = "desktopLyric";
     public static final String LIQUID_GLASS_EFFECTS_STYLE_KEY = "liquidGlassEffectsStyle";
     public static final String LOCAL = "local";
+    /** Embed the cover into downloaded songs. */
+    public static final String DOWNLOAD_COVER_KEY = "downloadCover";
+    /** Save lyrics next to downloaded songs and embed them. */
+    public static final String DOWNLOAD_LYRICS_KEY = "downloadLyrics";
     public static final String PLUGINS = "plugins";
     public static final String ABOUT = "about";
 
@@ -621,6 +625,14 @@ public final class SettingsCatalog {
                         "settings.downloadFolder.choose")
                 .provider("downloadFolder")
                 .onlyOn(ANDROID)
+                .group("folders")
+                .build());
+        out.add(SettingSpec.toggle(DOWNLOAD_COVER_KEY, LOCAL, "settings.downloadCover.title", true)
+                .desc("settings.downloadCover.desc")
+                .group("folders")
+                .build());
+        out.add(SettingSpec.toggle(DOWNLOAD_LYRICS_KEY, LOCAL, "settings.downloadLyrics.title", true)
+                .desc("settings.downloadLyrics.desc")
                 .group("folders")
                 .build());
         for (String platform : new String[] { DESKTOP, ANDROID }) {

@@ -637,6 +637,10 @@ internal fun ClaudePlaylistDetailPage(
                     bridge.songActions.unlikeMediaMany(selection.idsText)
                     exitSelectMode()
                 },
+                onDownload = {
+                    bridge.songActions.requestDownloadQualityMany(selection.idsText)
+                    exitSelectMode()
+                },
                 onDelete = {
                     bridge.playlistDetail.removeMediaManyFromCurrentPlaylist(selection.idsText)
                     exitSelectMode()

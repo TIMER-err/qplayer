@@ -494,11 +494,18 @@ it and can resume a pending natural-end advance.
 `files.downloadCurrent` acts on the currently playing song, even if it belongs
 to another source. It closes the plugin dialog, opens the host quality sheet,
 then uses the selected source's `resolveStream` and saves to the download folder
-configured in QPlayer. Available lyrics are saved alongside the audio.
-Local tracks use the host's local-copy path. It rejects when no current song
-exists. Cancellation, unavailable saving, or a superseding download request can
-resolve false; save/resolve failures can reject. Cover and lyrics are embedded
-when available and supported by the host metadata writer.
+configured in QPlayer. Local tracks use the host's local-copy path. It rejects
+when no current song exists. Cancellation, unavailable saving, or a superseding
+download request can resolve false; save/resolve failures can reject.
+
+Downloading is built into QPlayer: every song row, the song menu, multi-select
+and the "download current song" action open the same quality sheet. The sheet's
+two options, which are also settings, decide whether the cover is embedded and
+whether lyrics are saved alongside the audio and embedded. Songs download one
+after another; a failed song does not stop the rest, and the queue can be
+cancelled. A plugin therefore does not need `files.downloadCurrent` to offer
+downloads; the retired `unlock` helper, which only re-exposed this flow, is no
+longer listed and its UI contributions are ignored.
 
 `files.save` requires a granted initial URL and checks every redirect. It does
 not require a separate `network` permission, but still needs declared domains

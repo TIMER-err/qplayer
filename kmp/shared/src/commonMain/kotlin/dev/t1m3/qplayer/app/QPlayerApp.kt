@@ -90,6 +90,8 @@ import dev.t1m3.qplayer.app.shell.ShellInsets
 import dev.t1m3.qplayer.app.shell.ShellNavigator
 import dev.t1m3.qplayer.app.shell.SourceSetupPrompt
 import dev.t1m3.qplayer.app.shell.UpdateProgressPill
+import dev.t1m3.qplayer.app.shell.DownloadQueuePill
+import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.shell.bottomNavBarHeight
 import dev.t1m3.qplayer.app.shell.rememberAppActions
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -466,13 +468,28 @@ fun QPlayerApp(
 
                 // In-app update download progress (-1 idle, 0..100, -2 failed).
                 val updateProgress = system.update.progress
-                if (updateProgress in 0..99) {
+                val updatePillShown = updateProgress in 0..99
+                if (updatePillShown) {
                     val pillWidth = min(320.dp, miniWidth)
                     UpdateProgressPill(
                         bridge = bridge,
                         progress = updateProgress,
                         width = pillWidth,
                         modifier = Modifier.offset(x = miniX + (miniWidth - pillWidth) / 2, y = miniY - 54.dp),
+                    )
+                }
+                // Song download queue, stacked above the update pill when both show.
+                val downloadQueue by bridge.songActions.state.collectDerived { it.downloadQueue }
+                if (downloadQueue.active && !nav.lyricPageShown) {
+                    val pillWidth = min(360.dp, miniWidth)
+                    DownloadQueuePill(
+                        bridge = bridge,
+                        queue = downloadQueue,
+                        width = pillWidth,
+                        modifier = Modifier.offset(
+                            x = miniX + (miniWidth - pillWidth) / 2,
+                            y = miniY - 58.dp - if (updatePillShown) 54.dp else 0.dp,
+                        ),
                     )
                 }
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.zIndex
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongActionsState
 import dev.t1m3.qplayer.app.bridge.SongItem
+import dev.t1m3.qplayer.app.bridge.SongKind
 import dev.t1m3.qplayer.app.design.Ui
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -283,7 +284,7 @@ fun VirtualSongList(
                         bridge.songActions.toggleLikeMedia(song.key)
                         onLikeClicked()
                     },
-                    showDownloadButton = actionsState.downloadHelperEnabled && songMenu && !selectMode,
+                    showDownloadButton = songMenu && !selectMode && song.kind != SongKind.LocalFile,
                     onDownload = {
                         bridge.songActions.requestDownloadQuality(song.key)
                         onDownloadClicked()
@@ -307,7 +308,7 @@ fun VirtualSongList(
                 hasMenu = false,
                 menuEnabled = false,
                 removable = removable,
-                showDownloadButton = actionsState.downloadHelperEnabled && songMenu,
+                showDownloadButton = songMenu && dragRow.kind != SongKind.LocalFile,
                 highlighted = false,
                 contentInset = rowInset,
                 offlineReady = showOfflineBadge && dragRow.cachedOffline,
