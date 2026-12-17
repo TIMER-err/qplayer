@@ -28,10 +28,10 @@ import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.BasicText
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
+import dev.t1m3.qplayer.app.dialogs.downloadEntryStatusText
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
 import dev.t1m3.qplayer.app.shell.currentProgressText
-import dev.t1m3.qplayer.app.shell.downloadEntryStatusText
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
