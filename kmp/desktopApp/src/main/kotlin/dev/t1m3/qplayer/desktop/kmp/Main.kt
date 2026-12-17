@@ -1,6 +1,10 @@
 package dev.t1m3.qplayer.desktop.kmp
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -434,6 +438,17 @@ fun main(args: Array<String>) {
                         ),
                         metrics = TitleBarMetrics(height = TitleBarHeight),
                     )
+                    // The hover bar over the lyric page: caption buttons on a transparent field,
+                    // with hover fills translucent too so they sit on the scrim, not a slab.
+                    val lyricTitleBarStyle = titleBarStyle.copy(
+                        colors = titleBarStyle.colors.copy(
+                            background = Color.Transparent,
+                            inactiveBackground = Color.Transparent,
+                            fullscreenControlButtonsBackground = Color.Transparent,
+                            iconButtonHoveredBackground = colors.textPrimary.copy(alpha = .10f),
+                            iconButtonPressedBackground = colors.textPrimary.copy(alpha = .16f),
+                        ),
+                    )
                     if (showTitleBar) {
                         TitleBar(
                             modifier = Modifier.drawBehind {
@@ -503,9 +518,21 @@ fun main(args: Array<String>) {
                         }
                         if (!showTitleBar && !startupSplash.active && system.hostWindow.available && !system.hostWindow.fullscreen) {
                             var revealed by remember { mutableStateOf(false) }
+                            // Fade/slide in quickly on hover; linger a little before leaving so a
+                            // pointer passing over the edge does not flash the bar.
+                            val reveal by animateFloatAsState(
+                                targetValue = if (revealed) 1f else 0f,
+                                animationSpec = if (revealed) {
+                                    tween(Ui.motionBase, easing = Ui.easeEnter)
+                                } else {
+                                    tween(Ui.motionSlow, delayMillis = 120, easing = Ui.easeLeave)
+                                },
+                                label = "lyricTitleBarReveal",
+                            )
+                            val shown = revealed || reveal > 0.001f
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .height(if (revealed) TitleBarHeight else 8.dp)
+                                    .height(if (shown) TitleBarHeight else 8.dp)
                                     .pointerInput(Unit) {
                                         awaitPointerEventScope {
                                             while (true) {
@@ -517,13 +544,29 @@ fun main(args: Array<String>) {
                                         }
                                     },
                             ) {
-                                if (revealed) {
+                                if (shown) {
+                                    // Over the lyric page's own artwork: a translucent scrim that fades
+                                    // into the page instead of an opaque strip in the app's theme colour.
+                                    val scrim = remember(colors.dark) {
+                                        val tone = if (colors.dark) Color.Black else Color.White
+                                        Brush.verticalGradient(
+                                            0f to tone.copy(alpha = .42f),
+                                            .7f to tone.copy(alpha = .24f),
+                                            1f to tone.copy(alpha = 0f),
+                                        )
+                                    }
                                     Row(
-                                        Modifier.fillMaxSize().background(colors.background).windowDragArea(),
+                                        Modifier.fillMaxSize()
+                                            .graphicsLayer {
+                                                alpha = reveal
+                                                translationY = -6.dp.toPx() * (1f - reveal)
+                                            }
+                                            .background(scrim)
+                                            .windowDragArea(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         TitleBarContent(focused = system.hostWindow.focused, modifier = Modifier.weight(1f))
-                                        CompositionLocalProvider(LocalTitleBarStyle provides titleBarStyle) {
+                                        CompositionLocalProvider(LocalTitleBarStyle provides lyricTitleBarStyle) {
                                             WindowControls()
                                         }
                                     }
