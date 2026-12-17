@@ -398,8 +398,10 @@ public final class SettingsCatalog {
                 .desc("settings.lyricEdgeBlur.desc")
                 .group("lyricMotion")
                 .build());
-        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", true)
+        // Opt-in and desktop-only: rap rhyme emphasis re-lays out every line of the song.
+        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", false)
                 .desc("settings.lyricRhymeHighlight.desc")
+                .onlyOn(DESKTOP)
                 .group("lyricMotion")
                 .build());
         // Opt-in: sends each track's lyrics to the configured AI endpoint.

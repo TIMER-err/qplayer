@@ -258,7 +258,7 @@ private fun ClaudeStage(
     val rows = timeline?.rows.orEmpty()
     val track = playback.currentMediaId.ifEmpty { playback.title + "|" + playback.artist }
     val breakLabel = bridge.text("lyric.caption.interlude")
-    val rhymeHighlight = !settings.has("lyricRhymeHighlight") || settings.bool("lyricRhymeHighlight")
+    val rhymeHighlight = settings.bool("lyricRhymeHighlight")
     val rhymeAi = settings.bool("lyricRhymeAi")
     val rhymeMap = rememberSongRhymeMap(
         trackKey = track,

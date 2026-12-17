@@ -85,7 +85,7 @@ internal fun LyricColumn(
     val spacing = settings.int("lyricLineSpacing", 200) / 100f
     val showTranslation = LyricConfig.instance.showTranslation.value == true
     val showRomaji = LyricConfig.instance.showRomaji.value == true
-    val rhymeHighlight = !settings.has("lyricRhymeHighlight") || settings.bool("lyricRhymeHighlight")
+    val rhymeHighlight = settings.bool("lyricRhymeHighlight")
     val rhymeAi = settings.bool("lyricRhymeAi")
     val rhymeMap = rememberSongRhymeMap(
         trackKey = trackKey,
@@ -122,6 +122,8 @@ internal fun LyricColumn(
     val player = current.playback
     LaunchedEffect(player, ink, rhymeMap, textWidth, density, family, weight, zoom, pointSize, spacing, showTranslation, showRomaji, centered) {
         if (rhymeMap.rows.size != current.timeline.rows.size) return@LaunchedEffect
+        // Nothing to embolden: keep the prepared lines and their warmed rasters.
+        if (rhymeMap.rows.all { it.isEmpty() }) return@LaunchedEffect
         val updated = withContext(Dispatchers.Default) {
             current.timeline.rows.mapIndexed { idx, row ->
                 ensureActive()
