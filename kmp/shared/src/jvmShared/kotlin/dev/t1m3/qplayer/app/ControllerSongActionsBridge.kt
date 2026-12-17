@@ -28,7 +28,6 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
     private var downloadedIdsMapped: Set<String> = emptySet()
     private var historyCore: List<dev.t1m3.qplayer.bridge.PlayerController.DownloadHistoryRow>? = null
     private var historyMapped: List<DownloadedRow> = emptyList()
-    private var downloadedIdsMapped: Set<String> = emptySet()
 
     /** Owner thread, under the controller lock. */
     fun publish() {
