@@ -39,6 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -116,7 +120,8 @@ fun AppNavigationRail(
         hostWindow -> topInset + 8.dp
         else -> topInset + 64.dp
     }
-    val desktopBottomAreaHeight = (58f + 46f * t).dp
+    // Collapsed holds the settings icon above the avatar; expanded, the account row and settings pill.
+    val desktopBottomAreaHeight = 104.dp
     val footerHeight = if (system.isDesktop) {
         (if (showDesktopLyric) PITCH else 0.dp) + desktopBottomAreaHeight + 10.dp
     } else {
@@ -535,12 +540,29 @@ private fun DesktopClaudeFooter(
             }
         } else {
             val alpha = (1f - t / 0.45f).coerceIn(0f, 1f)
-            Box(
+            val settingsHover = remember { MutableInteractionSource() }
+            val settingsHovered by settingsHover.collectIsHoveredAsState()
+            Column(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { this.alpha = alpha },
-                contentAlignment = Alignment.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
             ) {
+                // Settings stays one click away without expanding the rail.
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (settingsHovered) colors.surfaceHover else Color.Transparent)
+                        .hoverable(settingsHover)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(interactionSource = settingsHover, indication = null, onClick = onSettingsClick)
+                        .semantics { contentDescription = settingsLabel; role = Role.Button },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Glyph("settings", size = 20.dp, color = if (settingsHovered) colors.textPrimary else colors.textSecondary)
+                }
                 NeteaseAvatarCircle(
                     account = account,
                     size = 30.dp,
