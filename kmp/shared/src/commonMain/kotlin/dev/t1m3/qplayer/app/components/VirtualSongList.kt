@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -116,6 +118,9 @@ fun VirtualSongList(
     showOfflineBadge: Boolean = false,
     showLikeButton: Boolean = false,
     rowInset: Dp = 12.dp,
+    horizontalPadding: Dp = 0.dp,
+    itemSpacing: Dp = 0.dp,
+    cardStyle: Boolean = false,
     scrollBarTopInset: Dp = 0.dp,
     reorderable: Boolean = false,
     loadMoreEnabled: Boolean = false,
@@ -131,7 +136,9 @@ fun VirtualSongList(
 ) {
     val density = LocalDensity.current
     val rowPx = with(density) { Ui.rowHeight.toPx() }
-    val headerPx = if (header != null) with(density) { headerHeight.toPx() } else 0f
+    val spacingPx = with(density) { itemSpacing.toPx() }
+    val stridePx = rowPx + spacingPx
+    val headerPx = if (header != null) with(density) { headerHeight.toPx() } + spacingPx else 0f
     val currentMediaId by bridge.playback.state.collectDerived { it.currentMediaId }
     val currentFilePath by bridge.playback.state.collectDerived { it.currentFilePath }
     val actionsState by bridge.songActions.state.collectDerived { it }
@@ -151,17 +158,17 @@ fun VirtualSongList(
     SideEffect {
         state.hasHeader = header != null
         state.headerPx = headerPx
-        state.stridePx = rowPx
+        state.stridePx = stridePx
     }
 
     fun applyTarget(contentPos: Float) {
         val count = list.size
         if (!reorder.active || count <= 0) return
         val rowPos = contentPos - headerPx
-        val maxY = ((count - 1) * rowPx).coerceAtLeast(0f)
+        val maxY = ((count - 1) * stridePx).coerceAtLeast(0f)
         val rowY = (rowPos - reorder.grab.y).coerceIn(0f, maxY)
         reorder.floatY = headerPx + rowY
-        reorder.dropIndex = floor((rowY + rowPx / 2f) / rowPx).toInt().coerceIn(0, count - 1)
+        reorder.dropIndex = floor((rowY + stridePx / 2f) / stridePx).toInt().coerceIn(0, count - 1)
     }
 
     fun endDrag() {
@@ -177,11 +184,11 @@ fun VirtualSongList(
     }
 
     if (loadMoreEnabled) {
-        LaunchedEffect(state, rowPx, headerPx, loadMoreThresholdRows) {
+        LaunchedEffect(state, stridePx, headerPx, loadMoreThresholdRows) {
             snapshotFlow {
                 val count = list.size
-                val near = headerPx + count * rowPx > 0f &&
-                    state.contentY + state.viewportHeight >= headerPx + count * rowPx - loadMoreThresholdRows * rowPx
+                val near = headerPx + count * stridePx > 0f &&
+                    state.contentY + state.viewportHeight >= headerPx + count * stridePx - loadMoreThresholdRows * stridePx
                 near to count
             }.collect { (near, _) -> if (near) loadMore() }
         }
@@ -212,7 +219,12 @@ fun VirtualSongList(
                 ),
             state = state.lazyListState,
             trackPadding = PaddingValues(top = scrollBarTopInset, bottom = bottomContentInset),
-            contentPadding = PaddingValues(bottom = bottomContentInset),
+            contentPadding = PaddingValues(
+                start = horizontalPadding,
+                end = horizontalPadding,
+                bottom = bottomContentInset,
+            ),
+            verticalArrangement = if (itemSpacing > 0.dp) Arrangement.spacedBy(itemSpacing) else Arrangement.Top,
             userScrollEnabled = !reorder.active,
         ) {
             if (header != null) {
@@ -230,8 +242,8 @@ fun VirtualSongList(
                 val dragging = reorder.active
                 val target = when {
                     !dragging || reorder.dropIndex < 0 -> 0f
-                    reorder.dragFrom < reorder.dropIndex && index > reorder.dragFrom && index <= reorder.dropIndex -> -rowPx
-                    reorder.dragFrom > reorder.dropIndex && index >= reorder.dropIndex && index < reorder.dragFrom -> rowPx
+                    reorder.dragFrom < reorder.dropIndex && index > reorder.dragFrom && index <= reorder.dropIndex -> -stridePx
+                    reorder.dragFrom > reorder.dropIndex && index >= reorder.dropIndex && index < reorder.dragFrom -> stridePx
                     else -> 0f
                 }
                 val shift = reorderShift(target, dragging)
@@ -273,7 +285,7 @@ fun VirtualSongList(
                         reorder.identity = song.key
                         reorder.dropIndex = index
                         reorder.grab = Offset(0f, grabY)
-                        reorder.floatY = headerPx + index * rowPx
+                        reorder.floatY = headerPx + index * stridePx
                         reorder.pointerViewport = Offset(0f, reorder.floatY + grabY - state.contentY)
                         reorder.touch()
                     },
@@ -290,6 +302,7 @@ fun VirtualSongList(
                         onDownloadClicked()
                     },
                     onMenuDownload = onDownloadClicked,
+                    cardStyle = cardStyle,
                 )
             }
         }
@@ -302,6 +315,7 @@ fun VirtualSongList(
                 song = dragRow,
                 modifier = Modifier
                     .zIndex(5f)
+                    .padding(horizontal = horizontalPadding)
                     .offset { IntOffset(0, (reorder.floatY - state.contentY).roundToInt()) },
                 dragging = true,
                 reorderable = true,
@@ -312,6 +326,7 @@ fun VirtualSongList(
                 highlighted = false,
                 contentInset = rowInset,
                 offlineReady = showOfflineBadge && dragRow.cachedOffline,
+                cardStyle = cardStyle,
             )
         }
     }
