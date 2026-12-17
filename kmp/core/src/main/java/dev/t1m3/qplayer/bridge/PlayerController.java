@@ -2060,7 +2060,8 @@ public final class PlayerController {
                                 batchDownloadCurrentBytes.set(0L);
                                 batchDownloadCurrentTotal.set(0L);
                                 downloadProgressHook = null;
-                            }));
+                            })
+                            .thenApply(result -> result != SongDownload.Result.FAILED));
         }
     }
 
