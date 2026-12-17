@@ -138,10 +138,10 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
     fun prepareShader() { rowShader.value }
 
     override fun close() {
-        if (rowShader.isInitialized()) rowShader.value?.close()
-        for (raster in rasterCache.values) raster.closeTextures()
+        for (raster in rasterCache.values) release(raster)
         rasterCache.clear()
         cachedBytes = 0L
+        if (rowShader.isInitialized()) rowShader.value?.close()
     }
 
     suspend fun prewarm(row: GlyphRow, shadow: Boolean, glow: Boolean) {
@@ -164,8 +164,14 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         if (!ready(rasterCache[row])) cache(row, raster)
     }
 
+    /** Closes a raster's GPU textures, first unbinding them from the row shader that may still hold them. */
+    private fun release(raster: Raster) {
+        if (rowShader.isInitialized()) rowShader.value?.unbindInputs()
+        raster.closeTextures()
+    }
+
     fun clearCache() {
-        for (raster in rasterCache.values) raster.closeTextures()
+        for (raster in rasterCache.values) release(raster)
         rasterCache.clear()
         cachedBytes = 0L
     }
@@ -717,7 +723,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         if (raster.bytes > CacheBytes) return
         rasterCache.put(row, raster)?.let { previous ->
             cachedBytes -= previous.bytes
-            previous.closeTextures()
+            release(previous)
         }
         cachedBytes += raster.bytes
         trimCache()
@@ -738,7 +744,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         while (cachedBytes > CacheBytes && iterator.hasNext()) {
             val evicted = iterator.next()
             cachedBytes -= evicted.bytes
-            evicted.closeTextures()
+            release(evicted)
             iterator.remove()
         }
     }

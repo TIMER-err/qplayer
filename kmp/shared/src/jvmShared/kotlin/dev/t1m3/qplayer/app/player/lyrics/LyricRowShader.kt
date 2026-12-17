@@ -98,6 +98,16 @@ internal class LyricRowShader : AutoCloseable {
         }
     }
 
+    /**
+     * Forget the bound inputs. Call before the textures they point to are closed:
+     * [draw] compares by identity, so a closed texture that is still bound is
+     * otherwise kept and the row draws nothing animated (fill, lift, glow, shadow).
+     */
+    fun unbindInputs() {
+        boundInk = null
+        boundGlow = null
+    }
+
     override fun close() = closeFluidRuntime(shader)
 
     companion object {
