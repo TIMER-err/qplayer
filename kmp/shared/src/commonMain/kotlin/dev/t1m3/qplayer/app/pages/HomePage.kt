@@ -64,9 +64,9 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
-private val GreetH = 36.dp
-private val HdrTop = Ui.space4
-private val HdrH = Ui.space4 + 40.dp + Ui.space2
+private val GreetH = 24.dp
+private val HdrTop = Ui.space2
+private val HdrH = HdrTop + 40.dp + Ui.space2
 
 /** One block of the home viewport, top to bottom (the QML's absolute positions, as lazy items). */
 private sealed interface HomeBlock {
@@ -195,7 +195,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
         val visible = rootTabVisible(host, RootTab.Home)
-        val targetPx = with(density) { (GreetH + 48.dp).toPx() }
+        val targetPx = with(density) { (GreetH + 144.dp).toPx() }
         val rawScrollProgress by remember(blocks, targetPx) {
             derivedStateOf {
                 var px = listState.firstVisibleItemScrollOffset.toFloat()
@@ -213,10 +213,8 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
             animationSpec = tween(durationMillis = Ui.motionFast, easing = Ui.easeEnter),
             label = "homeHeaderGlass",
         )
-        LaunchedEffect(visible) {
-            snapshotFlow { scrollProgress }.collect { progress ->
-                if (visible) (host as? ShellNavigator)?.rootScrollProgress = progress
-            }
+        LaunchedEffect(visible, scrollProgress) {
+            if (visible) (host as? ShellNavigator)?.rootScrollProgress = scrollProgress
         }
         val scrollToDaily: () -> Unit = {
             scope.launch {
@@ -242,7 +240,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
 
         val settings by bridge.settings.state.collectDerived { it }
         val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
-        val topInset = if (liquidGlass) 64.dp else 0.dp
+        val topInset = if (liquidGlass) 56.dp else 0.dp
 
         val list: @Composable () -> Unit = {
             LazyColumn(
@@ -313,6 +311,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
             onRefresh = refresh,
             listState = listState,
             enabled = !setupRequired,
+            topPadding = topInset,
             modifier = Modifier.fillMaxSize(),
             refreshTexts = listOf(
                 bridge.text("refresh.pull"),

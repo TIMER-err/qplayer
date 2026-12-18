@@ -295,21 +295,25 @@ fun QPlayerApp(
 
                     // Top-to-bottom gradient overlay in liquid glass mode, placed above scrolling content but below RootHeader.
                     if (liquidGlass) {
-                        Box(
-                            Modifier
-                                .offset(x = railRight, y = insets.top)
-                                .width(max(0.dp, width - railRight - insets.right))
-                                .height(68.dp)
-                                .rootMotion(nav)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            colors.background,
-                                            colors.background.copy(alpha = 0f),
+                        val overlayAlpha = nav.rootScrollProgress.coerceIn(0f, 1f)
+                        if (overlayAlpha > 0.001f) {
+                            Box(
+                                Modifier
+                                    .offset(x = railRight, y = insets.top)
+                                    .width(max(0.dp, width - railRight - insets.right))
+                                    .height(136.dp)
+                                    .rootMotion(nav)
+                                    .graphicsLayer { alpha = overlayAlpha }
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                colors.background,
+                                                colors.background.copy(alpha = 0f),
+                                            ),
                                         ),
                                     ),
-                                ),
-                        )
+                            )
+                        }
                     }
 
                     // Online destinations share one setup affordance. Sized from the final

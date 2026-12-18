@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +61,7 @@ import dev.t1m3.qplayer.app.pages.detail.swallowTaps
 import dev.t1m3.qplayer.app.pages.detail.titleProgress
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
+import dev.t1m3.qplayer.app.shell.ShellNavigator
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
@@ -181,7 +183,10 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
         val contentY = with(density) { state.contentY.toDp() }
         val progress = if (loading) 1f else titleProgress(contentY, heroTitleBottom(width, sourceName, heroMeta))
         val alpha = listAlpha(loading && filtered.isEmpty())
-        val showGlass = state.contentY > 1f
+        val glassFadePx = with(density) { 100.dp.toPx() }
+        val rawGlassProgress = (state.contentY / glassFadePx).coerceIn(0f, 1f)
+        val glassAlpha = rawGlassProgress * rawGlassProgress * (3f - 2f * rawGlassProgress)
+        val showGlass = glassAlpha > 0.001f
         // Record the list so the floating pills can refract what scrolls beneath them.
         val backdrop = if (glassHeader) rememberLayerBackdrop() else null
 
@@ -326,47 +331,69 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                     .padding(top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GlyphIconButton(
-                    icon = "arrow_back",
-                    onClick = { host.popPage() },
-                    width = control,
-                    height = control,
-                    iconSize = 24.dp,
-                    modifier = Modifier.then(
-                        if (showGlass) Modifier.playbackGlass(backdrop, glassShape, glassEffectStyle = glassStyle).clip(glassShape)
-                        else Modifier,
-                    ),
-                )
-                Spacer(Modifier.weight(1f))
-                Row(
-                    Modifier.then(
-                        if (showGlass) Modifier.playbackGlass(backdrop, glassShape, glassEffectStyle = glassStyle).clip(glassShape)
-                        else Modifier,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (canSelect || selectMode) {
-                        GlyphIconButton(
-                            icon = if (selectMode) "close" else "checklist",
-                            onClick = { toggleSelectMode() },
-                            width = control,
-                            height = control,
-                            iconSize = 24.dp,
+                Box(Modifier.size(control)) {
+                    if (showGlass) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .playbackGlass(
+                                    backdrop = backdrop,
+                                    shape = glassShape,
+                                    glassEffectStyle = glassStyle,
+                                    alpha = { glassAlpha },
+                                ),
                         )
                     }
-                    Box {
-                        GlyphIconButton(
-                            icon = "more_vert",
-                            onClick = { overflowOpen = true },
-                            width = control,
-                            height = control,
-                            iconSize = 24.dp,
+                    GlyphIconButton(
+                        icon = "arrow_back",
+                        onClick = { host.popPage() },
+                        width = control,
+                        height = control,
+                        iconSize = 24.dp,
+                        modifier = Modifier.clip(glassShape),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.height(control)) {
+                    if (showGlass) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .playbackGlass(
+                                    backdrop = backdrop,
+                                    shape = glassShape,
+                                    glassEffectStyle = glassStyle,
+                                    alpha = { glassAlpha },
+                                ),
                         )
-                        MiuixMenu(
-                            expanded = overflowOpen,
-                            onDismissRequest = { overflowOpen = false },
-                            entries = overflowEntries(),
-                        )
+                    }
+                    Row(
+                        Modifier.height(control).clip(glassShape),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (canSelect || selectMode) {
+                            GlyphIconButton(
+                                icon = if (selectMode) "close" else "checklist",
+                                onClick = { toggleSelectMode() },
+                                width = control,
+                                height = control,
+                                iconSize = 24.dp,
+                            )
+                        }
+                        Box {
+                            GlyphIconButton(
+                                icon = "more_vert",
+                                onClick = { overflowOpen = true },
+                                width = control,
+                                height = control,
+                                iconSize = 24.dp,
+                            )
+                            MiuixMenu(
+                                expanded = overflowOpen,
+                                onDismissRequest = { overflowOpen = false },
+                                entries = overflowEntries(),
+                            )
+                        }
                     }
                 }
             }

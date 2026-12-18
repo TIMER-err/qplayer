@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -122,13 +123,18 @@ fun RootHeader(
                 }
                 if (hasActions) {
                     val shape = RoundedCornerShape(Ui.radiusFull)
-                    val glassAlpha = nav.rootScrollProgress.coerceIn(0f, 1f)
+                    val showGlass by remember(nav) { derivedStateOf { nav.rootScrollProgress > 0.001f } }
                     Box(Modifier.height(control)) {
-                        if (glassAlpha > 0.001f) {
+                        if (showGlass) {
                             Box(
                                 Modifier
                                     .matchParentSize()
-                                    .playbackGlass(backdrop, shape, glassEffectStyle = glassStyle, alpha = glassAlpha),
+                                    .playbackGlass(
+                                        backdrop = backdrop,
+                                        shape = shape,
+                                        glassEffectStyle = glassStyle,
+                                        alpha = { nav.rootScrollProgress.coerceIn(0f, 1f) },
+                                    ),
                             )
                         }
                         Row(

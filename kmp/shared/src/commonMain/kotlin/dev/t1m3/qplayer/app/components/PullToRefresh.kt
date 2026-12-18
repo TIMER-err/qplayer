@@ -39,6 +39,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,7 @@ fun PullToRefresh(
     refreshTexts: List<String>,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    topPadding: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -209,7 +211,7 @@ fun PullToRefresh(
         ) {
             if (refreshing) {
                 InfiniteProgressIndicator(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 4.dp + topPadding),
                     color = color,
                     size = 20.dp,
                     strokeWidth = (20f / 11f).dp,
@@ -221,7 +223,7 @@ fun PullToRefresh(
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 4.dp)
+                        .padding(top = 4.dp + topPadding)
                         .size(20.dp, 20.dp + stretch)
                         .graphicsLayer {
                             alpha = ringAlpha
@@ -241,7 +243,7 @@ fun PullToRefresh(
             ) { "" }
             BasicText(
                 text = text,
-                modifier = Modifier.fillMaxWidth().padding(top = 32.dp + stretch),
+                modifier = Modifier.fillMaxWidth().padding(top = 32.dp + stretch + topPadding),
                 style = TextStyle(
                     fontFamily = LocalUiFontFamily.current,
                     fontSize = 14.sp,

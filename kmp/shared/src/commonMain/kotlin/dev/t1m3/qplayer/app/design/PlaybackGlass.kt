@@ -6,13 +6,20 @@ package dev.t1m3.qplayer.app.design
 
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
@@ -44,11 +51,25 @@ internal fun Modifier.playbackGlass(
     shape: Shape,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     glassEffectStyle: Int = 0,
-    alpha: Float = 1f,
+    alpha: (() -> Float)? = null,
 ): Modifier {
     val surface = MiuixTheme.colorScheme.surfaceContainer
     if (backdrop == null || !isRuntimeShaderSupported()) {
-        return background(surface.copy(alpha = surface.alpha * alpha), shape)
+        return if (alpha == null) {
+            background(surface, shape)
+        } else {
+            drawWithCache {
+                val path = Path().apply {
+                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+                }
+                onDrawBehind {
+                    val a = alpha().coerceIn(0f, 1f)
+                    if (a > 0f) {
+                        drawPath(path, surface.copy(alpha = surface.alpha * a))
+                    }
+                }
+            }
+        }
     }
 
     val gaussianBlur = glassEffectStyle == 1
@@ -59,32 +80,48 @@ internal fun Modifier.playbackGlass(
     } else null
 
     val shadow = if (gaussianBlur) GaussianBlurShadow else GlassShadow
-    return this
-        .dropShadow(shape) {
-            radius = shadow.radius.toPx()
-            color = shadow.color
-            this.alpha = alpha
+    val shadowAndLayer = if (alpha == null) {
+        dropShadow(shape, shadow)
+    } else {
+        val graphicsContext = LocalGraphicsContext.current
+        val shadowPainter = remember(graphicsContext, shape, shadow) {
+            graphicsContext.shadowContext.createDropShadowPainter(shape, shadow)
         }
-        .then(if (alpha < 1f) Modifier.graphicsLayer { this.alpha = alpha } else Modifier)
-        .drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = effects@{
-                if (size.isEmpty()) return@effects
-                val refraction = 24.dp.toPx()
-                padding = maxOf(padding, refraction)
-                colorControls(brightness = 0f, contrast = 1f, saturation = 1.5f)
-                if (gaussianBlur) {
-                    blur(48.dp.toPx())
-                } else {
-                    blur(4.dp.toPx())
-                    capsuleLens(refraction)
+        this
+            .drawWithCache {
+                val path = Path().apply {
+                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
                 }
-            },
-            layerBlock = layerBlock,
-            highlight = rim?.let { { it } },
-            onDrawSurface = { drawRect(tint) },
-        )
+                onDrawBehind {
+                    val a = alpha().coerceIn(0f, 1f)
+                    if (a > 0f) {
+                        clipPath(path, ClipOp.Difference) {
+                            with(shadowPainter) { draw(size, alpha = a) }
+                        }
+                    }
+                }
+            }
+            .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
+    }
+    return shadowAndLayer.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = effects@{
+            if (size.isEmpty()) return@effects
+            val refraction = 24.dp.toPx()
+            padding = maxOf(padding, refraction)
+            colorControls(brightness = 0f, contrast = 1f, saturation = 1.5f)
+            if (gaussianBlur) {
+                blur(48.dp.toPx())
+            } else {
+                blur(4.dp.toPx())
+                capsuleLens(refraction)
+            }
+        },
+        layerBlock = layerBlock,
+        highlight = rim?.let { { it } },
+        onDrawSurface = { drawRect(tint) },
+    )
 }
 
 // The glass surfaces are capsules. Both the bar and its indicator share the same lens.
