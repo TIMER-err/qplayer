@@ -344,9 +344,18 @@ fun main(args: Array<String>) {
             // Apple artist/album lookups send what the user is viewing to Apple: opt-in only.
             val appleEditorial = lyricSettings.bool("desktopAppleEditorial")
             SideEffect { dev.t1m3.qplayer.desktop.kmp.artwork.DesktopEditorial.enabled = appleEditorial }
-            val aiSession = remember(bridge) { dev.t1m3.qplayer.desktop.kmp.ai.DjSession(bridge) }
-            DisposableEffect(aiSession) {
-                onDispose { aiSession.dailyVibes.dispose() }
+            // One switch for every AI surface. Off (the default): no session exists, no AI
+            // hook is provided, so no AI entry shows and nothing AI-related runs or connects.
+            val aiEnabled = lyricSettings.bool("aiFeatures")
+            val aiSession = if (aiEnabled) remember(bridge) { dev.t1m3.qplayer.desktop.kmp.ai.DjSession(bridge) } else null
+            if (aiSession != null) {
+                DisposableEffect(aiSession) {
+                    onDispose { aiSession.dailyVibes.dispose() }
+                }
+            }
+            // Leaving the AI page open when the switch turns off would strand it empty.
+            LaunchedEffect(aiEnabled) {
+                if (!aiEnabled && nav.currentOverlay == RouteType.AiDj) nav.popPage()
             }
             val iosPages = if (lyricSettings.int("desktopInterfaceMode") == 1) {
                 remember(hostServices) { DesktopIosPages(hostServices::openUrl) }
@@ -366,30 +375,39 @@ fun main(args: Array<String>) {
             }
             CompositionLocalProvider(
                 dev.t1m3.qplayer.app.design.LocalNativeTextClipboard provides DesktopNativeClipboard,
-                dev.t1m3.qplayer.app.shell.LocalDailyMusicPhrase provides {
-                    dev.t1m3.qplayer.desktop.kmp.ai.DailyMusicPhrase(bridge, aiSession)
+                dev.t1m3.qplayer.app.shell.LocalDailyMusicPhrase provides aiSession?.let { session ->
+                    { dev.t1m3.qplayer.desktop.kmp.ai.DailyMusicPhrase(bridge, session) }
                 },
-                dev.t1m3.qplayer.app.shell.LocalMusicAiEntry provides { configure ->
-                    dev.t1m3.qplayer.desktop.kmp.ai.MusicAiEntry(bridge, aiSession, configure) {
-                        nav.pushPage(RouteType.AiDj)
+                dev.t1m3.qplayer.app.shell.LocalMusicAiEntry provides aiSession?.let { session ->
+                    { configure: Boolean ->
+                        dev.t1m3.qplayer.desktop.kmp.ai.MusicAiEntry(bridge, session, configure) {
+                            nav.pushPage(RouteType.AiDj)
+                        }
                     }
                 },
-                dev.t1m3.qplayer.app.shell.LocalHomeAiDailyShelf provides { pad ->
-                    dev.t1m3.qplayer.desktop.kmp.ai.HomeAiDailyShelf(bridge, aiSession, pad) {
-                        nav.pushPage(RouteType.AiDj)
+                dev.t1m3.qplayer.app.shell.LocalHomeAiDailyShelf provides aiSession?.let { session ->
+                    { pad: androidx.compose.ui.unit.Dp ->
+                        dev.t1m3.qplayer.desktop.kmp.ai.HomeAiDailyShelf(bridge, session, pad) {
+                            nav.pushPage(RouteType.AiDj)
+                        }
                     }
                 },
-                dev.t1m3.qplayer.app.shell.LocalHomeClaudeAlbumPosters provides { host, pad ->
-                    dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomeAlbumPosters(host, bridge, aiSession, pad)
+                dev.t1m3.qplayer.app.shell.LocalHomeClaudeAlbumPosters provides aiSession?.let { session ->
+                    { host: dev.t1m3.qplayer.app.shell.PageHost, pad: androidx.compose.ui.unit.Dp ->
+                        dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomeAlbumPosters(host, bridge, session, pad)
+                    }
                 },
                 dev.t1m3.qplayer.app.shell.LocalHomeClaudePlaylistCard provides { playlist, onOpen, cardMod ->
                     dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomePlaylistCard(bridge, playlist, onOpen, cardMod)
                 },
                 dev.t1m3.qplayer.app.shell.LocalSidebarWindowExpander provides sidebarExpanderHost,
-                dev.t1m3.qplayer.app.player.lyrics.LocalRhymeAiEnhancer provides dev.t1m3.qplayer.desktop.kmp.ai.DesktopRhymeAiEnhancer::enhance,
+                dev.t1m3.qplayer.app.player.lyrics.LocalRhymeAiEnhancer provides
+                    if (aiEnabled) dev.t1m3.qplayer.desktop.kmp.ai.DesktopRhymeAiEnhancer::enhance else null,
                 dev.t1m3.qplayer.app.shell.LocalSidebarRightReporter provides { sidebarRightDp = it },
-                dev.t1m3.qplayer.app.shell.LocalAiDjPage provides { host ->
-                    dev.t1m3.qplayer.desktop.kmp.ai.AiDjChatPage(host, bridge, aiSession)
+                dev.t1m3.qplayer.app.shell.LocalAiDjPage provides aiSession?.let { session ->
+                    { host: dev.t1m3.qplayer.app.shell.PageHost ->
+                        dev.t1m3.qplayer.desktop.kmp.ai.AiDjChatPage(host, bridge, session)
+                    }
                 },
                 dev.t1m3.qplayer.app.shell.LocalClaudeArtistPage provides { host, pageMod ->
                     dev.t1m3.qplayer.desktop.kmp.ai.ClaudeArtistDetailPage(host, pageMod)
