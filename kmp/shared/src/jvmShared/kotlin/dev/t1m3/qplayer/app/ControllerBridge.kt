@@ -103,6 +103,22 @@ class ControllerBridge(
     override val lyrics: LyricsBridge get() = lyricsImpl
     internal val lyricRenderTimeline get() = lyricsImpl.renderTimeline
     internal val lyricRenderClock get() = lyricsImpl.renderClock
+    suspend fun djHistory() = query { controller.playbackHistoryTracks.peek().orEmpty().toList() }
+    suspend fun djLikes() = query { controller.likedMediaIdsSnapshot() }
+    suspend fun djCollections() = query { controller.djCollectionSamples() }
+    suspend fun djLibrary() = query {
+        controller.tracks.peek().orEmpty() + controller.queueTracks.peek().orEmpty() +
+            controller.cachedSongs.peek().orEmpty() + controller.playbackHistoryTracks.peek().orEmpty()
+    }
+    suspend fun searchForDj(text: String) = query { controller.searchForDj(text) }
+    suspend fun fetchPluginPlaylist(mediaId: String) = query { controller.fetchPluginPlaylist(mediaId) }
+    suspend fun fetchPluginAlbum(mediaId: String) = query { controller.fetchPluginAlbum(mediaId) }
+    suspend fun fetchPluginArtist(mediaId: String) = query { controller.fetchPluginArtist(mediaId) }
+    fun playPluginPlaylistImmediate(mediaId: String) = act { controller.playPluginPlaylistImmediate(mediaId) }
+    fun playPluginAlbumImmediate(mediaId: String) = act { controller.playPluginAlbumImmediate(mediaId) }
+    fun playDj(songs: List<dev.t1m3.qplayer.model.Track>, index: Int) = act { controller.playDjSelection(songs, index) }
+    suspend fun saveDj(name: String, songs: List<dev.t1m3.qplayer.model.Track>) =
+        query { controller.saveDjSelection(name, songs) }
     /** Raw lyric timing and song metadata, published together on the controller owner. */
     val temperaFrame get() = lyricsImpl.temperaFrame
     override val navigation: NavigationBridge get() = navigationImpl

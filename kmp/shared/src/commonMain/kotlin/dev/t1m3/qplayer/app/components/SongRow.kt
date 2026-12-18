@@ -237,7 +237,9 @@ fun SongRow(
         BasicText(
             song.title,
             Modifier.offset(textX, h / 2 - 21.dp).width(textWidth),
-            style = uiText(Ui.textBody, bold = emphasized, color = if (emphasized) colors.accent else colors.textPrimary),
+            style = uiText(Ui.textBody, bold = emphasized, color = if (emphasized) colors.hint else colors.textPrimary).let {
+                if (dev.t1m3.qplayer.app.LocalClaudeDesign.current) it.copy(fontFamily = dev.t1m3.qplayer.app.design.LocalClaudeSerif.current) else it
+            },
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -248,7 +250,7 @@ fun SongRow(
         val artistHovered by artistSource.collectIsHoveredAsState()
         val artistStyle = uiText(
             Ui.textCaption,
-            color = if (hasArtistLink && linkEnabled && artistHovered) colors.accent else colors.textSecondary,
+            color = if (hasArtistLink && linkEnabled && artistHovered) colors.hint else colors.textSecondary,
         )
         BasicText(
             song.artist,

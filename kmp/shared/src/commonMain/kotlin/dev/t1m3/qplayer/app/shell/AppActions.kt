@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 
-enum class AppActionKind { Recent, Download, Plugin, SleepTimer, DesktopLyric, Account, Settings }
+enum class AppActionKind { Recent, Download, DownloadCurrent, Plugin, SleepTimer, DesktopLyric, Account, Settings }
 
 /**
  * One secondary destination or tool (`AppActions.qml` entry).
@@ -56,7 +56,8 @@ fun rememberAppActions(bridge: PlayerBridge): AppActions {
     return remember(plugins.uiContributions, account.loggedIn, account.userName, settings.values) {
         val items = buildList {
             add(AppAction(AppActionKind.Recent, "history", bridge.text("nav.recent"), RouteType.Recent))
-            add(AppAction(AppActionKind.Download, "download", bridge.text("nav.downloaded"), RouteType.CachedSongs))
+            add(AppAction(AppActionKind.Download, "download_done", bridge.text("nav.downloaded"), RouteType.CachedSongs))
+            add(AppAction(AppActionKind.DownloadCurrent, "download", bridge.text("menu.downloadCurrent")))
             for (row in plugins.uiContributions) {
                 if (row.placement != "playerAction") continue
                 add(AppAction(AppActionKind.Plugin, row.icon, row.label, pluginId = row.pluginId, contributionId = row.id))
@@ -90,6 +91,7 @@ fun ShellNavigator.runAppAction(entry: AppAction) {
             bridge.localLibrary.refreshCachedSongs()
             replacePage(RouteType.CachedSongs)
         }
+        AppActionKind.DownloadCurrent -> bridge.songActions.downloadCurrentSong()
         AppActionKind.Plugin -> bridge.plugins.requestPluginUi(entry.pluginId, entry.contributionId)
         AppActionKind.SleepTimer -> openDialog(AppDialog.SleepTimer)
         AppActionKind.DesktopLyric -> bridge.settings.setValue(

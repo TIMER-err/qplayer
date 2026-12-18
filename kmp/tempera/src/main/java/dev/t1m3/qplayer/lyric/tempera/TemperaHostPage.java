@@ -29,6 +29,7 @@ public final class TemperaHostPage {
     private boolean lastDark;
     private TemperaPalette.Theme lastTheme;
     private boolean programDirty = true;
+    private int seedSalt = 0;
 
     // 用墙钟外推粗粒度的播放进度。
     private long rawLast = -1;
@@ -44,6 +45,13 @@ public final class TemperaHostPage {
         fade = 0f;
         lastFadeNanos = Long.MIN_VALUE;
         rawLast = -1L;
+        seedSalt = 0;
+    }
+
+    /** Re-seed the Tempera procedural layout with a fresh composition variant. */
+    public void shuffleSeed() {
+        seedSalt++;
+        programDirty = true;
     }
     /** Drop scene/font/image caches on close or background; rebuild lazily on resume. */
     public void releaseResources() {
@@ -123,7 +131,8 @@ public final class TemperaHostPage {
             program = null;
             return true;
         }
-        String seed = coverSeed.isEmpty() ? "tempera" : coverSeed;
+        String base = coverSeed.isEmpty() ? "tempera" : coverSeed;
+        String seed = seedSalt == 0 ? base : base + "#" + seedSalt;
         program = TemperaProgram.compile(source, seed, tuning);
         return true;
     }

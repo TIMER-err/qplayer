@@ -56,6 +56,13 @@ class Media3AudioBackend(context: Context) : AudioBackend {
             val external = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
             if (!playWhenReady && external) markExternalPause()
+            // Permanent loss while the screen is on: another app really took over. With the
+            // screen off it may be an OEM's spurious loss, which keeps the resume workaround.
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
+                power?.isInteractive != false
+            ) {
+                onFocusLost?.run()
+            }
         }
 
         override fun onPlaybackSuppressionReasonChanged(reason: Int) {
@@ -106,7 +113,9 @@ class Media3AudioBackend(context: Context) : AudioBackend {
     @Volatile private var onPaused: Runnable? = null
     @Volatile private var onResumed: Runnable? = null
     @Volatile private var onError: Runnable? = null
+    @Volatile private var onFocusLost: Runnable? = null
     @Volatile private var released = false
+    private val power = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
 
     override fun play(source: String, startMs: Long) = play(source, emptyMap(), startMs)
 
@@ -147,6 +156,7 @@ class Media3AudioBackend(context: Context) : AudioBackend {
     override fun setOnPaused(callback: Runnable?) { onPaused = callback }
     override fun setOnResumed(callback: Runnable?) { onResumed = callback }
     override fun setOnError(callback: Runnable?) { onError = callback }
+    override fun setOnFocusLost(callback: Runnable?) { onFocusLost = callback }
 
     override fun release() {
         if (released) return

@@ -49,7 +49,7 @@ public final class SettingsTransfer {
             SettingsCatalog.LANGUAGE_KEY, "darkMode", SettingsCatalog.UI_SCALE_KEY,
             SettingsCatalog.PAGE_TRANSITION_KEY, "monet", "liquidGlassNavigation",
             SettingsCatalog.LIQUID_GLASS_EFFECTS_STYLE_KEY,
-            "showLocalTab", SettingsCatalog.HOME_DAILY_FIRST_KEY, SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY,
+            "desktopInterfaceMode", "claudeLyricBg", "showLocalTab", SettingsCatalog.HOME_DAILY_FIRST_KEY, SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY,
             SettingsCatalog.LIBRARY_LIST_VIEW_KEY, SettingsCatalog.LIBRARY_CARD_SIZE_KEY,
             "fade", "highQuality", SettingsCatalog.COVER_STYLE_KEY, "lyricProgressStyle",
             SettingsCatalog.BG_MODE_KEY, SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_SATURATION_KEY,

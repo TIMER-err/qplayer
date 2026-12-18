@@ -77,6 +77,11 @@ fun TemperaLayer(host: PageHost, motion: LyricMotion, modifier: Modifier = Modif
                 )
             }
             GlyphIconButton(
+                icon = "shuffle",
+                onClick = { motion.temperaSeedRevision++ },
+                contentColor = Ui.colors.textPrimary,
+            )
+            GlyphIconButton(
                 icon = "close",
                 onClick = { bridge.lyrics.setTemperaOpen(false) },
                 contentColor = Ui.colors.textPrimary,

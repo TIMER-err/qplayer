@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play glyph for the white circle, optically centred: a triangle's visual mass sits at its
+     centroid, a third of the way from the flat side, so centring its bounding box makes it
+     look shifted left. The centroid sits just right of the canvas centre (x 12.3), which
+     leaves the bounding box (8.4..20.4) offset right on purpose. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF3C4A5A"
+        android:pathData="M8.4,5.6 Q8.4,4 9.8,4.8 L19.6,11 Q20.8,12 19.6,13 L9.8,19.2 Q8.4,20 8.4,18.4 Z" />
+</vector>

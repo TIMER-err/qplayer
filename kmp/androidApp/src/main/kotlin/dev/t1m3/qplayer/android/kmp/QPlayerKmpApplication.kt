@@ -27,6 +27,11 @@ import dev.t1m3.qplayer.settings.SettingsCore
 import dev.t1m3.qplayer.store.AppDirs
 import dev.t1m3.qplayer.store.CredentialKeyProtection
 import dev.t1m3.qplayer.util.Logger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -87,6 +92,13 @@ class QPlayerKmpApplication : Application() {
         )
         ownerTasks.attach(bridge)
         attachPlaybackService(controller)
+        // Likes can change without a transport event, including while no service is running.
+        CoroutineScope(Dispatchers.Main).launch {
+            bridge.playback.state
+                .map { Triple(it.currentMediaId, it.currentLikeable, it.currentLiked) }
+                .distinctUntilChanged()
+                .collect { PlaybackService.refreshWidgets(this@QPlayerKmpApplication, false) }
+        }
         bridge
     }
 
@@ -167,7 +179,16 @@ class QPlayerKmpApplication : Application() {
         val updates = UpdateInstaller.updatesDir(this)
         Thread({
             Logger.info("updates cache: {} bytes before sweep", updates.walkBottomUp().filter { it.isFile }.sumOf { it.length() })
-            updates.deleteRecursively()
+            // Keep a finished APK that is still newer than this install, so a dismissed
+            // installer can be re-run without re-downloading; drop it once installed.
+            val apk = File(updates, "qplayer-update.apk")
+            if (UpdateInstaller.isNewerApk(this, apk)) {
+                updates.listFiles()?.forEach {
+                    if (it.name != apk.name && it.name != "qplayer-update.src") it.deleteRecursively()
+                }
+            } else {
+                updates.deleteRecursively()
+            }
             File(AppDirs.cacheDir().resolve("plugin-imports").toString()).deleteRecursively()
         }, "qplayer-sweep").start()
     }

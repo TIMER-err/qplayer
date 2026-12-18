@@ -106,6 +106,23 @@ public class PlayerControllerPlaylistSearchTest {
         assertEquals(Integer.valueOf(0), controller.resultCount.peek());
     }
 
+    @Test public void songActivationFollowsIdentityWhenResultsReorder() throws Exception {
+        install("netease");
+        start();
+        controller.search("first");
+        settle();
+        SearchRow displayed = controller.searchRows.peek().get(0);
+        assertEquals("netease:song:1", displayed.mediaId);
+
+        controller.prepareSearch("second");
+        controller.search("second");
+        settle();
+        assertEquals("netease:song:2", controller.searchRows.peek().get(0).mediaId);
+
+        controller.playSearchRow(displayed.mediaId, "");
+        assertEquals("netease:song:1", controller.currentMediaId.peek());
+    }
+
     @Test public void aProviderCannotKeepPagingWithAnUnchangedCursor() throws Exception {
         install("alpha");
         start();
@@ -243,6 +260,7 @@ public class PlayerControllerPlaylistSearchTest {
         manifest.version = "1.0.0";
         manifest.apiVersion = "1.0";
         manifest.capabilities.add("searchPlaylists");
+        manifest.capabilities.add("searchSongs");
         manifest.capabilities.add("songDetails");
         manifest.capabilities.add("artistDetails");
         manifest.capabilities.add("artistSongs");
@@ -254,6 +272,8 @@ public class PlayerControllerPlaylistSearchTest {
                 + "if(a.cursor!=='opaque')throw new Error('wrong cursor');return {items:[{id:'last',title:'Last'}],nextCursor:'opaque'};},"
                 + "songComments:function(a){if(a.sort==='latest'&&failLatest){failLatest=false;throw new Error('offline');}"
                 + "return {items:[{id:a.sort,content:a.sort==='latest'?'Latest comment':'Hot comment'}]};},"
+                + "searchSongs:function(a){var ids=a.query==='first'?[1,2]:[2,1];return {"
+                + "items:ids.map(function(id){return {id:String(id),title:'Song '+id};})};},"
                 + "searchPlaylists:function(a){if(a.query==='failure'&&a.cursor)throw new Error('offline');"
                 + "var ids=a.cursor?[2,3]:[1,2];return {"
                 + "items:ids.map(function(id){return {id:String(id),name:a.query+' '+id};}),"

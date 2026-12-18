@@ -69,6 +69,14 @@ public interface AudioBackend {
     default void setOnResumed(Runnable callback) { }
 
     /**
+     * Another app took audio focus for good (a video player, another music app) while the
+     * user was looking at the device. Unlike {@link #setOnPaused}, the controller treats
+     * this as a real pause, so the UI stops claiming to play and returning to the app does
+     * not restart the music. Fired in addition to the paused callback. Default no-op.
+     */
+    default void setOnFocusLost(Runnable callback) { }
+
+    /**
      * Callback invoked when the backend encounters a playback error (e.g.
      * MediaPlayer error, invalid source). May fire on the audio thread.
      * Default no-op.

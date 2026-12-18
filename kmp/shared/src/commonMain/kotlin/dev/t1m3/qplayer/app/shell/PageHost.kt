@@ -15,6 +15,7 @@ enum class RouteType(val id: String) {
     Account("account"),
     PluginSettings("pluginSettings"),
     CachedSongs("cachedSongs"),
+    AiDj("aiDj"),
     Lyrics("lyrics"),
 }
 

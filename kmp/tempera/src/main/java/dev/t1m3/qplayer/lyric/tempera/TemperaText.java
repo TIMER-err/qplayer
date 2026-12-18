@@ -39,6 +39,15 @@ public final class TemperaText {
     // graphemeTiming.ts
     // ==================================================================
 
+    static boolean isWordGrapheme(String text) {
+        for (int offset = 0; offset < text.length(); ) {
+            int cp = text.codePointAt(offset);
+            if (Character.isLetterOrDigit(cp)) return true;
+            offset += Character.charCount(cp);
+        }
+        return false;
+    }
+
     /** 按共享 Unicode 扩展字素边界切分，UTF-16 偏移与源歌词及时间映射一致。 */
     public static List<String> splitLyricGraphemes(String text) {
         List<String> out = new ArrayList<>();

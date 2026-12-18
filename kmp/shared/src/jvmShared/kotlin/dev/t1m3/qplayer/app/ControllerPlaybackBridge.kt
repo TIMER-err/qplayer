@@ -44,6 +44,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             playingArtistId = c.playingArtistId.peek() ?: 0L,
             playingArtistIdsCsv = c.playingArtistIdsCsv.peek().orEmpty(),
             playingArtistNamesCsv = c.playingArtistNamesCsv.peek().orEmpty(),
+            playingAlbumMediaId = c.playingAlbumMediaId.peek().orEmpty(),
             coverPath = c.coverPath.peek().orEmpty(),
             coverUrl = c.coverUrl.peek().orEmpty(),
             cover = c.coverBytes.peek(),
@@ -52,6 +53,8 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             currentLiked = c.currentLiked.peek() == true,
             currentLikeable = c.currentLikeable.peek() == true,
             sleepTimerRemainingMinutes = c.sleepTimerRemainingMinutes.peek() ?: 0,
+            sleepTimerFinishTrack = c.sleepTimerFinishTrack.peek() == true,
+            sleepTimerWaitingTrackEnd = c.sleepTimerWaitingTrackEnd.peek() == true,
         )
     }
 
@@ -64,6 +67,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
     override fun setVolume(volume: Float) = core.act { c.setVolume(volume) }
     override fun toggleLike() = core.act { c.toggleLike() }
     override fun setSleepTimer(minutes: Int) = core.act { c.setSleepTimer(minutes) }
+    override fun setSleepTimerFinishTrack(enabled: Boolean) = core.act { c.setSleepTimerFinishTrack(enabled) }
     override fun playQueueIndex(index: Int) = core.act { c.playQueueIndex(index) }
     override fun removeFromQueue(position: Int) = core.act { c.removeFromQueue(position) }
     override fun moveQueueItem(from: Int, to: Int) = core.act { c.moveQueueItem(from, to) }
@@ -71,14 +75,25 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
 }
 
 /** A render snapshot of the same grouped, preprocessed lines used by the desktop renderer. */
-internal class LyricRenderTimeline(
+class LyricRenderTimeline(
     val prepared: LyricTimeline.Prepared,
     val rows: List<LyricRow>,
     val releaseTimes: LongArray,
-)
+) {
+    /** First still-focused group, or the last scroll anchor between groups. */
+    fun focusedGroupAt(position: Long): Int {
+        var anchor = -1
+        for ((i, group) in prepared.groups.withIndex()) {
+            if (position < LyricMotion.fadeInStart(group)) break
+            anchor = i
+            if (position < releaseTimes[i]) break
+        }
+        return anchor
+    }
+}
 
 /** Audible position and the explicit discontinuities that can move it backwards. */
-internal data class LyricRenderClock(
+data class LyricRenderClock(
     val clock: LyricPlaybackClock = LyricPlaybackClock(),
     val observedMs: Long = 0L,
     val running: Boolean = false,
@@ -185,6 +200,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override fun resetLyricOffset() = core.act { c.resetLyricOffset() }
     override fun setCoverMode(on: Boolean) = core.act { c.setCoverMode(on) }
     override fun openPlayingArtist() = core.act { c.openPlayingArtist() }
+    override fun openPlayingAlbum() = core.act { c.openPlayingAlbum() }
     override fun setSongCommentsPanelOpen(open: Boolean) = core.act { c.setSongCommentsPanelOpen(open) }
     override fun setSongCommentsSort(sort: String) = core.act { c.setSongCommentsSort(sort) }
     override fun reloadSongComments() = core.act { c.reloadSongComments() }

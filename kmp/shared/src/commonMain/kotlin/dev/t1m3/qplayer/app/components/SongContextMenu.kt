@@ -41,14 +41,19 @@ fun SongContextMenu(
     queueIndex: Int = -1,
     onDownloadChosen: () -> Unit = {},
 ) {
-    val downloadChosen by rememberUpdatedState(onDownloadChosen)
-    var entries by remember(expanded, song) { mutableStateOf<List<MenuEntry>>(emptyList()) }
-    LaunchedEffect(expanded, song) {
-        if (expanded && song != null) {
-            entries = buildSongMenu(
+    val entries = if (expanded && song != null) {
+        val downloadChosen by rememberUpdatedState(onDownloadChosen)
+        var built by remember(bridge, song, inOwnedPlaylist, inCacheList, inQueue, queueIndex) {
+            mutableStateOf<List<MenuEntry>>(emptyList())
+        }
+        LaunchedEffect(bridge, song, inOwnedPlaylist, inCacheList, inQueue, queueIndex) {
+            built = buildSongMenu(
                 bridge, song, inOwnedPlaylist, inCacheList, inQueue, queueIndex,
             ) { downloadChosen() }
         }
+        built
+    } else {
+        emptyList()
     }
     MiuixMenu(
         expanded = expanded,

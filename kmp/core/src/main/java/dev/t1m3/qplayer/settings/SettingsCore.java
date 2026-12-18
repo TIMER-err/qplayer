@@ -602,7 +602,18 @@ public final class SettingsCore implements LyricSettings {
         switch (key) {
             case "mirror": controller.setUpdateMirror(bool(key)); break;
             case "fade": controller.setFadeEnabled(bool(key)); break;
+            case SettingsCatalog.FADE_DURATION_KEY:
+                switch (intOf(key)) {
+                    case 1: controller.setFadeDurations(150, 150); break;
+                    case 2: controller.setFadeDurations(300, 300); break;
+                    case 3: controller.setFadeDurations(600, 600); break;
+                    case 4: controller.setFadeDurations(1000, 1000); break;
+                    default: controller.setFadeDurations(700, 900); break;
+                }
+                break;
             case "highQuality": controller.setHighQualityEnabled(bool(key)); break;
+            case SettingsCatalog.DOWNLOAD_COVER_KEY: controller.setDownloadCoverEnabled(bool(key)); break;
+            case SettingsCatalog.DOWNLOAD_LYRICS_KEY: controller.setDownloadLyricsEnabled(bool(key)); break;
             case "maxCacheSizeMB": controller.setCacheMaxSizeMB(intOf(key)); break;
             case SettingsCatalog.HOME_PLAYLIST_LIMIT_KEY:
                 controller.setHomePlaylistLimit(intOf(key));
@@ -750,6 +761,9 @@ public final class SettingsCore implements LyricSettings {
      *  type it was first written with, so a setting that changed shape needs a new
      *  key seeded from the old one. */
     private void migrateLegacyKeys() {
+        if (SettingsCatalog.DESKTOP.equals(platform) && !store.has("desktopInterfaceMode") && store.getBool("desktopIosMode", false)) {
+            store.putInt("desktopInterfaceMode", 1);
+        }
         // "lyricBgStatic" (bool) -> "lyricBgMode" (0 dynamic / 1 static).
         if (!store.has(SettingsCatalog.BG_MODE_KEY) && store.getBool("lyricBgStatic", false)) {
             store.putInt(SettingsCatalog.BG_MODE_KEY, 1);

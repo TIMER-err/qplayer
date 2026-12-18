@@ -248,6 +248,23 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                                                             Path target, long maxBytes,
                                                             int timeoutMs,
                                                             boolean followPlaybackRedirects) {
+        return downloadReturnedFile(pluginId, url, headers, target, maxBytes, timeoutMs,
+                followPlaybackRedirects, null);
+    }
+
+    /** Receives transferred and expected bytes; expected is -1 when the server sends no length.
+     *  Called on the network thread. */
+    @FunctionalInterface
+    public interface DownloadProgress {
+        void update(long transferred, long expected);
+    }
+
+    public CompletableFuture<Boolean> downloadReturnedFile(String pluginId, String url,
+                                                            Map<String, String> headers,
+                                                            Path target, long maxBytes,
+                                                            int timeoutMs,
+                                                            boolean followPlaybackRedirects,
+                                                            DownloadProgress progress) {
         PluginManifest manifest = policies.get(pluginId);
         if (manifest == null) return failed(new SecurityException("plugin is not active"));
         if (target == null) return failed(new IllegalArgumentException("target is null"));
@@ -257,7 +274,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                 ? new LinkedHashMap<>(headers) : Collections.<String, String>emptyMap();
         return network.submit(() -> {
             downloadFile(manifest, url, safeHeaders, target, limit, timeout,
-                    followPlaybackRedirects);
+                    followPlaybackRedirects, progress);
             return Boolean.TRUE;
         });
     }
@@ -514,10 +531,20 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
         throw new IOException("HTTP request failed");
     }
 
+    /** A progress observer must never break the transfer it watches. */
+    private static void reportProgress(DownloadProgress progress, long transferred, long expected) {
+        try {
+            progress.update(transferred, expected);
+        } catch (RuntimeException error) {
+            Logger.warn("download progress observer failed: {}", error.getMessage());
+        }
+    }
+
     private void downloadFile(PluginManifest manifest, String initial,
                               Map<String, String> headers, Path target,
                               long limit, int timeout,
-                              boolean followPlaybackRedirects) throws IOException {
+                              boolean followPlaybackRedirects,
+                              DownloadProgress progress) throws IOException {
         String current = initial;
         Path normalized = target.toAbsolutePath().normalize();
         Path parent = normalized.getParent();
@@ -542,17 +569,24 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                     if (response.body().contentLength() > limit) {
                         throw new IOException("plugin download exceeds size limit");
                     }
+                    long expected = response.body().contentLength();
                     try (InputStream input = response.body().byteStream();
                          OutputStream output = Files.newOutputStream(pending)) {
                         byte[] buffer = new byte[32 * 1024];
                         long total = 0L;
+                        long reported = 0L;
                         int count;
                         while ((count = input.read(buffer)) >= 0) {
                             total += count;
                             if (total > limit) throw new IOException("plugin download exceeds size limit");
                             network.checkCancelled();
                             output.write(buffer, 0, count);
+                            if (progress != null && total - reported >= 256L * 1024L) {
+                                reported = total;
+                                reportProgress(progress, total, expected);
+                            }
                         }
+                        if (progress != null) reportProgress(progress, total, expected);
                     }
                     network.checkCancelled();
                     StorageFiles.replace(pending, normalized);

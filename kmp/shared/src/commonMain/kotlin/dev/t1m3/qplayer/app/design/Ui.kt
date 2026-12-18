@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.design
 
+import dev.t1m3.qplayer.app.resources.*
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -109,6 +110,13 @@ object Ui {
     }
 }
 
+/** Fixed desktop iOS surfaces, shared by the window chrome and detail screens. */
+enum class IosPagePalette(val background: Color, val sidebar: Color, val dark: Boolean) {
+    Browse(Color(0xFFFAF9F5), Color(0xFFF4F2EC), false),
+    Artist(Color(0xFF161616), Color(0xFF1F1F20), true),
+    Album(Color(0xFF151213), Color(0xFF211E20), true),
+}
+
 /** Colour roles of `Ui.qml`, resolved against the current miuix scheme and dark state. */
 @Immutable
 data class UiColors(
@@ -132,6 +140,11 @@ data class UiColors(
     /** miuix QML `inverseSurface` / `inverseOnSurface`, used by toasts. */
     val inverseSurface: Color,
     val inverseOnSurface: Color,
+    val sidebar: Color = background,
+    /** Subtle indicator / micro-hint color (blue in Claude mode, defaults to accent). */
+    val hint: Color = accent,
+    /** Signature warm brand accent (terracotta orange in Claude mode, defaults to accent). */
+    val brandAccent: Color = accent,
 ) {
     /** `Ui.accentAlpha(a)`: the accent at alpha [a], for gradients. */
     fun accentAlpha(a: Float): Color = accent.copy(alpha = a)
@@ -179,8 +192,36 @@ val LocalUiFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Defaul
 @Composable
 @ReadOnlyComposable
 fun uiText(size: TextUnit, bold: Boolean = false, color: Color = Color.Unspecified): TextStyle = TextStyle(
-    fontFamily = LocalUiFontFamily.current,
+    fontFamily = if (dev.t1m3.qplayer.app.LocalClaudeDesign.current && size >= 20.sp) LocalClaudeSerif.current else LocalUiFontFamily.current,
     fontSize = size,
     fontWeight = if (bold) Ui.weightBold else Ui.weightRegular,
     color = color,
+)
+
+
+internal val LocalClaudeSerif = staticCompositionLocalOf<FontFamily> { FontFamily.Serif }
+
+@Composable
+internal fun claudeSans(): FontFamily = FontFamily(
+    org.jetbrains.compose.resources.Font(Res.font.claude_sans_regular, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_sans_italic, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic),
+    org.jetbrains.compose.resources.Font(Res.font.claude_sans_medium, FontWeight.Medium, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_sans_semibold, FontWeight.SemiBold, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_sans_bold, FontWeight.Bold, androidx.compose.ui.text.font.FontStyle.Normal),
+)
+
+@Composable
+internal fun claudeSerif(): FontFamily = FontFamily(
+    org.jetbrains.compose.resources.Font(Res.font.claude_serif_regular, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_serif_italic, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Italic),
+    org.jetbrains.compose.resources.Font(Res.font.claude_serif_semibold, FontWeight.Medium, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_serif_semibold, FontWeight.SemiBold, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_serif_bold, FontWeight.Bold, androidx.compose.ui.text.font.FontStyle.Normal),
+)
+
+@Composable
+internal fun claudeMono(): FontFamily = FontFamily(
+    org.jetbrains.compose.resources.Font(Res.font.claude_mono_regular, FontWeight.Normal, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_mono_medium, FontWeight.Medium, androidx.compose.ui.text.font.FontStyle.Normal),
+    org.jetbrains.compose.resources.Font(Res.font.claude_mono_medium, FontWeight.Bold, androidx.compose.ui.text.font.FontStyle.Normal),
 )

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.decode.DataSource
 import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import kotlinx.coroutines.delay
@@ -88,7 +89,7 @@ private fun CoverImageImpl(
     deferMs: Int,
     onReady: ((Boolean) -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(radius)
+    val shape = remember(radius) { RoundedCornerShape(radius) }
     var deferred by remember { mutableStateOf(deferMs > 0) }
     if (deferred) {
         LaunchedEffect(Unit) {
@@ -97,16 +98,21 @@ private fun CoverImageImpl(
         }
     }
     val data = if (deferred) null else model
-    var loaded by remember(data) { mutableStateOf(false) }
-    if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loaded) }
-    val alpha = remember(data) { Animatable(if (fadeIn) 0f else 1f) }
-    LaunchedEffect(data, loaded, fadeIn) {
-        if (!fadeIn) alpha.snapTo(1f)
-        else if (loaded) alpha.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+    var dataSource by remember(data) { mutableStateOf<DataSource?>(null) }
+    val loadedFrom = dataSource
+    if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loadedFrom != null) }
+    val alpha = if (fadeIn && loadedFrom != null && loadedFrom != DataSource.MEMORY_CACHE) {
+        val animation = remember(data) { Animatable(0f) }
+        LaunchedEffect(animation) {
+            animation.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+        }
+        animation
+    } else {
+        null
     }
     Box(modifier.clip(shape)) {
         // A decoded image must be the only layer, so the glyph never bleeds through the art.
-        if (!loaded) {
+        if (loadedFrom == null) {
             Box(
                 Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surfaceContainerHighest, shape),
                 contentAlignment = Alignment.Center,
@@ -118,9 +124,15 @@ private fun CoverImageImpl(
             AsyncImage(
                 model = data,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value },
+                modifier = if (fadeIn && loadedFrom != DataSource.MEMORY_CACHE) {
+                    Modifier.fillMaxSize().graphicsLayer {
+                        this.alpha = if (dataSource == DataSource.MEMORY_CACHE) 1f else alpha?.value ?: 0f
+                    }
+                } else {
+                    Modifier.fillMaxSize()
+                },
                 contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-                onState = { state -> loaded = state is AsyncImagePainter.State.Success },
+                onState = { state -> dataSource = (state as? AsyncImagePainter.State.Success)?.result?.dataSource },
             )
         }
     }

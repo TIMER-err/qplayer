@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app
 
+import dev.t1m3.qplayer.app.bridge.DownloadQueueState
 import dev.t1m3.qplayer.app.bridge.SongActionsBridge
 import dev.t1m3.qplayer.app.bridge.SongActionsState
 import dev.t1m3.qplayer.plugin.PluginRow
@@ -42,10 +43,28 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
             likedRevision = revision,
             likedIds = likedIds,
             likeProviders = likeProviders,
-            downloadHelperEnabled = c.downloadHelperEnabled.peek() == true,
             downloadQualityOpen = c.downloadQualityOpen.peek() == true,
             downloadQualityTitle = c.downloadQualityTitle.peek().orEmpty(),
+            downloadQualityCount = c.downloadQualityCount.peek() ?: 0,
+            downloadCover = c.downloadCoverEnabled.peek() != false,
+            downloadLyrics = c.downloadLyricsEnabled.peek() != false,
+            downloadQueue = queueState(),
         )
+    }
+
+    // Reused while unchanged so rows that read it do not recompose on every publish.
+    private var queue = DownloadQueueState()
+
+    private fun queueState(): DownloadQueueState {
+        val next = DownloadQueueState(
+            total = c.downloadQueueTotal.peek() ?: 0,
+            finished = c.downloadQueueFinished.peek() ?: 0,
+            failed = c.downloadQueueFailed.peek() ?: 0,
+            current = c.downloadQueueCurrent.peek().orEmpty(),
+            percent = c.downloadQueuePercent.peek() ?: -1,
+        )
+        if (next != queue) queue = next
+        return queue
     }
 
     override fun toggleLikeMedia(canonicalId: String) = core.act { c.toggleLikeMedia(canonicalId) }
@@ -58,8 +77,11 @@ internal class ControllerSongActionsBridge(private val core: ControllerBridge) :
     override fun cacheMediaSong(mediaId: String) = core.act { c.cacheMediaSong(mediaId) }
     override fun removeMediaCache(mediaId: String) = core.act { c.removeMediaCache(mediaId) }
     override fun requestDownloadQuality(mediaId: String) = core.act { c.requestDownloadQuality(mediaId) }
+    override fun requestDownloadQualityMany(idsText: String) = core.act { c.requestDownloadQualityMany(idsText) }
+    override fun downloadCurrentSong() = core.act { c.downloadCurrentSong() }
     override fun confirmDownloadQuality(quality: String) = core.act { c.confirmDownloadQuality(quality) }
     override fun cancelDownloadQuality() = core.act { c.cancelDownloadQuality() }
+    override fun cancelDownloads() = core.act { c.cancelDownloads() }
     override fun copyMediaReference(mediaId: String) = core.act { c.copyMediaReference(mediaId) }
     override fun shareMedia(mediaId: String) = core.act { c.shareMedia(mediaId) }
     override fun copySongLink(songId: Long) = core.act { c.copySongLink(songId) }

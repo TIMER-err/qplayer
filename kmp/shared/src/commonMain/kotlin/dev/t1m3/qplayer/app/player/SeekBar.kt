@@ -64,7 +64,7 @@ fun SeekBar(
     )
     val grip by animateFloatAsState(if (scrubbing) 1f else 0f, tween(Ui.motionFast, easing = Ui.easeEnter))
     val trackColor = if (Ui.colors.dark) Color(0x26FFFFFF) else Color(0x17000000)
-    val accent = Ui.colors.accent
+    val accent = Ui.colors.brandAccent
     val latestSeek by rememberUpdatedState(onSeek)
     val latestScrub by rememberUpdatedState(onScrub)
 

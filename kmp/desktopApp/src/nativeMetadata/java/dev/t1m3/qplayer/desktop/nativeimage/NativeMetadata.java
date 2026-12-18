@@ -116,7 +116,11 @@ public final class NativeMetadata {
                 "plugin.CorePluginHostApi$StoredValue", "plugin.PluginInstaller$Receipt",
                 "plugin.PluginManager$InstallReceipt", "plugin.PluginRegistry$State", "plugin.PluginRegistry$Entry",
                 "plugin.PluginSetupState$State", "plugin.PluginManifest", "plugin.PluginManifest$UiContribution",
-                "netease.dto.NeteaseLyric"}) {
+                "netease.dto.NeteaseLyric",
+                "netease.dto.NeteaseSong", "netease.dto.NeteaseSong$ArtistRef",
+                "ai.DailyVibeCuration$Catalog", "ai.DailyVibeCuration$Playlist",
+                "ai.AiConversationHistory$Archive", "ai.AiConversationHistory$Session",
+                "ai.AiConversationHistory$Message", "ai.AiConversationHistory$Playlist"}) {
             model(type("dev.t1m3.qplayer." + name));
         }
         audioFactories();
@@ -166,7 +170,7 @@ public final class NativeMetadata {
         // so optional lookups fail normally under exact reachability checking.
         JsonArray resourceGlobs = new JsonArray();
         for (String glob : new String[]{
-                "lang/**", "rhino*.config", "META-INF/services/**", "version.properties",
+                "claude/**", "licenses/Qisland-LICENSE.txt", "lang/**", "rhino*.config", "META-INF/services/**", "version.properties",
                 "javazoom/jl/decoder/sfd.ser", "dev/t1m3/qplayer/plugin/**/*.json",
                 "dev/t1m3/qplayer/plugin/**/*.js", "native-webview/**", "com/sun/jna/**/*.so",
                 "com/sun/jna/**/*.dll", "com/sun/jna/**/*.dylib", "com/sun/jna/**/*.jnilib",

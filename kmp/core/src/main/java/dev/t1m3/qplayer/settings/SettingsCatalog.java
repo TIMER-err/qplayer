@@ -42,6 +42,10 @@ public final class SettingsCatalog {
     public static final String DESKTOP_LYRIC = "desktopLyric";
     public static final String LIQUID_GLASS_EFFECTS_STYLE_KEY = "liquidGlassEffectsStyle";
     public static final String LOCAL = "local";
+    /** Embed the cover into downloaded songs. */
+    public static final String DOWNLOAD_COVER_KEY = "downloadCover";
+    /** Save lyrics next to downloaded songs and embed them. */
+    public static final String DOWNLOAD_LYRICS_KEY = "downloadLyrics";
     public static final String PLUGINS = "plugins";
     public static final String ABOUT = "about";
 
@@ -94,9 +98,9 @@ public final class SettingsCatalog {
     public static final int MODE_LIGHT = 1;
     public static final int MODE_DARK = 2;
 
-    /** Shared full-page transition presets. QML and the host-drawn lyric page
-     *  both read this index so navigation never changes motion language when it
-     *  crosses the QML/Skia rendering boundary. */
+    public static final String FADE_DURATION_KEY = "fadeDuration";
+
+    /** Shared full-page transition presets. */
     public static final String PAGE_TRANSITION_KEY = "pageTransitionPreset";
     public static final int PAGE_TRANSITION_ZOOM = 0;
     public static final int PAGE_TRANSITION_FADE = 1;
@@ -175,6 +179,15 @@ public final class SettingsCatalog {
                         "settings.darkMode.dark")
                 .group("interface")
                 .build());
+        out.add(SettingSpec.segmented("desktopInterfaceMode", APPEARANCE, "settings.desktopInterfaceMode.title", 0,
+                        "settings.interface.md3", "settings.interface.ios", "settings.interface.anthropic")
+                .onlyOn(DESKTOP).group("interface").build());
+        out.add(SettingSpec.dropdown("claudeLyricBg", APPEARANCE, "settings.claudeLyricBg.title", 0,
+                        "settings.claudeLyricBg.green", "settings.claudeLyricBg.parchment",
+                        "settings.claudeLyricBg.charcoal", "settings.claudeLyricBg.ivory",
+                        "settings.claudeLyricBg.mirrorCover", "settings.claudeLyricBg.fluid")
+                .desc("settings.claudeLyricBg.desc")
+                .onlyOn(DESKTOP).group("interface").build());
         out.add(SettingSpec.slider(UI_SCALE_KEY, APPEARANCE, "settings.uiScale.title",
                         UI_SCALE_DEFAULT, UI_SCALE_MIN, UI_SCALE_MAX, 5)
                 .desc("settings.uiScale.desc")
@@ -256,6 +269,16 @@ public final class SettingsCatalog {
                 .desc("settings.fade.desc")
                 .group("audio")
                 .build());
+        out.add(SettingSpec.dropdown(FADE_DURATION_KEY, PLAYBACK,
+                        "settings.fadeDuration.title", 0,
+                        "settings.fadeDuration.default",
+                        "settings.fadeDuration.150",
+                        "settings.fadeDuration.300",
+                        "settings.fadeDuration.600",
+                        "settings.fadeDuration.1000")
+                .desc("settings.fadeDuration.desc")
+                .group("audio")
+                .build());
         out.add(SettingSpec.toggle("highQuality", PLAYBACK, "settings.highQuality.title", true)
                 .desc("settings.highQuality.desc")
                 .group("audio")
@@ -282,6 +305,12 @@ public final class SettingsCatalog {
                         "settings.lyricCoverStyle.original",
                         "settings.lyricCoverStyle.vinyl")
                 .desc("settings.lyricCoverStyle.desc")
+                .group("lyricDisplay")
+                .build());
+        // Opt-in: looks up the artist/album being viewed on Apple's public pages.
+        out.add(SettingSpec.toggle("desktopAppleEditorial", LYRIC, "settings.desktopAppleEditorial.title", false)
+                .desc("settings.desktopAppleEditorial.desc")
+                .onlyOn(DESKTOP)
                 .group("lyricDisplay")
                 .build());
         out.add(SettingSpec.segmented("lyricProgressStyle", LYRIC,
@@ -345,6 +374,16 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.toggle("lyricEdgeBlur", LYRIC, "settings.lyricEdgeBlur.title", false)
                 .desc("settings.lyricEdgeBlur.desc")
+                .group("lyricMotion")
+                .build());
+        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", true)
+                .desc("settings.lyricRhymeHighlight.desc")
+                .group("lyricMotion")
+                .build());
+        // Opt-in: sends each track's lyrics to the configured AI endpoint.
+        out.add(SettingSpec.toggle("lyricRhymeAi", LYRIC, "settings.lyricRhymeAi.title", false)
+                .desc("settings.lyricRhymeAi.desc")
+                .onlyOn(DESKTOP)
                 .group("lyricMotion")
                 .build());
         // Wide-window layout: no cover, lyrics across the whole page, transport
@@ -586,6 +625,14 @@ public final class SettingsCatalog {
                         "settings.downloadFolder.choose")
                 .provider("downloadFolder")
                 .onlyOn(ANDROID)
+                .group("folders")
+                .build());
+        out.add(SettingSpec.toggle(DOWNLOAD_COVER_KEY, LOCAL, "settings.downloadCover.title", true)
+                .desc("settings.downloadCover.desc")
+                .group("folders")
+                .build());
+        out.add(SettingSpec.toggle(DOWNLOAD_LYRICS_KEY, LOCAL, "settings.downloadLyrics.title", true)
+                .desc("settings.downloadLyrics.desc")
                 .group("folders")
                 .build());
         for (String platform : new String[] { DESKTOP, ANDROID }) {

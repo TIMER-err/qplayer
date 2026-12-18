@@ -141,16 +141,192 @@ public class PluginUpdateHomeRefreshTest {
                 """.formatted(url)), "1.0.0");
             active.openMediaAlbum("fixture:album:1");
             awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 1);
-            assertTrue(active.downloadMediaSongAtQuality("fixture:song:1", "standard").get(5, TimeUnit.SECONDS));
+            assertTrue(await(active, active.downloadMediaSongAtQuality("fixture:song:1", "standard")));
             assertEquals(1, transfers.get());
             assertEquals("test audio", Files.readString(firstFolder.resolve("First.mp3")));
             assertEquals("[00:01.00]Test lyrics", Files.readString(firstFolder.resolve("First.lrc")));
+            awaitUi(active, () -> active.downloadQueueTotal.peek() == 0);
         } finally {
             http.stop(0);
             if (controller != null) lifecycle.close(controller);
             AppDirs.setBase(oldBase);
             AppDirs.setCacheBase(oldCacheBase);
         }
+    }
+
+    /** One failing song must not stop the rest of a multi-select download. */
+    @Test
+    public void batchDownloadContinuesPastAFailedSongAndHonoursTheLyricsOption() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        Path base = temporaryFolder.newFolder("batch-profile").toPath();
+        Path folder = base.resolve("Music/QPlayer");
+        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        PlayerController controller = null;
+        try {
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            PlayerController active = new PlayerController(new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            controller = active;
+            http.createContext("/", exchange -> {
+                byte[] body = exchange.getRequestURI().getPath().getBytes(StandardCharsets.UTF_8);
+                try {
+                    exchange.sendResponseHeaders(200, body.length);
+                    exchange.getResponseBody().write(body);
+                } finally {
+                    exchange.close();
+                }
+            });
+            http.start();
+            active.setSongSave(() -> CompletableFuture.completedFuture(
+                    SongDownload.folder(folder, file -> {})));
+            String root = "http://127.0.0.1:" + http.getAddress().getPort() + "/";
+            install(active, packageFile("batch.qplug", "1.0.0", "Songs", manifest -> {
+                manifest.capabilities.addAll(List.of("resolveStream", "lyrics", "albumDetails"));
+                manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+                manifest.networkDomains = List.of("127.0.0.1");
+            }, "", """
+                resolveStream: function(args) {
+                  if (args.id === '2') throw new Error('no copyright');
+                  return { url: '%s' + args.id + '.mp3', mimeType: 'audio/mpeg' };
+                },
+                lyrics: function() {
+                  return { assets: [{ format: 'lrc', text: '[00:01.00]Lyrics' }] };
+                },
+                albumDetails: function() {
+                  return { id: '1', name: 'Album', songs: [
+                    {id:'1', title:'One'}, {id:'2', title:'Two'}, {id:'3', title:'Three'}] };
+                }
+                """.formatted(root)), "1.0.0");
+            active.openMediaAlbum("fixture:album:1");
+            awaitUi(active, () -> active.sourceAlbumTracks.peek().size() == 3);
+
+            active.setDownloadLyricsEnabled(false);
+            active.requestDownloadQualityMany("fixture:song:1\nfixture:song:2\nfixture:song:3\nlocal:/x.mp3");
+            assertEquals(Integer.valueOf(3), active.downloadQualityCount.peek());
+            assertTrue(active.downloadQualityOpen.peek());
+            active.confirmDownloadQuality("exhigh");
+            assertEquals(Integer.valueOf(3), active.downloadQueueTotal.peek());
+
+            awaitUi(active, () -> active.downloadQueueTotal.peek() == 0);
+            assertEquals("/1.mp3", Files.readString(folder.resolve("One.mp3")));
+            assertFalse("the failed song leaves no file", Files.exists(folder.resolve("Two.mp3")));
+            assertEquals("the song after the failure still downloads",
+                    "/3.mp3", Files.readString(folder.resolve("Three.mp3")));
+            assertFalse("lyrics are skipped when the option is off", Files.exists(folder.resolve("One.lrc")));
+        } finally {
+            http.stop(0);
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    /** Cancelling drops the waiting songs and leaves the queue idle. */
+    @Test
+    public void cancellingTheQueueDropsWaitingSongs() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        Path base = temporaryFolder.newFolder("cancel-profile").toPath();
+        Path folder = base.resolve("Music/QPlayer");
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        http.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        PlayerController controller = null;
+        try {
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            PlayerController active = new PlayerController(new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            controller = active;
+            http.createContext("/", exchange -> {
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                    byte[] body = "x".getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, body.length);
+                    exchange.getResponseBody().write(body);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    exchange.close();
+                }
+            });
+            http.start();
+            active.setSongSave(() -> CompletableFuture.completedFuture(
+                    SongDownload.folder(folder, file -> {})));
+            String root = "http://127.0.0.1:" + http.getAddress().getPort() + "/";
+            install(active, packageFile("cancel.qplug", "1.0.0", "Songs", manifest -> {
+                manifest.capabilities.addAll(List.of("resolveStream"));
+                manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+                manifest.networkDomains = List.of("127.0.0.1");
+            }, "", """
+                resolveStream: function(args) {
+                  return { url: '%s' + args.id + '.mp3', mimeType: 'audio/mpeg' };
+                }
+                """.formatted(root)), "1.0.0");
+
+            active.requestDownloadQualityMany("fixture:song:1\nfixture:song:2\nfixture:song:3");
+            active.confirmDownloadQuality("standard");
+            awaitUi(active, () -> active.downloadQueuePending.peek() == 2);
+            active.cancelDownloads();
+            assertEquals(Integer.valueOf(0), active.downloadQueueTotal.peek());
+            assertEquals(Integer.valueOf(0), active.downloadQueuePending.peek());
+            release.countDown();
+            // The in-flight transfer may still land on disk, but nothing else starts.
+            Thread.sleep(500L);
+            awaitUi(active, () -> true);
+            assertEquals(Integer.valueOf(0), active.downloadQueueTotal.peek());
+            assertFalse(Files.exists(folder.resolve("2.mp3")));
+            assertFalse(Files.exists(folder.resolve("3.mp3")));
+        } finally {
+            release.countDown();
+            http.stop(0);
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    /** A helper without a home feed that became primary must not leave the home page blank. */
+    @Test
+    public void homeFallsBackToASourceWithAHomeFeedWhenThePrimaryHasNone() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("home-fallback").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            controller = new PlayerController(
+                    new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            // Installed first, so it becomes primary; it has no home capability.
+            install(controller, packageFile("helper.qplug", "1.0.0", null, manifest -> {
+                manifest.id = "helper";
+                manifest.capabilities.clear();
+                manifest.capabilities.add("lyrics");
+            }, "", "lyrics: function() { return { assets: [] }; }"), "1.0.0");
+            // A distinct version: install() waits for the pending version to change.
+            install(controller, packageFile("source.qplug", "2.0.0", "Fallback home"), "2.0.0");
+            assertEquals("helper", controller.primarySourcePlugin.peek());
+            controller.loadHome();
+            assertEquals("Fallback home", awaitPlaylistName(controller, "Fallback home"));
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    /** Download completion is posted to the UI queue, so a test must pump while waiting. */
+    private static boolean await(PlayerController controller, CompletableFuture<Boolean> future)
+            throws Exception {
+        long deadline = System.currentTimeMillis() + 10000L;
+        while (System.currentTimeMillis() < deadline) {
+            controller.pump();
+            if (future.isDone()) return future.get();
+            Thread.sleep(20L);
+        }
+        fail("timed out waiting for the download");
+        return false;
     }
 
     @Test

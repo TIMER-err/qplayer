@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class TemperaShotSegmentationTest {
@@ -63,6 +64,31 @@ public class TemperaShotSegmentationTest {
             var rows = TemperaLayout.packRows(units, (firstFiveWidth + 1) / firstRowFactor, seed);
             assertEquals("埋藏着", rows.get(0).words.stream().map(word -> word.text).collect(Collectors.joining()));
         }
+    }
+
+    @Test public void stickyPunctuationDoesNotMakeAShortWordLarger() {
+        var line = new TemperaTypes.SourceLine("啊...... dawn", 1, 6);
+        var segments = TemperaProgram.buildTemperaSegments(line);
+        try (var graphics = new SkiaTemperaGraphics()) {
+            var units = TemperaLayout.buildWordUnits(new TemperaMeasure(graphics), 700, List.of(segments),
+                    List.of(UnicodeBreaks.analyze(line.fullText)), 48, 0);
+            var dawn = units.stream().filter(unit -> unit.text.equals("d")).findFirst().orElseThrow();
+            assertTrue(dawn.scale > units.get(0).scale);
+        }
+    }
+
+    @Test public void decorationsTrimPunctuationClustersButKeepWordMarks() {
+        var line = new TemperaTypes.SourceLine("风", 1, 3);
+        var other = new TemperaTypes.SourceLine("i\u0301t's!\u0301", 3, 5);
+        var tuning = new TemperaTuning();
+        tuning.wholeLineLyrics = true;
+        var firstShot = TemperaProgram.compile(List.of(line, other), "cover", tuning)
+                .paragraphs.get(0).shots.get(0);
+
+        assertNotNull(firstShot.decor.watermark);
+        assertEquals("i\u0301t's", firstShot.decor.watermark.text);
+        assertEquals(List.of("i\u0301t's"),
+                firstShot.decor.fragments.stream().map(fragment -> fragment.charText).distinct().toList());
     }
 
     private static List<String> shots(TemperaTypes.SourceLine line, String seed, boolean wholeLine) {

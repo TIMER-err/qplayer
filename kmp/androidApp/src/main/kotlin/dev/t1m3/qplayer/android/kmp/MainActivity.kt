@@ -49,6 +49,7 @@ import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.fonts.AndroidLyricFontHost
 import dev.t1m3.qplayer.android.kmp.lyrics.AndroidTemperaGraphics
 import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
+import dev.t1m3.qplayer.android.kmp.playback.PlaybackService
 import dev.t1m3.qplayer.app.LocalLyricFontFamily
 import dev.t1m3.qplayer.app.QPlayerApp
 import dev.t1m3.qplayer.app.QPlayerTheme
@@ -89,6 +90,20 @@ class MainActivity : ComponentActivity() {
         if (grants[app.audioPermission] == true) app.scanLocalMusic()
     }
 
+    /** singleTask: a launcher widget tap on a running app arrives here, not in onCreate. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShellIntent(intent)
+    }
+
+    /** The 4x2 widget's queue button opens the app on the play queue. */
+    private fun handleShellIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_QUEUE, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_QUEUE)
+        dev.t1m3.qplayer.app.shell.ShellRequests.requestOpenQueue()
+    }
+
     private var debugReceiver: BroadcastReceiver? = null
     private var startupFrame: StartupFrame? = null
     private var startupResumed = false
@@ -109,6 +124,8 @@ class MainActivity : ComponentActivity() {
         AndroidFilePickers.register(this)
         // Removing the task clears the playback listener; a new activity reinstalls it.
         app.attachPlaybackService(bridge.controller)
+        PlaybackService.refreshWidgets(this, false)
+        handleShellIntent(intent)
         registerDebugReceiver()
         setContent {
             val bundledFont = rememberUiFontFamily { file, weight -> Font(file, weight) }
@@ -388,10 +405,12 @@ class MainActivity : ComponentActivity() {
         send(start + 180L, MotionEvent.ACTION_UP, y1)
     }
 
-    private companion object {
-        const val DEBUG_ACTION = "dev.t1m3.qplayer.DEBUG"
+    companion object {
+        /** Boolean extra: open the play queue once the shell is up. */
+        const val EXTRA_OPEN_QUEUE = "dev.t1m3.qplayer.extra.OPEN_QUEUE"
+        private const val DEBUG_ACTION = "dev.t1m3.qplayer.DEBUG"
 
-        var startupPermissionsRequested = false
-        var startupUpdateCheckStarted = false
+        private var startupPermissionsRequested = false
+        private var startupUpdateCheckStarted = false
     }
 }

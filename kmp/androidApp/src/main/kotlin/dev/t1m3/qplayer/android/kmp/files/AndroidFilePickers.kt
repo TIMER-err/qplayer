@@ -3,6 +3,7 @@ package dev.t1m3.qplayer.android.kmp.files
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -330,12 +331,15 @@ object AndroidFilePickers {
         pending.complete(selected(checkNotNull(resolver), uri))
     }
 
-    /** The document picker for a `.qplug`; delivers a private copy under `plugin-imports`. */
+    /**
+     * The document picker for a `.qplug`; delivers a private copy under `plugin-imports`.
+     * Providers rarely know the `.qplug` type, so the filter stays wide like the font picker.
+     */
     fun pickPluginPackage(onPicked: (path: String) -> Unit) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/octet-stream")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/zip"))
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/zip", "*/*"))
         main.post {
             onPluginPicked = onPicked
             launch(pluginLauncher, intent, "no document provider to pick a plugin")
@@ -416,11 +420,24 @@ object AndroidFilePickers {
         return runner.run(originUrl, script)
     }
 
+    /**
+     * Stripped ROMs (car head units, TV boxes) may ship no DocumentsUI, and some file managers
+     * answer only `GET_CONTENT`, so a missing `OPEN_DOCUMENT` handler retries with that action.
+     */
     private fun launch(launcher: ActivityResultLauncher<Intent>?, intent: Intent, failure: String) {
         try {
-            checkNotNull(launcher) { "no registered activity" }.launch(intent)
+            checkNotNull(launcher) { "no registered activity" }
+            try {
+                launcher.launch(intent)
+            } catch (missing: ActivityNotFoundException) {
+                if (intent.action != Intent.ACTION_OPEN_DOCUMENT) throw missing
+                launcher.launch(Intent(intent).setAction(Intent.ACTION_GET_CONTENT))
+            }
         } catch (error: Throwable) {
             Logger.error("$failure: {}", error.toString())
+            if (error is ActivityNotFoundException) {
+                activity?.get()?.let { Toast.makeText(it, I18n.tr("picker.unavailable"), Toast.LENGTH_LONG).show() }
+            }
         }
     }
 

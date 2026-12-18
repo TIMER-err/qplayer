@@ -319,6 +319,10 @@ fun LocalPlaylistPage(host: PageHost, modifier: Modifier = Modifier) {
                     bridge.songActions.unlikeMediaMany(selection.idsText)
                     exitSelectMode()
                 },
+                onDownload = {
+                    bridge.songActions.requestDownloadQualityMany(selection.idsText)
+                    exitSelectMode()
+                },
                 onDelete = {
                     bridge.localPlaylist.removeMediaManyFromLocalPlaylist(playlistId, selection.idsText)
                     exitSelectMode()

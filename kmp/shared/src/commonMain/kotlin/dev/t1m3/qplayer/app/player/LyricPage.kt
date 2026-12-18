@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -20,11 +21,24 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.t1m3.qplayer.app.LocalClaudeDesign
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
+import dev.t1m3.qplayer.app.design.LocalClaudeSerif
+import dev.t1m3.qplayer.app.design.LocalUiFontFamily
 import dev.t1m3.qplayer.app.shell.NoticeStackState
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.coroutines.coroutineContext
+
+/** Host-provided toggle between the standard playback page and the immersive kinetic lyric stage. */
+data class ImmersiveLyricsController(
+    val active: Boolean,
+    val onToggle: () -> Unit,
+)
+
+val LocalImmersiveLyrics = staticCompositionLocalOf<ImmersiveLyricsController?> { null }
 
 @Composable
 internal fun LyricBackdrop(bridge: PlayerBridge, scene: LyricScene, motion: LyricMotion) {
@@ -33,7 +47,7 @@ internal fun LyricBackdrop(bridge: PlayerBridge, scene: LyricScene, motion: Lyri
     val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
     val frozen by remember(motion) { derivedStateOf { motion.slide > 0.001f && motion.slide < 0.999f } }
     val viewport = remember { LyricAnchor() }
-    Box(Modifier.fillMaxSize().lyricContainer(motion, viewport)) {
+    Box(Modifier.fillMaxSize().lyricContainer(motion, viewport, paintShell = true)) {
         scene.backdrop(playback, bridge, lyrics.lyricsOpen || shown, frozen)
     }
 }
@@ -72,6 +86,10 @@ fun LyricPage(
         (lyrics.lyricsOpen || lyrics.temperaOpen) && playback.playing && settings.bool(KeepAwakeKey),
     )
 
+    LaunchedEffect(scene.captionStage) {
+        if (!scene.captionStage) motion.lightChrome = false
+    }
+
     LaunchedEffect(lyrics.lyricsOpen, motion) {
         val target = if (lyrics.lyricsOpen) 1f else 0f
         val durationScale = coroutineContext[MotionDurationScale]
@@ -107,18 +125,28 @@ fun LyricPage(
     }
     Box(modifier.fillMaxSize().then(input)) {
         Box(Modifier.fillMaxSize().lyricContainer(motion, viewport)) {
+            val stageBackdrop = if (scene.captionStage) rememberLayerBackdrop() else null
             // Keep the shared scene composed so it can prepare cover/text before opening.
             if (scene.interpolatesProgress || shown || lyrics.lyricsOpen) {
-                scene.content(playback, lyrics, bridge, motion)
+                Box(if (stageBackdrop != null) Modifier.fillMaxSize().layerBackdrop(stageBackdrop) else Modifier.fillMaxSize()) {
+                    scene.content(playback, lyrics, bridge, motion)
+                }
             }
-            if (shown) LyricCoverFlight(viewport, Modifier.matchParentSize())
+            if (shown && !scene.captionStage) LyricCoverFlight(viewport, Modifier.matchParentSize())
             if (shown || lyrics.lyricsOpen) {
                 val insets = system.insets
-                CompositionLocalProvider(LocalLyricInteractive provides lyrics.lyricsOpen) {
+                val claudePlaybackSans = !scene.captionStage && LocalClaudeDesign.current
+                val overlaySerif = if (claudePlaybackSans) LocalUiFontFamily.current else LocalClaudeSerif.current
+                CompositionLocalProvider(
+                    LocalLyricInteractive provides lyrics.lyricsOpen,
+                    LocalClaudeSerif provides overlaySerif,
+                ) {
                     LyricOverlay(
                         bridge = bridge,
                         motion = motion,
                         toasts = toasts,
+                        captionStage = scene.captionStage,
+                        stageBackdrop = stageBackdrop,
                         topPad = if (system.hostWindow.available) 6.dp else (insets.top.dp + 6.dp).coerceAtLeast(12.dp),
                         onCloseRequested = onCloseRequested,
                         modifier = Modifier.padding(start = insets.left.dp, end = insets.right.dp),

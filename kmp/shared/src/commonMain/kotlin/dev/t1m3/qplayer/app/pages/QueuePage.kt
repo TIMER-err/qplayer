@@ -37,10 +37,12 @@ import dev.t1m3.qplayer.app.components.IconButtonType
 import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.components.VirtualSongList
 import dev.t1m3.qplayer.app.components.collectDerived
+import dev.t1m3.qplayer.app.components.filterIndexedSongs
 import dev.t1m3.qplayer.app.components.rememberVirtualListState
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.dialogs.MiuixDialog
+import dev.t1m3.qplayer.app.pages.detail.FilterField
 import dev.t1m3.qplayer.app.shell.PageHost
 import kotlinx.coroutines.launch
 
@@ -59,6 +61,9 @@ fun QueuePage(host: PageHost, modifier: Modifier = Modifier) {
     val trackCount = queue.size
     val empty = trackCount == 0
     var clearOpen by remember { mutableStateOf(false) }
+    var filterText by remember { mutableStateOf("") }
+    val filtered = remember(queue, filterText) { filterIndexedSongs(queue, filterText) }
+    val isFiltering = filtered != null
     val listState = rememberVirtualListState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -73,6 +78,7 @@ fun QueuePage(host: PageHost, modifier: Modifier = Modifier) {
         val listInset = max(0.dp, gutter - 12.dp)
         val compact = width < Ui.compactMax
         val blockHeight = if (compact) 76.dp else 88.dp
+        val headerHeight = if (empty) 0.dp else blockHeight + 64.dp
 
         // Grab handle; tapping it (with a 10 dp margin) closes, like the scrim.
         Box(
@@ -87,15 +93,15 @@ fun QueuePage(host: PageHost, modifier: Modifier = Modifier) {
 
         VirtualSongList(
             bridge = bridge,
-            songs = queue,
+            songs = filtered?.songs ?: queue,
             modifier = Modifier.offset(y = HandleHeight).fillMaxWidth()
                 .height(max(0.dp, maxHeight - HandleHeight)).padding(horizontal = listInset),
             state = listState,
             header = if (empty) null else {
                 {
                     var titleHeight by remember { mutableStateOf(0.dp) }
-                    Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-                        Row(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                        Row(Modifier.fillMaxWidth().height(blockHeight)) {
                             Column(Modifier.weight(1f).padding(end = Ui.space3)) {
                                 BasicText(
                                     bridge.text("nav.queue"),
@@ -127,32 +133,41 @@ fun QueuePage(host: PageHost, modifier: Modifier = Modifier) {
                                     modifier = Modifier.height(Ui.iconButton),
                                     icon = "my_location",
                                     type = ButtonType.FilledTonal,
-                                    enabled = currentIndex >= 0,
+                                    enabled = currentIndex >= 0 && !isFiltering,
                                     cornerRadius = Ui.radiusFull,
                                 )
                             }
                         }
+                        FilterField(
+                            bridge = bridge,
+                            text = filterText,
+                            onTextChange = { filterText = it },
+                            enabled = true,
+                            width = max(0.dp, width - (listInset + 12.dp) * 2),
+                            label = bridge.text("search.hint.songs"),
+                        )
                     }
                 }
             },
-            headerHeight = if (empty) 0.dp else blockHeight,
+            headerHeight = headerHeight,
             bottomContentInset = host.bottomContentInset,
             removable = true,
-            reorderable = true,
+            reorderable = !isFiltering,
             queueList = true,
             songMenu = true,
-            onActivated = { i -> bridge.playback.playQueueIndex(i) },
-            onRemove = { i -> bridge.playback.removeFromQueue(i) },
-            onMove = { from, to -> bridge.playback.moveQueueItem(from, to) },
+            onActivated = bridge.playback::playQueueIndex,
+            onRemove = bridge.playback::removeFromQueue,
+            onMove = bridge.playback::moveQueueItem,
+            sourceIndices = filtered?.originalIndices,
         )
 
-        if (empty) {
+        if (empty || filtered?.songs?.isEmpty() == true) {
             EmptyState(
-                icon = "queue_music",
-                title = bridge.text("queue.empty.title"),
-                message = bridge.text("queue.empty.desc"),
-                modifier = Modifier.offset(y = HandleHeight).fillMaxWidth()
-                    .height(max(0.dp, maxHeight - HandleHeight - host.bottomContentInset)),
+                icon = if (empty) "queue_music" else "search_off",
+                title = bridge.text(if (empty) "queue.empty.title" else "playlist.noMatches"),
+                message = if (empty) bridge.text("queue.empty.desc") else "",
+                modifier = Modifier.offset(y = HandleHeight + headerHeight).fillMaxWidth()
+                    .height(max(0.dp, maxHeight - HandleHeight - headerHeight - host.bottomContentInset)),
             )
         }
     }
