@@ -16,6 +16,7 @@ internal class LyricRowShader : AutoCloseable {
     private val segments = FloatArray(128 * 4)
     private val ribbons = FloatArray(16 * 4)
     private val ribbonShapes = FloatArray(16 * 4)
+    private val trails = FloatArray(32 * 4)
     private var boundInk: Shader? = null
     private var boundGlow: Shader? = null
 
@@ -63,6 +64,20 @@ internal class LyricRowShader : AutoCloseable {
                 ribbonShapes[slot + 3] = .36f * row.em
             }
         }
+        var trailCount = 0
+        if (glow != null) {
+            for (i in row.pieces.indices) {
+                if (trailCount == 32) break
+                val strength = row.trails[i]
+                if (strength <= .003f) continue
+                val p = row.pieces[i]
+                val slot = trailCount++ * 4
+                trails[slot] = if (p.bounds.left <= 0f) -pad else p.bounds.left
+                trails[slot + 1] = if (p.bounds.right >= row.width) width - pad else p.bounds.right
+                trails[slot + 2] = TrailGlow * strength
+                trails[slot + 3] = .36f * row.em
+            }
+        }
         if (ink !== boundInk) {
             shader.setInputShader("content", ink)
             boundInk = ink
@@ -80,6 +95,8 @@ internal class LyricRowShader : AutoCloseable {
             shader.setFloatUniform("ribbonShapes", ribbonShapes)
         }
         shader.setIntUniform("ribbonCount", ribbonCount)
+        if (trailCount > 0) shader.setFloatUniform("trails", trails)
+        shader.setIntUniform("trailCount", trailCount)
         shader.setFloatUniform("sourceOrigin", -pad, -pad)
         shader.setFloatUniform("sourceScale", scale)
         shader.setFloatUniform("glowScale", glowScale)
@@ -120,4 +137,24 @@ internal class LyricRowShader : AutoCloseable {
 
 internal expect fun lyricTexture(image: ImageBitmap): Shader
 internal const val GlowSamples = .5f
+/** Peak afterglow alpha of the word that was just sung. */
+internal const val TrailGlow = .5f
+/** How long a sung word keeps glowing after it ends. */
+internal const val TrailFadeMs = 1400f
+
+/**
+ * Afterglow of one sung word: rises while it is sung, then fades out over [TrailFadeMs],
+ * so of the recently sung words the newest is always the brightest.
+ */
+internal fun trailEnvelope(timeMs: Long, startMs: Long, endMs: Long): Float {
+    if (timeMs <= startMs) return 0f
+    val duration = (endMs - startMs).coerceAtLeast(1L)
+    val attack = minOf(220L, duration).toFloat()
+    val rise = ((timeMs - startMs) / attack).coerceIn(0f, 1f)
+    val up = 1f - (1f - rise) * (1f - rise)
+    if (timeMs <= endMs) return up
+    val t = ((timeMs - endMs) / TrailFadeMs).coerceIn(0f, 1f)
+    // Ease-out: drops quickly at first so the newest word stands clearly above the rest.
+    return up * (1f - t) * (1f - t)
+}
 internal expect fun writeLyricHaloPixels(image: ImageBitmap, argb: IntArray)

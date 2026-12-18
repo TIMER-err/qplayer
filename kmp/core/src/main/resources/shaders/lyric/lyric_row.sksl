@@ -18,6 +18,8 @@ uniform float riseBlend;         // half-width of the cross-fade between rises
 uniform float4 ribbons[16];      // word x0, x1, crest x, crest half-width
 uniform float4 ribbonShapes[16]; // offset at the crest, glow alpha, edge softness, halo reach
 uniform int ribbonCount;
+uniform float4 trails[32];       // sung word x0, x1, glow alpha, halo reach (fading afterglow)
+uniform int trailCount;
 uniform float2 sourceOrigin;     // logical top-left of the cached textures
 uniform float sourceScale;       // logical -> source pixels (currently 2.0)
 uniform float glowScale;         // logical -> glow pixels (may be downsampled)
@@ -71,6 +73,14 @@ half4 main(float2 p) {
         lift += shape.x * crest * window;
         // The halo is brightest at the crest and stays softly lit behind it.
         glowAlpha += shape.y * (0.35 + 0.65 * crest) * haloWindow;
+    }
+    // Afterglow: each just-sung word stays lit and fades as playback moves on,
+    // so the newest word is the brightest and older ones dim behind it.
+    for (int k = 0; k < 32; ++k) {
+        if (k >= trailCount) break;
+        float4 t = trails[k];
+        float w = smoothstep(t.x - t.w, t.x, p.x) * (1.0 - smoothstep(t.y, t.y + t.w, p.x));
+        glowAlpha += t.z * w;
     }
 
     // Negative lift moves output upward: an output pixel samples a lower point of

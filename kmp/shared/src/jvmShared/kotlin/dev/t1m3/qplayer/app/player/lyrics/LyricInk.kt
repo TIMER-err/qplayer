@@ -79,6 +79,8 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         val fills = FloatArray(pieces.size)
         val wordEdges = FloatArray(heldWords.size)
         val wordEnvelopes = FloatArray(heldWords.size)
+        /** Per-piece afterglow strength this frame (newest sung word brightest). */
+        val trails = FloatArray(pieces.size)
     }
 
     internal class Piece(
@@ -145,7 +147,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
     }
 
     suspend fun prewarm(row: GlyphRow, shadow: Boolean, glow: Boolean) {
-        val needsGlow = glow && row.heldWords.isNotEmpty()
+        val needsGlow = glow && row.pieces.isNotEmpty()
         fun ready(raster: Raster?): Boolean = raster != null && raster.withShadow == shadow &&
             (!needsGlow || raster.glow != null)
         if (ready(rasterCache[row])) return
@@ -355,6 +357,9 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
             val fill = ((progress(time, piece.start, piece.end) - piece.from) / (piece.to - piece.from)).coerceIn(0f, 1f)
             row.fills[i] = fill
             row.lifts[i] = -row.em * 0.05f * focus * rise(time, piece, spring)
+            val trail = if (glow) focus * trailEnvelope(time, piece.start, piece.end) else 0f
+            row.trails[i] = trail
+            needsGlow = needsGlow || trail > .003f
             if (fill > 0f && piece.heldWord >= 0) row.wordEdges[piece.heldWord] = lerp(piece.head, piece.tail, fill)
             if (fill > 0f) {
                 val from = piece.head - if (i == 0) row.direction * feather * .5f else 0f
@@ -414,6 +419,15 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
             val crest = if (word == null) 0f else row.wordEdges[piece.heldWord]
             val halfWidth = if (word == null) 1f else ((word.right - word.left) * 0.5f).coerceIn(0.55f * row.em, 2.2f * row.em)
             val pulse = envelope * row.em * 0.055f
+            val trail = row.trails[i]
+            if (halo != null && trail > .003f) {
+                // Afterglow of a sung word, fading behind the newest one.
+                val bleed = 0.36f * row.em
+                val b = piece.bounds
+                clipRect(b.left - bleed, -bleed, b.right + bleed, row.height + bleed) {
+                    translate(top = lift) { drawInk(raster, halo, TrailGlow * trail, glowTint) }
+                }
+            }
             if (word != null && halo != null && envelope > .001f && fill > 0f) {
                 val bleed = 0.36f * row.em
                 val edge = lerp(piece.head, piece.tail, fill)
@@ -708,7 +722,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         render(row, mask, renderer) {
             scale(GlowSamples, GlowSamples, Offset.Zero) {
                 translate(pad, pad) {
-                    clipPath(checkNotNull(row.heldPath)) { drawGlyphRow(row, shaped, pad, null) }
+                    clipPath(row.timedPath) { drawGlyphRow(row, shaped, pad, null) }
                 }
             }
         }
