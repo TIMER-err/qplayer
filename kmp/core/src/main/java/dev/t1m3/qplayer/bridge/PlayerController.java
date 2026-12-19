@@ -7269,6 +7269,16 @@ public final class PlayerController {
     }
 
     /**
+     * Settings toggle (Android): when enabled, disables system audio focus handling so other
+     * apps (games, videos) do not pause background playback.
+     */
+    public void setAllowMixWithOtherApps(boolean allow) {
+        synchronized (ControllerLock.MONITOR) {
+            backend.setHandleAudioFocus(!allow);
+        }
+    }
+
+    /**
      * Settings toggle: fade the volume in at the start of a track and out approaching its natural
      * end, instead of a hard cut. Turning it off mid-fade snaps straight back to the user's actual
      * volume setting.

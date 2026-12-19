@@ -77,6 +77,13 @@ public interface AudioBackend {
     default void setOnFocusLost(Runnable callback) { }
 
     /**
+     * Whether the backend should request and react to system audio focus. Disabling lets
+     * playback mix with other apps (games, videos) without auto-pausing. Default no-op
+     * on platforms that always mix audio.
+     */
+    default void setHandleAudioFocus(boolean handle) { }
+
+    /**
      * Callback invoked when the backend encounters a playback error (e.g.
      * MediaPlayer error, invalid source). May fire on the audio thread.
      * Default no-op.

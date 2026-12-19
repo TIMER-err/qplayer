@@ -612,6 +612,9 @@ public final class SettingsCore implements LyricSettings {
                 }
                 break;
             case "highQuality": controller.setHighQualityEnabled(bool(key)); break;
+            case SettingsCatalog.ALLOW_MIX_AUDIO_KEY:
+                controller.setAllowMixWithOtherApps(bool(key));
+                break;
             case SettingsCatalog.DOWNLOAD_COVER_KEY: controller.setDownloadCoverEnabled(bool(key)); break;
             case SettingsCatalog.DOWNLOAD_LYRICS_KEY: controller.setDownloadLyricsEnabled(bool(key)); break;
             case "maxCacheSizeMB": controller.setCacheMaxSizeMB(intOf(key)); break;
