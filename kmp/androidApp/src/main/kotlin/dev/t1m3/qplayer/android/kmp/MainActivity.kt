@@ -108,8 +108,10 @@ class MainActivity : ComponentActivity() {
     private var startupFrame: StartupFrame? = null
     private var startupResumed = false
 
-    /** Whether the status bar is hidden (landscape, or the lyric page); re-applied on resume. */
+    /** Whether the status bar is hidden (landscape, or the lyric page); re-applied on resume/rotation. */
     private var immersive = false
+    /** Whether system bar icons/pill should use light-on-dark styling; re-applied on resume/rotation. */
+    private var systemBarsDark = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -117,8 +119,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        disableBarContrastScrim()
         val bridge = app.bridge
+        applySystemBars(
+            dark = bridge.settings.state.value.resolvedDark,
+            fullscreen = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
+        )
         app.hostServices.attach(this)
         // Activity-result launchers must be registered before the activity starts.
         AndroidFilePickers.register(this)
@@ -139,19 +144,24 @@ class MainActivity : ComponentActivity() {
                 // System bar icons follow the app's resolved theme, not the OS one.
                 val settings by bridge.settings.state.collectAsState()
                 val lyrics by bridge.lyrics.state.collectAsState()
+                val config = LocalConfiguration.current
                 val dark = settings.resolvedDark
                 val effectiveDark = dark || lyrics.lyricsOpen || lyrics.temperaOpen
-                LaunchedEffect(effectiveDark) {
-                    val bars = WindowCompat.getInsetsController(window, window.decorView)
-                    bars.isAppearanceLightStatusBars = !effectiveDark
-                    bars.isAppearanceLightNavigationBars = !effectiveDark
-                    disableBarContrastScrim()
-                }
                 // Fullscreen in landscape and on the two dedicated lyric surfaces.
                 // The navigation bar and cutout insets still protect their controls.
-                val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
                 val wantImmersive = landscape || lyrics.lyricsOpen || lyrics.temperaOpen
-                LaunchedEffect(wantImmersive, effectiveDark) { applyImmersive(wantImmersive) }
+                LaunchedEffect(
+                    effectiveDark,
+                    wantImmersive,
+                    config.orientation,
+                    config.screenWidthDp,
+                    config.screenHeightDp,
+                    config.uiMode,
+                ) {
+                    applySystemBars(dark = effectiveDark, fullscreen = wantImmersive)
+                    window.decorView.post { applySystemBars() }
+                }
                 // Every system back press goes through the shell's back order; with
                 // nothing left to close it asks the host to move the task back.
                 BackHandler { bridge.navigation.pressBack() }
@@ -208,7 +218,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         app.hostServices.attach(this)
         // System overlays (permission dialogs, PiP, the install grant) can reset the bars.
-        applyImmersive(immersive)
+        applySystemBars()
+        window.decorView.post { applySystemBars() }
         // Back from the unknown-sources grant: resume the parked install without re-downloading.
         app.hostServices.updateInstaller?.resumePendingInstall()
         val controller = app.bridge.controller
@@ -244,11 +255,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) maybeRunStartup()
+        if (hasFocus) {
+            applySystemBars()
+            maybeRunStartup()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // OEM ROMs (HyperOS/MIUI) can reset bar appearance and re-enable the navigation bar
+        // contrast scrim during orientation changes without recreating the Activity.
+        applySystemBars()
+        window.decorView.post { applySystemBars() }
         OverlayLyricWindow.onConfigurationChanged()
     }
 
@@ -319,19 +337,26 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Hides the status bar for [on]. HarmonyOS keeps the window below a hidden status bar
-     * unless the window itself carries the fullscreen flag, so the flag backs the insets
-     * controller.
+     * Applies edge-to-edge transparency, system bar icon contrast, and fullscreen status-bar
+     * hiding. HarmonyOS keeps the window below a hidden status bar unless the window itself
+     * carries the fullscreen flag, so the flag backs the insets controller.
      */
     @Suppress("DEPRECATION")
-    private fun applyImmersive(on: Boolean) {
-        immersive = on
+    private fun applySystemBars(dark: Boolean = systemBarsDark, fullscreen: Boolean = immersive) {
+        systemBarsDark = dark
+        immersive = fullscreen
         if (window.peekDecorView() == null) return
-        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (fullscreen) window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (on) bars.hide(WindowInsetsCompat.Type.statusBars()) else bars.show(WindowInsetsCompat.Type.statusBars())
+        bars.isAppearanceLightStatusBars = !dark
+        bars.isAppearanceLightNavigationBars = !dark
+        if (fullscreen) bars.hide(WindowInsetsCompat.Type.statusBars())
+        else bars.show(WindowInsetsCompat.Type.statusBars())
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         disableBarContrastScrim()
     }
 
