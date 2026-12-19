@@ -12,6 +12,7 @@ import android.os.Looper
 import android.provider.Settings
 import dev.t1m3.qplayer.android.kmp.files.AndroidFilePickers
 import dev.t1m3.qplayer.android.kmp.files.AndroidSongDownloads
+import dev.t1m3.qplayer.android.kmp.playback.OverlayLyricWindow
 import dev.t1m3.qplayer.android.kmp.update.UpdateInstaller
 import dev.t1m3.qplayer.app.HostDirectoryPicker
 import dev.t1m3.qplayer.app.HostServices
@@ -131,6 +132,9 @@ class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : Host
                 AndroidFilePickers.pickDownloadFolder(songDownloads::chooseFolder)
             }
             settings.registerAction("resetDownloadFolder", songDownloads::resetFolder)
+            settings.registerAction("centerOverlayLyric") {
+                OverlayLyricWindow.centerHorizontally(context)
+            }
             settings.onChange(SettingsCatalog.OVERLAY_LYRIC_KEY) { value ->
                 if (value == true) main.post { requestOverlayPermission() }
             }

@@ -79,6 +79,7 @@ public final class SettingsCatalog {
     /** Android overlay lyrics: TYPE_APPLICATION_OVERLAY, no root. */
     public static final String OVERLAY_LYRIC_KEY = "overlayLyricEnabled";
     public static final String OVERLAY_LYRIC_LOCKED_KEY = "overlayLyricLocked";
+    public static final String OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY = "overlayLyricHideOnPause";
     public static final String OVERLAY_LYRIC_FONT_SIZE_KEY = "overlayLyricFontSize";
     public static final String OVERLAY_LYRIC_WIDTH_KEY = "overlayLyricWidth";
     public static final String OVERLAY_LYRIC_BG_OPACITY_KEY = "overlayLyricBgOpacity";
@@ -425,6 +426,13 @@ public final class SettingsCatalog {
                 .dependsOn(OVERLAY_LYRIC_KEY)
                 .group("overlayLyricGeneral")
                 .build());
+        out.add(SettingSpec.toggle(OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY, OVERLAY_LYRIC,
+                        "settings.overlayLyricHideOnPause.title", false)
+                .desc("settings.overlayLyricHideOnPause.desc")
+                .onlyOn(ANDROID)
+                .dependsOn(OVERLAY_LYRIC_KEY)
+                .group("overlayLyricGeneral")
+                .build());
         out.add(SettingSpec.slider(OVERLAY_LYRIC_FONT_SIZE_KEY, OVERLAY_LYRIC,
                         "settings.overlayLyricFontSize.title", 16, 12, 28, 1)
                 .unit(" px").dots()
@@ -435,6 +443,13 @@ public final class SettingsCatalog {
         out.add(SettingSpec.slider(OVERLAY_LYRIC_WIDTH_KEY, OVERLAY_LYRIC,
                         "settings.overlayLyricWidth.title", 90, 50, 100, 5)
                 .unit("%").dots()
+                .onlyOn(ANDROID)
+                .dependsOn(OVERLAY_LYRIC_KEY)
+                .group("overlayLyricLook")
+                .build());
+        out.add(SettingSpec.action("centerOverlayLyric", OVERLAY_LYRIC,
+                        "settings.overlayLyricCenter.title", "settings.overlayLyricCenter.button")
+                .desc("settings.overlayLyricCenter.desc")
                 .onlyOn(ANDROID)
                 .dependsOn(OVERLAY_LYRIC_KEY)
                 .group("overlayLyricLook")
