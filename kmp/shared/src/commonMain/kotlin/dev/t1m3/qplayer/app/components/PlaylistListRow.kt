@@ -72,6 +72,7 @@ fun PlaylistListRow(
     dragging: Boolean = false,
     onDelete: () -> Unit = {},
     onUnsubscribe: () -> Unit = {},
+    onHide: (() -> Unit)? = null,
 ) {
     val colors = Ui.colors
     var menuOpen by remember(playlist.id) { mutableStateOf(false) }
@@ -185,6 +186,7 @@ fun PlaylistListRow(
                     point = menuPoint,
                     onDelete = onDelete,
                     onUnsubscribe = onUnsubscribe,
+                    onHide = onHide,
                 )
             }
         }

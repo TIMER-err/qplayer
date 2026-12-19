@@ -32,14 +32,24 @@ fun PlaylistContextMenu(
     point: DpOffset? = null,
     onDelete: () -> Unit = {},
     onUnsubscribe: () -> Unit = {},
+    onHide: (() -> Unit)? = null,
 ) {
     val entries = if (expanded && playlist != null && playlist.id.isNotEmpty()) {
         val open by rememberUpdatedState(onOpen)
         val delete by rememberUpdatedState(onDelete)
         val unsubscribe by rememberUpdatedState(onUnsubscribe)
-        var built by remember(bridge, playlist) { mutableStateOf<List<MenuEntry>>(emptyList()) }
-        LaunchedEffect(bridge, playlist) {
-            built = buildPlaylistMenu(bridge, playlist, { open() }, { delete() }, { unsubscribe() })
+        val hide by rememberUpdatedState(onHide)
+        val hasHide = onHide != null
+        var built by remember(bridge, playlist, hasHide) { mutableStateOf<List<MenuEntry>>(emptyList()) }
+        LaunchedEffect(bridge, playlist, hasHide) {
+            built = buildPlaylistMenu(
+                bridge = bridge,
+                playlist = playlist,
+                onOpen = { open() },
+                onDelete = { delete() },
+                onUnsubscribe = { unsubscribe() },
+                onHide = if (hasHide) { { hide?.invoke() } } else null,
+            )
         }
         built
     } else {
@@ -59,6 +69,7 @@ private suspend fun buildPlaylistMenu(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onUnsubscribe: () -> Unit,
+    onHide: (() -> Unit)? = null,
 ): List<MenuEntry> {
     val pid = playlist.id
     val items = mutableListOf<MenuEntry>(
@@ -76,6 +87,9 @@ private suspend fun buildPlaylistMenu(
     items += MenuEntry.Item(bridge.text("menu.copyLink"), "link") {
         if (pid.contains(':')) bridge.songActions.shareMedia(pid)
         else pid.toLongOrNull()?.let { bridge.library.copyPlaylistLink(it) }
+    }
+    if (onHide != null && !pid.startsWith("local:playlist:")) {
+        items += MenuEntry.Item(bridge.text("menu.hidePlaylist"), "visibility_off", action = onHide)
     }
     if (playlist.subscribed) {
         items += MenuEntry.Item(bridge.text("menu.unsubscribePlaylist"), "bookmark_remove", action = onUnsubscribe)
