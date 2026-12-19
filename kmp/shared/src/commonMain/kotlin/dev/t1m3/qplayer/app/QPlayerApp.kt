@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
-import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
@@ -281,7 +280,7 @@ fun QPlayerApp(
                 val availableWidth = max(0.dp, contentWidth - miniSide * 2)
                 val miniWidth = if (system.isDesktop) min(668.dp, availableWidth) else availableWidth
                 val miniX = railRight + (contentWidth - miniWidth) / 2
-                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop)
+                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass)
                 val miniGap = if (wide && system.isDesktop) 18.dp else if (wide) miniSide else 8.dp
                 val miniY = height - bottomNavHeight - miniGap - miniHeight
                 // Every page extends behind the player and pads its scroll by this (AI chat hides MiniPlayer).
@@ -306,33 +305,34 @@ fun QPlayerApp(
                     Box(Modifier.fillMaxSize().padding(start = if (desktopBackdrop) railRight else 0.dp)
                         .background(colors.background))
 
-                    // Root-page chrome shares the root motion; outside the page wrap so
-                    // incoming routes use the full viewport.
-                    Box(
-                        Modifier
-                            .offset(x = railRight, y = insets.top)
-                            .width(max(0.dp, width - railRight - insets.right))
-                            .height(Ui.headerHeight)
-                            .rootMotion(nav)
-                            .then(if (rootEnabled) Modifier else Modifier.blockInput()),
-                    ) {
-                        // Fully faded mid-switch it draws nothing (alpha 0); while a route
-                        // is open it is input-blocked, as QML's `visible: opacity > 0.001`.
-                        RootHeader(
-                            nav = nav,
-                            title = navItems.getOrNull(nav.page)?.text.orEmpty(),
-                            actions = actions,
-                        )
-                    }
+                    val routeModifier = Modifier.padding(top = insets.top)
+                    val detailRouteModifier = Modifier.padding(top = if (liquidGlass) 0.dp else insets.top)
 
                     // Root content keeps a fixed header offset; route pages use the full wrap.
                     Box(
                         Modifier.fillMaxSize()
-                            .padding(top = insets.top, start = railRight, end = insets.right)
+                            .padding(start = railRight, end = insets.right)
                             .clipToBounds(),
                     ) {
+                        // Root-page chrome shares the root motion; outside the page wrap so
+                        // incoming routes use the full viewport.
                         Box(
-                            Modifier.fillMaxSize().padding(top = Ui.headerHeight)
+                            Modifier
+                                .offset(y = insets.top)
+                                .fillMaxWidth()
+                                .height(Ui.headerHeight)
+                                .rootMotion(nav)
+                                .then(if (rootEnabled) Modifier else Modifier.blockInput()),
+                        ) {
+                            RootHeader(
+                                nav = nav,
+                                title = navItems.getOrNull(nav.page)?.text.orEmpty(),
+                                actions = actions,
+                            )
+                        }
+
+                        Box(
+                            Modifier.fillMaxSize().padding(top = insets.top + Ui.headerHeight)
                                 .rootMotion(nav)
                                 .then(if (rootEnabled) Modifier else Modifier.blockInput()),
                         ) {
@@ -354,16 +354,16 @@ fun QPlayerApp(
                             }
                         }
 
-                        ManagedPageLoader(nav, RouteType.Detail) { PlaylistDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.LocalPlaylist) { LocalPlaylistPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Artist) { ArtistDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Album) { AlbumDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Recent) { RecentPlaybackPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Settings) { SettingsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Account) { AccountPage(nav) }
-                        ManagedPageLoader(nav, RouteType.PluginSettings) { PluginSettingsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.CachedSongs) { CachedSongsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.AiDj) {
+                        ManagedPageLoader(nav, RouteType.Detail, detailRouteModifier) { PlaylistDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.LocalPlaylist, routeModifier) { LocalPlaylistPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Artist, routeModifier) { ArtistDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Album, routeModifier) { AlbumDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Recent, routeModifier) { RecentPlaybackPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Settings, routeModifier) { SettingsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Account, routeModifier) { AccountPage(nav) }
+                        ManagedPageLoader(nav, RouteType.PluginSettings, routeModifier) { PluginSettingsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.CachedSongs, routeModifier) { CachedSongsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.AiDj, routeModifier) {
                             dev.t1m3.qplayer.app.shell.LocalAiDjPage.current?.invoke(nav)
                         }
                     }

@@ -6,13 +6,20 @@ package dev.t1m3.qplayer.app.design
 
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
@@ -42,36 +49,76 @@ internal fun Modifier.playbackBlur(backdrop: Backdrop, shape: Shape): Modifier {
 }
 
 @Composable
+internal fun gaussianBlurTint(): Color {
+    val base = when {
+        Ui.colors.monet && Ui.colors.dark -> Ui.colors.surfaceRaised
+        Ui.colors.monet -> MiuixTheme.colorScheme.surface
+        Ui.colors.dark -> Color(0xFF323232)
+        else -> Color.White
+    }
+    return base.copy(alpha = 0.7f)
+}
+
+@Composable
 internal fun Modifier.playbackGlass(
     backdrop: Backdrop?,
     shape: Shape,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     glassEffectStyle: Int = 0,
+    alpha: (() -> Float)? = null,
     corner: androidx.compose.ui.unit.Dp? = null,
 ): Modifier {
     val surface = MiuixTheme.colorScheme.surfaceContainer
-    if (backdrop == null || !isRuntimeShaderSupported()) return background(surface, shape)
+    if (backdrop == null || !isRuntimeShaderSupported()) {
+        return if (alpha == null) {
+            background(surface, shape)
+        } else {
+            drawWithCache {
+                val path = Path().apply {
+                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+                }
+                onDrawBehind {
+                    val a = alpha().coerceIn(0f, 1f)
+                    if (a > 0f) {
+                        drawPath(path, surface.copy(alpha = surface.alpha * a))
+                    }
+                }
+            }
+        }
+    }
 
     val gaussianBlur = glassEffectStyle == 1
-    val tint = if (gaussianBlur) {
-        val base = when {
-            Ui.colors.monet && Ui.colors.dark -> lerp(MiuixTheme.colorScheme.primaryContainer, Color.Black, 0.1f)
-            Ui.colors.monet -> MiuixTheme.colorScheme.surface
-            Ui.colors.dark -> Color(0xFF323232)
-            else -> Color.White
-        }
-        base.copy(alpha = 0.7f)
-    } else {
-        surface.copy(alpha = 0.4f)
-    }
+    val tint = if (gaussianBlur) gaussianBlurTint() else surface.copy(alpha = 0.4f)
 
     val rim = if (!gaussianBlur) {
         if (Ui.colors.dark) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight
     } else null
 
     val shadow = if (gaussianBlur) GaussianBlurShadow else GlassShadow
-
-    return dropShadow(shape, shadow).drawBackdrop(
+    val shadowAndLayer = if (alpha == null) {
+        dropShadow(shape, shadow)
+    } else {
+        val graphicsContext = LocalGraphicsContext.current
+        val shadowPainter = remember(graphicsContext, shape, shadow) {
+            graphicsContext.shadowContext.createDropShadowPainter(shape, shadow)
+        }
+        this
+            .drawWithCache {
+                val path = Path().apply {
+                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+                }
+                onDrawBehind {
+                    val a = alpha().coerceIn(0f, 1f)
+                    if (a > 0f) {
+                        clipPath(path, ClipOp.Difference) {
+                            with(shadowPainter) { draw(size, alpha = a) }
+                        }
+                    }
+                }
+            }
+            .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
+    }
+    return shadowAndLayer.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = effects@{
