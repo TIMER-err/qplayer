@@ -76,6 +76,7 @@ fun LyricPage(
     toasts: NoticeStackState,
     onCloseRequested: () -> Unit,
     modifier: Modifier = Modifier,
+    onSleepTimerRequested: () -> Unit = {},
 ) {
     val playback by bridge.playback.state.collectAsState()
     val lyrics by bridge.lyrics.state.collectAsState()
@@ -149,6 +150,7 @@ fun LyricPage(
                         stageBackdrop = stageBackdrop,
                         topPad = if (system.hostWindow.available) 6.dp else (insets.top.dp + 6.dp).coerceAtLeast(12.dp),
                         onCloseRequested = onCloseRequested,
+                        onSleepTimerRequested = onSleepTimerRequested,
                         modifier = Modifier.padding(start = insets.left.dp, end = insets.right.dp),
                     )
                 }

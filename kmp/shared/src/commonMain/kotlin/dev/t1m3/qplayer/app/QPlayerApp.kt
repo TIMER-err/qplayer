@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.shell.AppDialog
 import dev.t1m3.qplayer.app.shell.blockInput
 import dev.t1m3.qplayer.app.dialogs.AppDialogs
 import dev.t1m3.qplayer.app.pages.AccountPage
@@ -448,6 +449,7 @@ fun QPlayerApp(
                     motion = lyricMotion,
                     toasts = nav.lyricNotices,
                     onCloseRequested = nav::popPage,
+                    onSleepTimerRequested = { nav.openDialog(AppDialog.SleepTimer) },
                     modifier = Modifier.fillMaxSize(),
                 )
 
