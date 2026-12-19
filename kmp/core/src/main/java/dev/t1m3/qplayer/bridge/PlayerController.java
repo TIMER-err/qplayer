@@ -10666,7 +10666,10 @@ public final class PlayerController {
         likedCount.set(pluginLikedSet.size());
         likedRevision.set(likedRevision.peek() + 1);
         Track current = currentTrack();
-        currentLiked.set(current != null && pluginLikedSet.contains(current.canonicalId()));
+        boolean wasLiked = Boolean.TRUE.equals(currentLiked.peek());
+        boolean nowLiked = current != null && pluginLikedSet.contains(current.canonicalId());
+        currentLiked.set(nowLiked);
+        if (nowLiked != wasLiked) notifyPlayback();
     }
 
     /** Apply a like/unlike to both the union set and the per-source slice, then
@@ -10685,7 +10688,10 @@ public final class PlayerController {
         likedCount.set(pluginLikedSet.size());
         likedRevision.set(likedRevision.peek() + 1);
         Track current = currentTrack();
-        if (current != null && key.equals(current.canonicalId())) currentLiked.set(liked);
+        if (current != null && key.equals(current.canonicalId())) {
+            currentLiked.set(liked);
+            notifyPlayback();
+        }
     }
 
     /** Like / unlike the current netease track. */
