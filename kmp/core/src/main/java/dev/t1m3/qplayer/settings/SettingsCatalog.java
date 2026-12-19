@@ -41,6 +41,8 @@ public final class SettingsCatalog {
      *  see {@link SettingsCore#categories()} — so Android never shows this. */
     public static final String DESKTOP_LYRIC = "desktopLyric";
     public static final String LIQUID_GLASS_EFFECTS_STYLE_KEY = "liquidGlassEffectsStyle";
+    /** Android: reduce the liquid-glass mini player height and cover size for more title room. */
+    public static final String COMPACT_MINI_PLAYER_KEY = "compactMiniPlayer";
     public static final String LOCAL = "local";
     /** Embed the cover into downloaded songs. */
     public static final String DOWNLOAD_COVER_KEY = "downloadCover";
@@ -216,6 +218,13 @@ public final class SettingsCatalog {
                         "settings.liquidGlassEffectsStyle.title", 0,
                         "settings.liquidGlassEffectsStyle.style1", "settings.liquidGlassEffectsStyle.style2")
                 .desc("settings.liquidGlassEffectsStyle.desc")
+                .dependsOn("liquidGlassNavigation")
+                .group("interface")
+                .build());
+        out.add(SettingSpec.toggle(COMPACT_MINI_PLAYER_KEY, APPEARANCE,
+                        "settings.compactMiniPlayer.title", false)
+                .desc("settings.compactMiniPlayer.desc")
+                .onlyOn(ANDROID)
                 .dependsOn("liquidGlassNavigation")
                 .group("interface")
                 .build());

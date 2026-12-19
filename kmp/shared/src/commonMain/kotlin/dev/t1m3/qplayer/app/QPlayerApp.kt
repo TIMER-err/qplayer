@@ -155,6 +155,7 @@ fun QPlayerApp(
     // Liquid glass needs runtime shaders (Android API 33+); without them the ordinary chrome draws.
     val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
     val liquidGlassEffectsStyle = settings.int("liquidGlassEffectsStyle")
+    val compactMiniPlayer = liquidGlass && !system.isDesktop && settings.bool("compactMiniPlayer")
 
     // ---- UI -> core pushes ---------------------------------------------------------------
     LaunchedEffect(nav.queueSheetOpen) { bridge.system.setQueueOpen(nav.queueSheetOpen) }
@@ -276,12 +277,12 @@ fun QPlayerApp(
 
                 // MiniPlayer geometry, anchored to the bottom bar's top.
                 val bottomNavHeight = if (wide) insets.bottom else bottomNavBarHeight(insets.bottom, liquidGlass)
-                val miniSide = if (liquidGlass) 24.dp else 12.dp
+                val miniSide = if (liquidGlass) (if (compactMiniPlayer) 14.dp else 24.dp) else 12.dp
                 val contentWidth = max(0.dp, width - railRight - insets.right)
                 val availableWidth = max(0.dp, contentWidth - miniSide * 2)
                 val miniWidth = if (system.isDesktop) min(668.dp, availableWidth) else availableWidth
                 val miniX = railRight + (contentWidth - miniWidth) / 2
-                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop)
+                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop, compactMiniPlayer)
                 val miniGap = if (wide && system.isDesktop) 18.dp else if (wide) miniSide else 8.dp
                 val miniY = height - bottomNavHeight - miniGap - miniHeight
                 // Every page extends behind the player and pads its scroll by this (AI chat hides MiniPlayer).
@@ -438,6 +439,7 @@ fun QPlayerApp(
                         onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                         onQueueRequested = nav::openQueue,
                         modifier = miniBounds,
+                        compactGlass = compactMiniPlayer,
                     )
                 }
 
