@@ -584,7 +584,9 @@ public final class SettingsCore implements LyricSettings {
     }
 
     private static boolean affectsLyricConfig(String key) {
-        return key.startsWith("lyric") && !SettingsCatalog.BG_MODE_KEY.equals(key);
+        return key.startsWith("lyric")
+                && !SettingsCatalog.BG_MODE_KEY.equals(key)
+                && !SettingsCatalog.LYRIC_PREFER_WORD_TIMING_KEY.equals(key);
     }
 
     private void fireHooks(String key, Object v) {
@@ -612,6 +614,9 @@ public final class SettingsCore implements LyricSettings {
                 }
                 break;
             case "highQuality": controller.setHighQualityEnabled(bool(key)); break;
+            case SettingsCatalog.LYRIC_PREFER_WORD_TIMING_KEY:
+                controller.setPreferWordTimedLyrics(bool(key));
+                break;
             case SettingsCatalog.DOWNLOAD_COVER_KEY: controller.setDownloadCoverEnabled(bool(key)); break;
             case SettingsCatalog.DOWNLOAD_LYRICS_KEY: controller.setDownloadLyricsEnabled(bool(key)); break;
             case "maxCacheSizeMB": controller.setCacheMaxSizeMB(intOf(key)); break;

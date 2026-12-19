@@ -7268,6 +7268,31 @@ public final class PlayerController {
         }
     }
 
+    private volatile boolean preferWordTimedLyrics = false;
+
+    /**
+     * Settings toggle: prefer word/syllable-timed lyric assets (TTML/YRC/QRC/LYS) over plain LRC
+     * when multiple assets or cached word-timed lyrics are available.
+     */
+    public void setPreferWordTimedLyrics(boolean prefer) {
+        synchronized (ControllerLock.MONITOR) {
+            if (this.preferWordTimedLyrics == prefer) return;
+            this.preferWordTimedLyrics = prefer;
+            pluginLyricMem.clear();
+            Track cur = currentTrack();
+            if (prefer
+                    && cur != null
+                    && cur.source != Track.Source.LOCAL
+                    && !LyricParser.hasWordTiming(lyrics.peek())) {
+                loadPluginLyrics(cur);
+            }
+        }
+    }
+
+    public boolean preferWordTimedLyrics() {
+        return preferWordTimedLyrics;
+    }
+
     /**
      * Settings toggle: fade the volume in at the start of a track and out approaching its natural
      * end, instead of a hard cut. Turning it off mid-fade snaps straight back to the user's actual
@@ -7308,15 +7333,24 @@ public final class PlayerController {
         ioWorker.submit(
                 () -> {
                     try {
-                        List<LyricLine> cached = pluginLyricMem.get(canonical);
-                        if (cached == null && "netease".equals(id.provider())) {
+                        final boolean preferWord = preferWordTimedLyrics;
+                        List<LyricLine> memHit = pluginLyricMem.get(canonical);
+                        if (memHit != null && !memHit.isEmpty()) {
+                            applyLyricsIfCurrent(track, memHit);
+                            return;
+                        }
+                        List<LyricLine> cached = null;
+                        if ("netease".equals(id.provider())) {
                             try {
                                 cached = fetchNeteaseLyrics(Long.parseLong(id.nativeId()));
                             } catch (NumberFormatException ignored) {
                                 cached = Collections.emptyList();
                             }
                         }
-                        if (cached != null && !cached.isEmpty()) applyLyricsIfCurrent(track, cached);
+                        final List<LyricLine> cachedLines = cached;
+                        if (cachedLines != null && !cachedLines.isEmpty()) {
+                            applyLyricsIfCurrent(track, cachedLines);
+                        }
                         // A source without lyrics leaves the cover fallback in place;
                         // preserve any lyrics already published from its cache.
                         if (!pluginHasCapability(id.provider(), ProviderCapability.LYRICS)) {
@@ -7337,10 +7371,19 @@ public final class PlayerController {
                                             }
                                             try {
                                                 List<LyricLine> lines =
-                                                        LyricParser.fromPluginAssets(payload);
-                                                if (!lines.isEmpty())
+                                                        LyricParser.fromPluginAssets(payload, preferWord);
+                                                if (preferWord
+                                                        && LyricParser.hasWordTiming(cachedLines)
+                                                        && !LyricParser.hasWordTiming(lines)) {
+                                                    pluginLyricMem.put(canonical, cachedLines);
+                                                    return;
+                                                }
+                                                if (!lines.isEmpty()) {
                                                     pluginLyricMem.put(canonical, lines);
-                                                applyLyricsIfCurrent(track, lines);
+                                                    applyLyricsIfCurrent(track, lines);
+                                                } else if (cachedLines == null || cachedLines.isEmpty()) {
+                                                    applyLyricsIfCurrent(track, lines);
+                                                }
                                             } catch (RuntimeException parseError) {
                                                 Logger.warn(
                                                         "plugin {} lyric parse failed: {}",

@@ -53,14 +53,32 @@ public final class LyricParser {
         return base;
     }
 
+    /** True when at least one line carries word/syllable-level timing (YRC/QRC/TTML/LYS/etc.). */
+    public static boolean hasWordTiming(List<LyricLine> lines) {
+        if (lines == null || lines.isEmpty()) return false;
+        for (LyricLine line : lines) {
+            if (line != null && line.syllables.size() > 1) return true;
+        }
+        return false;
+    }
+
     /** Parse the source-neutral lyric assets returned by a plugin. The plugin only
      * supplies text and format metadata; parsing, timing objects and rendering stay
      * entirely host-owned. */
     public static List<LyricLine> fromPluginAssets(LyricsPayload payload) {
+        return fromPluginAssets(payload, false);
+    }
+
+    /**
+     * Variant that ranks multiple {@code original} assets so word-timed formats
+     * (TTML/LYS/QRC/YRC/ESLRC/word-time-lrc) win over plain LRC when {@code preferWordTiming}
+     * is enabled.
+     */
+    public static List<LyricLine> fromPluginAssets(LyricsPayload payload, boolean preferWordTiming) {
         if (payload == null || payload.assets == null || payload.assets.isEmpty()) {
             return Collections.emptyList();
         }
-        LyricsPayload.Asset original = null;
+        List<LyricsPayload.Asset> originals = new java.util.ArrayList<>();
         LyricsPayload.Asset translation = null;
         LyricsPayload.Asset romanization = null;
         for (LyricsPayload.Asset asset : payload.assets) {
@@ -70,18 +88,48 @@ public final class LyricParser {
                 translation = asset;
             } else if (("romanization".equals(role) || "romaji".equals(role)) && romanization == null) {
                 romanization = asset;
-            } else if (original == null) {
-                original = asset;
+            } else {
+                originals.add(asset);
             }
         }
-        if (original == null) return Collections.emptyList();
-        List<LyricLine> lines = parseContent(original.format, original.text);
+        if (originals.isEmpty()) return Collections.emptyList();
+        List<LyricLine> lines = Collections.emptyList();
+        if (!preferWordTiming || originals.size() == 1) {
+            lines = parseContent(originals.get(0).format, originals.get(0).text);
+        } else {
+            originals.sort((a, b) -> Integer.compare(formatWordTimingRank(b.format), formatWordTimingRank(a.format)));
+            List<LyricLine> fallback = Collections.emptyList();
+            for (LyricsPayload.Asset candidate : originals) {
+                List<LyricLine> parsed = parseContent(candidate.format, candidate.text);
+                if (parsed.isEmpty()) continue;
+                if (hasWordTiming(parsed)) {
+                    lines = parsed;
+                    break;
+                }
+                if (fallback.isEmpty()) fallback = parsed;
+            }
+            if (lines.isEmpty()) lines = fallback;
+        }
         if (lines.isEmpty()) return lines;
         if (translation != null) attachParsedSidecar(lines,
                 parseContent(translation.format, translation.text), true);
         if (romanization != null) attachParsedSidecar(lines,
                 parseContent(romanization.format, romanization.text), false);
         return lines;
+    }
+
+    private static int formatWordTimingRank(String format) {
+        if (format == null) return 0;
+        switch (format.toLowerCase(Locale.ROOT)) {
+            case "ttml": return 5;
+            case "lys":
+            case "qrc":
+            case "yrc": return 4;
+            case "eslrc":
+            case "word-time-lrc":
+            case "wordtimelrc": return 3;
+            default: return 1;
+        }
     }
 
     static List<LyricLine> parseContent(String format, String content) {
