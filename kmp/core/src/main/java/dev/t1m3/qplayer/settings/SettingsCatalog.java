@@ -74,6 +74,8 @@ public final class SettingsCatalog {
 
     /** Lyric-page artwork: 0 the original rounded square, 1 a spinning vinyl disc. */
     public static final String COVER_STYLE_KEY = "lyricCoverStyle";
+    /** Prefer syllable/word-timed lyrics (TTML/YRC/QRC/LYS) over plain LRC. */
+    public static final String LYRIC_PREFER_WORD_TIMING_KEY = "lyricPreferWordTiming";
     public static final int COVER_STYLE_ORIGINAL = 0;
     public static final int COVER_STYLE_VINYL = 1;
     /** Android overlay lyrics: TYPE_APPLICATION_OVERLAY, no root. */
@@ -317,6 +319,11 @@ public final class SettingsCatalog {
                         "settings.lyricProgressStyle.title", 1,
                         "settings.lyricProgressStyle.wave",
                         "settings.lyricProgressStyle.line")
+                .group("lyricDisplay")
+                .build());
+        out.add(SettingSpec.toggle(LYRIC_PREFER_WORD_TIMING_KEY, LYRIC,
+                        "settings.lyricPreferWordTiming.title", false)
+                .desc("settings.lyricPreferWordTiming.desc")
                 .group("lyricDisplay")
                 .build());
         out.add(SettingSpec.radio(BG_MODE_KEY, LYRIC, "settings.lyricBgMode.title", 0,
