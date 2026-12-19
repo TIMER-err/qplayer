@@ -28,7 +28,12 @@ private const val ROUTE_MOTION_MS = 200
  * painted it is neither measured nor drawn, so it keeps its state at no layout cost.
  */
 @Composable
-fun ManagedPageLoader(nav: ShellNavigator, type: RouteType, content: @Composable () -> Unit) {
+fun ManagedPageLoader(
+    nav: ShellNavigator,
+    type: RouteType,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     if (!nav.isLoaded(type)) return
     val motion = nav.motion
     val present = nav.pageDepth(type) > 0
@@ -72,7 +77,7 @@ fun ManagedPageLoader(nav: ShellNavigator, type: RouteType, content: @Composable
 
     val enabled = nav.currentOverlay == type
     Box(
-        Modifier
+        modifier
             .layout { measurable, constraints ->
                 // Visibility and z are read here, in the layout phase, because they
                 // follow the animated opacity.

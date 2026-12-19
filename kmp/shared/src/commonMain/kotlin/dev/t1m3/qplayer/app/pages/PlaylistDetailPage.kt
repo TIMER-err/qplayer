@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -63,19 +62,16 @@ import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RouteHeader
 import dev.t1m3.qplayer.app.shell.ShellNavigator
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
 /**
  * Drill-in source playlist (`PlaylistDetailPage.qml`, route `detail`): one scrolling
- * surface whose header is the hero plus the in-playlist filter. With liquid glass on (either
- * the lens or the gaussian style) there is no bar: the route header's controls become 54 dp
- * glass pills pinned over the page — back on the left, select plus overflow sharing one oval
- * on the right — refracting the recorded list. With glass off the original route header bar
- * returns. Either way the hero keeps the play-all / follow / subscribe / intelligence actions
- * inline, and select mode, reorder, intelligence and delete are unchanged.
+ * surface whose header is the hero plus the in-playlist filter. The route header keeps
+ * its back, selection and overflow controls above the scrolling content. The hero keeps
+ * the play-all / follow / subscribe / intelligence actions inline, and select mode,
+ * reorder, intelligence and delete are unchanged.
  */
 @Composable
 fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
@@ -90,8 +86,6 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val accounts by bridge.account.state.collectDerived { it.sourceAccounts }
     val actions by bridge.songActions.state.collectDerived { it }
     val settings by bridge.settings.state.collectDerived { it }
-    // The floating header controls belong to the liquid glass design and exist only while it
-    // is on: both the lens style and the gaussian blur style count as "on".
     val glassHeader = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
     val glassStyle = settings.int("liquidGlassEffectsStyle")
     val state = rememberVirtualListState()
@@ -179,9 +173,8 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().background(Ui.colors.background).swallowTaps()) {
         val width = maxWidth
         val gutter = Ui.gutter(width)
-        // Glass on: the 54 dp pills take 8 + 54 = 62 dp, and the hero reserves 70 dp so the
-        // cover starts below them at rest. Glass off: the 64 dp route header keeps its bar.
-        val headerInset = if (glassHeader) 64.dp else Ui.headerHeight
+        // Keep the hero below the route header and any edge-to-edge top inset.
+        val headerInset = if (glassHeader) host.topInset + 64.dp else Ui.headerHeight
         val heroHeight = heroHeaderHeight(width, sourceName, heroMeta, headerInset)
         val headerHeight = if (loading) (if (glassHeader) 0.dp else Ui.headerHeight) else heroHeight + toolbarHeight
         val contentY = with(density) { state.contentY.toDp() }
@@ -191,9 +184,7 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
         val rawGlassProgress = (state.contentY / glassFadePx).coerceIn(0f, 1f)
         val glassAlpha = rawGlassProgress * rawGlassProgress * (3f - 2f * rawGlassProgress)
         val showGlass = glassAlpha > 0.001f
-        // Record the list so the floating pills can refract what scrolls beneath them.
         val backdrop = if (glassHeader) rememberLayerBackdrop() else null
-
         VirtualSongList(
             bridge = bridge,
             songs = filtered,
@@ -327,89 +318,79 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
             )
         }
 
-        if (glassHeader) {
-            // Liquid glass on: 48 dp floating controls over content.
-            val control = 48.dp
-            val glassShape = RoundedCornerShape(Ui.radiusFull)
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .padding(horizontal = gutter)
-                    .padding(top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(control)) {
-                    if (showGlass) {
-                        Box(
-                            Modifier
-                                .matchParentSize()
-                                .playbackGlass(
+        Box(
+            Modifier.align(Alignment.TopStart).fillMaxWidth()
+                .padding(top = if (glassHeader) host.topInset else 0.dp),
+        ) {
+            HeaderTapBlocker()
+            if (glassHeader) {
+                val control = 48.dp
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(control)) {
+                        if (showGlass) {
+                            Box(
+                                Modifier.matchParentSize().playbackGlass(
                                     backdrop = backdrop,
-                                    shape = glassShape,
+                                    shape = CircleShape,
                                     glassEffectStyle = glassStyle,
                                     alpha = { glassAlpha },
                                 ),
+                            )
+                        }
+                        GlyphIconButton(
+                            icon = "arrow_back",
+                            onClick = host::popPage,
+                            width = control,
+                            height = control,
+                            modifier = Modifier.clip(CircleShape),
                         )
                     }
-                    GlyphIconButton(
-                        icon = "arrow_back",
-                        onClick = { host.popPage() },
-                        width = control,
-                        height = control,
-                        iconSize = 24.dp,
-                        modifier = Modifier.clip(glassShape),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.height(control)) {
-                    if (showGlass) {
-                        Box(
-                            Modifier
-                                .matchParentSize()
-                                .playbackGlass(
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        if (showGlass) {
+                            Box(
+                                Modifier.matchParentSize().playbackGlass(
                                     backdrop = backdrop,
-                                    shape = glassShape,
+                                    shape = CircleShape,
                                     glassEffectStyle = glassStyle,
                                     alpha = { glassAlpha },
                                 ),
-                        )
-                    }
-                    Row(
-                        Modifier.height(control).clip(glassShape),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (canSelect || selectMode) {
-                            GlyphIconButton(
-                                icon = if (selectMode) "close" else "checklist",
-                                onClick = { toggleSelectMode() },
-                                width = control,
-                                height = control,
-                                iconSize = 24.dp,
                             )
                         }
-                        Box {
-                            GlyphIconButton(
-                                icon = "more_vert",
-                                onClick = { overflowOpen = true },
-                                width = control,
-                                height = control,
-                                iconSize = 24.dp,
-                            )
-                            MiuixMenu(
-                                expanded = overflowOpen,
-                                onDismissRequest = { overflowOpen = false },
-                                entries = overflowEntries(),
-                            )
+                        Row(
+                            Modifier.height(control).clip(CircleShape),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (canSelect || selectMode) {
+                                Box(Modifier.size(control)) {
+                                    GlyphIconButton(
+                                        icon = if (selectMode) "close" else "checklist",
+                                        onClick = ::toggleSelectMode,
+                                        width = control,
+                                        height = control,
+                                    )
+                                }
+                            }
+                            Box(Modifier.size(control)) {
+                                GlyphIconButton(
+                                    icon = "more_vert",
+                                    onClick = { overflowOpen = true },
+                                    width = control,
+                                    height = control,
+                                )
+                                MiuixMenu(
+                                    expanded = overflowOpen,
+                                    onDismissRequest = { overflowOpen = false },
+                                    entries = overflowEntries(),
+                                )
+                            }
                         }
                     }
                 }
-            }
-        } else {
-            // Liquid glass off: the original route header, with its title fading in as the
-            // hero scrolls under it.
-            Box(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
-                HeaderTapBlocker()
+            } else {
                 RouteHeader(
                     title = detail.title.ifEmpty { bridge.text("playlist.title") },
                     onBack = host::popPage,

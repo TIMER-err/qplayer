@@ -36,13 +36,11 @@ import androidx.compose.ui.graphics.Path
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -73,15 +71,11 @@ import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.pages.root.CardGrid
-import dev.t1m3.qplayer.app.pages.root.rootTabVisible
 import dev.t1m3.qplayer.app.pages.root.skeletonAlpha
 import dev.t1m3.qplayer.app.resources.Res
 import dev.t1m3.qplayer.app.resources.claude_mono_regular
 import dev.t1m3.qplayer.app.shell.PageHost
-import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
-import dev.t1m3.qplayer.app.shell.ShellNavigator
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import org.jetbrains.compose.resources.Font
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,9 +84,9 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
-private val GreetH = 24.dp
-private val HdrTop = Ui.space2
-private val HdrH = HdrTop + 40.dp + Ui.space2
+private val GreetH = 36.dp
+private val HdrTop = Ui.space4
+private val HdrH = Ui.space4 + 40.dp + Ui.space2
 
 /** One block of the home viewport, top to bottom (the QML's absolute positions, as lazy items). */
 private sealed interface HomeBlock {
@@ -269,30 +263,6 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
 
         val gridState = rememberLazyGridState()
         val scope = rememberCoroutineScope()
-        val density = LocalDensity.current
-        val visible = rootTabVisible(host, RootTab.Home)
-        val targetPx = with(density) { (GreetH + 144.dp).toPx() }
-        val rawScrollProgress by remember(blocks, targetPx) {
-            derivedStateOf {
-                val first = gridState.firstVisibleItemIndex
-                val greetingHeight = (blocks.firstOrNull() as? HomeBlock.Greeting)?.height ?: 0.dp
-                val px = when (first) {
-                    0 -> gridState.firstVisibleItemScrollOffset.toFloat()
-                    1 -> with(density) { greetingHeight.toPx() } + gridState.firstVisibleItemScrollOffset
-                    else -> targetPx
-                }
-                val t = (px / targetPx).coerceIn(0f, 1f)
-                t * t * (3f - 2f * t)
-            }
-        }
-        val scrollProgress by animateFloatAsState(
-            targetValue = rawScrollProgress,
-            animationSpec = tween(durationMillis = Ui.motionFast, easing = Ui.easeEnter),
-            label = "homeHeaderGlass",
-        )
-        LaunchedEffect(visible, scrollProgress) {
-            if (visible) (host as? ShellNavigator)?.rootScrollProgress = scrollProgress
-        }
         val scrollToDaily: () -> Unit = {
             scope.launch {
                 val targetKey = if (dailyFirst) "daily-0" else "daily-header"
@@ -302,21 +272,11 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
         }
 
         val contentAlpha by animateFloatAsState(if (hasContent) 1f else 0f, tween(Ui.motionSlow, easing = Ui.easeEnter))
-        val openPlaylist: (PlaylistItem) -> Unit = { p ->
-            bridge.navigation.openMediaPlaylist(p.id)
-            host.replacePage(RouteType.Detail, p.id)
-        }
-
-        val settings by bridge.settings.state.collectDerived { it }
-        val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
-        val topInset = if (liquidGlass) 56.dp else 0.dp
-
         PullToRefresh(
             refreshing = loadingFeedback,
             onRefresh = refresh,
             scrollState = gridState,
             enabled = !setupRequired && !refreshBusy,
-            topPadding = topInset,
             modifier = Modifier.fillMaxSize(),
             refreshTexts = listOf(
                 bridge.text("refresh.pull"),
@@ -332,7 +292,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
                 },
                 state = gridState,
                 horizontalArrangement = Arrangement.spacedBy(grid.colGap),
-                contentPadding = PaddingValues(start = pad, top = topInset, end = pad, bottom = host.bottomContentInset),
+                contentPadding = PaddingValues(start = pad, end = pad, bottom = host.bottomContentInset),
             ) {
                 items(
                     count = blocks.size,
@@ -458,7 +418,7 @@ fun HomePage(host: PageHost, modifier: Modifier = Modifier) {
 
         if (refreshBusy && !hasContent) {
             val alpha = skeletonAlpha()
-            Box(Modifier.fillMaxSize().padding(top = topInset).alpha(alpha)) {
+            Box(Modifier.fillMaxSize().alpha(alpha)) {
                 val bar = colors.surfacePressed
                 Box(
                     Modifier.offset(x = pad, y = (GreetH - 12.dp) / 2)

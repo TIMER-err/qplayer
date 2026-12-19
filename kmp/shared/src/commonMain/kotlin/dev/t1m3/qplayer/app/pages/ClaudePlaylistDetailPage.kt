@@ -192,6 +192,10 @@ internal fun ClaudePlaylistDetailPage(
     }
     val headerProgress = (with(density) { headerScrollPx.toDp() } / 220.dp).coerceIn(0f, 1f)
 
+    val settings by bridge.settings.state.collectDerived { it }
+    val glassHeader = settings.bool("liquidGlassNavigation") && top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported()
+    val headerTopInset = if (glassHeader) host.topInset else 0.dp
+
     BoxWithConstraints(modifier.fillMaxSize().background(bgPage).swallowTaps()) {
         val width = maxWidth
         val compact = width < Ui.compactMax
@@ -202,7 +206,7 @@ internal fun ClaudePlaylistDetailPage(
             ScrollBarLazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                trackPadding = PaddingValues(top = Ui.headerHeight, bottom = host.bottomContentInset + Ui.headerHeight),
+                trackPadding = PaddingValues(top = headerTopInset + Ui.headerHeight, bottom = host.bottomContentInset + Ui.headerHeight),
                 contentPadding = PaddingValues(bottom = host.bottomContentInset + if (selectMode) 84.dp else 28.dp),
             ) {
                 // ---- Spotify 布局 + Claude 纸色顶部大横幅 ----
@@ -218,7 +222,7 @@ internal fun ClaudePlaylistDetailPage(
                                     1f to bgPage,
                                 ),
                             )
-                            .padding(start = gutter, end = gutter, top = Ui.headerHeight + 12.dp, bottom = 22.dp),
+                            .padding(start = gutter, end = gutter, top = headerTopInset + Ui.headerHeight + 12.dp, bottom = 22.dp),
                     ) {
                         if (compact) {
                             Column(
@@ -653,7 +657,7 @@ internal fun ClaudePlaylistDetailPage(
         }
 
         // 顶部浮层返回栏（滚过横幅后渐显歌单标题）
-        Box(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
+        Box(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = headerTopInset)) {
             HeaderTapBlocker()
             RouteHeader(
                 title = detail.title.ifEmpty { bridge.text("playlist.title") },

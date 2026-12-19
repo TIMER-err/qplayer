@@ -35,7 +35,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
@@ -44,7 +43,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
-import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
@@ -282,7 +280,7 @@ fun QPlayerApp(
                 val availableWidth = max(0.dp, contentWidth - miniSide * 2)
                 val miniWidth = if (system.isDesktop) min(668.dp, availableWidth) else availableWidth
                 val miniX = railRight + (contentWidth - miniWidth) / 2
-                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop)
+                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass)
                 val miniGap = if (wide && system.isDesktop) 18.dp else if (wide) miniSide else 8.dp
                 val miniY = height - bottomNavHeight - miniGap - miniHeight
                 // Every page extends behind the player and pads its scroll by this (AI chat hides MiniPlayer).
@@ -307,16 +305,34 @@ fun QPlayerApp(
                     Box(Modifier.fillMaxSize().padding(start = if (desktopBackdrop) railRight else 0.dp)
                         .background(colors.background))
 
-                    val topHeaderInset = if (liquidGlass) 0.dp else Ui.headerHeight
+                    val routeModifier = Modifier.padding(top = insets.top)
+                    val detailRouteModifier = Modifier.padding(top = if (liquidGlass) 0.dp else insets.top)
 
                     // Root content keeps a fixed header offset; route pages use the full wrap.
                     Box(
                         Modifier.fillMaxSize()
-                            .padding(top = insets.top, start = railRight, end = insets.right)
+                            .padding(start = railRight, end = insets.right)
                             .clipToBounds(),
                     ) {
+                        // Root-page chrome shares the root motion; outside the page wrap so
+                        // incoming routes use the full viewport.
                         Box(
-                            Modifier.fillMaxSize().padding(top = topHeaderInset)
+                            Modifier
+                                .offset(y = insets.top)
+                                .fillMaxWidth()
+                                .height(Ui.headerHeight)
+                                .rootMotion(nav)
+                                .then(if (rootEnabled) Modifier else Modifier.blockInput()),
+                        ) {
+                            RootHeader(
+                                nav = nav,
+                                title = navItems.getOrNull(nav.page)?.text.orEmpty(),
+                                actions = actions,
+                            )
+                        }
+
+                        Box(
+                            Modifier.fillMaxSize().padding(top = insets.top + Ui.headerHeight)
                                 .rootMotion(nav)
                                 .then(if (rootEnabled) Modifier else Modifier.blockInput()),
                         ) {
@@ -338,40 +354,17 @@ fun QPlayerApp(
                             }
                         }
 
-                        ManagedPageLoader(nav, RouteType.Detail) { PlaylistDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.LocalPlaylist) { LocalPlaylistPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Artist) { ArtistDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Album) { AlbumDetailPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Recent) { RecentPlaybackPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Settings) { SettingsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.Account) { AccountPage(nav) }
-                        ManagedPageLoader(nav, RouteType.PluginSettings) { PluginSettingsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.CachedSongs) { CachedSongsPage(nav) }
-                        ManagedPageLoader(nav, RouteType.AiDj) {
+                        ManagedPageLoader(nav, RouteType.Detail, detailRouteModifier) { PlaylistDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.LocalPlaylist, routeModifier) { LocalPlaylistPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Artist, routeModifier) { ArtistDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Album, routeModifier) { AlbumDetailPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Recent, routeModifier) { RecentPlaybackPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Settings, routeModifier) { SettingsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.Account, routeModifier) { AccountPage(nav) }
+                        ManagedPageLoader(nav, RouteType.PluginSettings, routeModifier) { PluginSettingsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.CachedSongs, routeModifier) { CachedSongsPage(nav) }
+                        ManagedPageLoader(nav, RouteType.AiDj, routeModifier) {
                             dev.t1m3.qplayer.app.shell.LocalAiDjPage.current?.invoke(nav)
-                        }
-                    }
-
-                    // Top-to-bottom gradient overlay in liquid glass mode, placed above scrolling content but below RootHeader.
-                    if (liquidGlass) {
-                        val overlayAlpha = nav.rootScrollProgress.coerceIn(0f, 1f)
-                        if (overlayAlpha > 0.001f) {
-                            Box(
-                                Modifier
-                                    .offset(x = railRight, y = insets.top)
-                                    .width(max(0.dp, width - railRight - insets.right))
-                                    .height(136.dp)
-                                    .rootMotion(nav)
-                                    .graphicsLayer { alpha = overlayAlpha }
-                                    .background(
-                                        Brush.verticalGradient(
-                                            colors = listOf(
-                                                colors.background,
-                                                colors.background.copy(alpha = 0f),
-                                            ),
-                                        ),
-                                    ),
-                            )
                         }
                     }
 
@@ -383,7 +376,7 @@ fun QPlayerApp(
                         else -> false
                     }
                     if (showSourceSetupPrompt) {
-                        val promptY = insets.top + if (overlay == null) topHeaderInset else 0.dp
+                        val promptY = insets.top + if (overlay == null) Ui.headerHeight else 0.dp
                         SourceSetupPrompt(
                             bridge = bridge,
                             modifier = Modifier
@@ -392,25 +385,6 @@ fun QPlayerApp(
                                     max(0.dp, width - railRight - insets.right),
                                     max(0.dp, miniY - promptY),
                                 ),
-                        )
-                    }
-                }
-
-                if (rootEnabled) {
-                    // Root-page chrome shares the root motion; outside the page wrap (same as BottomNav) so it samples backdrop with solid background.
-                    Box(
-                        Modifier
-                            .offset(x = railRight, y = insets.top)
-                            .width(max(0.dp, width - railRight - insets.right))
-                            .rootMotion(nav),
-                    ) {
-                        RootHeader(
-                            nav = nav,
-                            title = navItems.getOrNull(nav.page)?.text.orEmpty(),
-                            actions = actions,
-                            glass = liquidGlass,
-                            glassStyle = liquidGlassEffectsStyle,
-                            backdrop = backdrop,
                         )
                     }
                 }
