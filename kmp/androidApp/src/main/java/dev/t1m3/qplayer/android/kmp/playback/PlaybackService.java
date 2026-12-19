@@ -52,7 +52,9 @@ public final class PlaybackService extends Service {
 
     public static final String ACTION_REFRESH = "dev.t1m3.qplayer.action.REFRESH";
     public static final String ACTION_TOGGLE_OVERLAY_LOCK = "dev.t1m3.qplayer.action.TOGGLE_OVERLAY_LOCK";
+    public static final String ACTION_TOGGLE_LIKE = "dev.t1m3.qplayer.action.TOGGLE_LIKE";
     private static final String CUSTOM_OVERLAY_LOCK = "TOGGLE_OVERLAY_LOCK";
+    private static final String CUSTOM_TOGGLE_LIKE = "TOGGLE_LIKE";
     private static final String CHANNEL_ID = "qplayer.playback";
     /** Package-visible so {@link QPlayerKmpApplication}'s crash handler can cancel
      *  this notification without needing a live Service instance. */
@@ -118,7 +120,10 @@ public final class PlaybackService extends Service {
                 stopSelf();
             }
             @Override public void onCustomAction(String action, Bundle extras) {
-                if (CUSTOM_OVERLAY_LOCK.equals(action)) {
+                if (CUSTOM_TOGGLE_LIKE.equals(action)) {
+                    PlayerController c = controller;
+                    if (c != null) c.toggleLike();
+                } else if (CUSTOM_OVERLAY_LOCK.equals(action)) {
                     OverlayLyricWindow.toggleLocked();
                     try { refresh(); } catch (Throwable e) {
                         Logger.error("PlaybackService: refresh failed: {}", e.toString());
@@ -175,6 +180,10 @@ public final class PlaybackService extends Service {
         MediaButtonReceiver.handleIntent(session, intent);
         if (intent != null && ACTION_TOGGLE_OVERLAY_LOCK.equals(intent.getAction())) {
             OverlayLyricWindow.toggleLocked();
+        }
+        if (intent != null && ACTION_TOGGLE_LIKE.equals(intent.getAction())) {
+            PlayerController current = controller;
+            if (current != null) current.toggleLike();
         }
         String action = intent != null ? intent.getAction() : null;
         boolean widgetControl = PlaybackWidget.isControl(action);
@@ -371,6 +380,14 @@ public final class PlaybackService extends Service {
                         | PlaybackStateCompat.ACTION_STOP)
                 .setState(playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                         pos, playing ? 1f : 0f);
+        if (t != null && t.likeable()) {
+            boolean liked = t.liked();
+            state.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
+                    CUSTOM_TOGGLE_LIKE,
+                    I18n.tr(liked ? "notif.unlike" : "notif.like"),
+                    liked ? R.drawable.ic_notif_favorite_filled : R.drawable.ic_notif_favorite_border)
+                    .build());
+        }
         if (OverlayLyricWindow.isWanted()) {
             boolean locked = OverlayLyricWindow.isLocked();
             state.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
@@ -438,6 +455,13 @@ public final class PlaybackService extends Service {
         b.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_next, "next",
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this,
                         PlaybackStateCompat.ACTION_SKIP_TO_NEXT)));
+        if (t != null && t.likeable()) {
+            boolean liked = t.liked();
+            b.addAction(new NotificationCompat.Action(
+                    liked ? R.drawable.ic_notif_favorite_filled : R.drawable.ic_notif_favorite_border,
+                    I18n.tr(liked ? "notif.unlike" : "notif.like"),
+                    toggleLikeIntent()));
+        }
         if (OverlayLyricWindow.isWanted()) {
             boolean locked = OverlayLyricWindow.isLocked();
             b.addAction(new NotificationCompat.Action(
@@ -462,6 +486,13 @@ public final class PlaybackService extends Service {
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
         Intent toggle = new Intent(this, PlaybackService.class).setAction(ACTION_TOGGLE_OVERLAY_LOCK);
         return PendingIntent.getService(this, 2, toggle, flags);
+    }
+
+    private PendingIntent toggleLikeIntent() {
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        Intent toggle = new Intent(this, PlaybackService.class).setAction(ACTION_TOGGLE_LIKE);
+        return PendingIntent.getService(this, 3, toggle, flags);
     }
 
     private void createChannel() {
