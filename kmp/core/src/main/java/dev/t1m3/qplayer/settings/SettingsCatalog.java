@@ -158,6 +158,9 @@ public final class SettingsCatalog {
     /** Grid of cover cards (false, default) vs. a compact row list. */
     public static final String LIBRARY_LIST_VIEW_KEY = "libraryListView";
 
+    /** Android: allow mixing playback with other apps by disabling ExoPlayer audio focus. */
+    public static final String ALLOW_MIX_AUDIO_KEY = "allowMixWithOtherApps";
+
     /** Android: hold the screen awake while the lyric (now-playing) page is
      *  open, the one surface people leave up for a whole song. */
     public static final String KEEP_SCREEN_ON_KEY = "keepScreenOnPlayerPage";
@@ -281,6 +284,12 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.toggle("highQuality", PLAYBACK, "settings.highQuality.title", true)
                 .desc("settings.highQuality.desc")
+                .group("audio")
+                .build());
+        out.add(SettingSpec.toggle(ALLOW_MIX_AUDIO_KEY, PLAYBACK,
+                        "settings.allowMixAudio.title", false)
+                .desc("settings.allowMixAudio.desc")
+                .onlyOn(ANDROID)
                 .group("audio")
                 .build());
         // 播放页常亮: the value says how the PAGE behaves while a track plays, and
