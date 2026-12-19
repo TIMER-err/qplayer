@@ -106,6 +106,7 @@ public final class OverlayLyricWindow {
         }));
         String[] styleKeys = {
                 SettingsCatalog.OVERLAY_LYRIC_LOCKED_KEY,
+                SettingsCatalog.OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY,
                 SettingsCatalog.OVERLAY_LYRIC_FONT_SIZE_KEY,
                 SettingsCatalog.OVERLAY_LYRIC_WIDTH_KEY,
                 SettingsCatalog.OVERLAY_LYRIC_BG_OPACITY_KEY,
@@ -129,6 +130,20 @@ public final class OverlayLyricWindow {
     public static void restyle() {
         OverlayLyricWindow live = instance;
         if (live != null) live.main.post(live::applyStyle);
+    }
+
+    /** Snap the overlay horizontally to the centre of the screen (nx = 0.5). */
+    public static void centerHorizontally(Context ctx) {
+        OverlayLyricWindow live = instance;
+        if (live != null) {
+            live.main.post(live::centerNow);
+        } else if (ctx != null) {
+            ctx.getApplicationContext()
+                    .getSharedPreferences("overlay.lyric", Context.MODE_PRIVATE)
+                    .edit()
+                    .putFloat("nx", 0.5f)
+                    .apply();
+        }
     }
 
     /** Activity kept this overlay alive across rotation via configChanges.
@@ -223,7 +238,8 @@ public final class OverlayLyricWindow {
         try {
             wm.addView(view, params);
             attached = true;
-            scheduleFrame();
+            syncPauseVisibility();
+            if (view.getVisibility() == View.VISIBLE) scheduleFrame();
         } catch (Throwable ignored) {
             attached = false;
             view = null;
@@ -270,6 +286,36 @@ public final class OverlayLyricWindow {
         clampPosition();
         if (locked) hideControls();
         else placeControls();
+        syncPauseVisibility();
+    }
+
+    private void centerNow() {
+        prefs.edit().putFloat("nx", 0.5f).apply();
+        if (!attached || view == null || params == null || wm == null) return;
+        int[] screen = overlayScreenSize();
+        params.x = mappedPosition(0.5f, screen[0], overlayWidth());
+        persistPosition();
+        try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
+        placeControls();
+    }
+
+    private void syncPauseVisibility() {
+        if (!attached || view == null) return;
+        SettingsCore s = settings;
+        boolean hideOnPause = s != null && s.bool(SettingsCatalog.OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY);
+        boolean shouldHide = hideOnPause && !view.sample.playing;
+        int wantVis = shouldHide ? View.GONE : View.VISIBLE;
+        if (view.getVisibility() != wantVis) {
+            view.setVisibility(wantVis);
+        }
+        if (shouldHide) {
+            hideControls();
+            stopFrame();
+        } else if (!ticking && view.sample.playing) {
+            scheduleFrame();
+        } else if (!view.sample.playing) {
+            view.invalidate();
+        }
     }
 
     private void relayoutForScreen() {
@@ -650,9 +696,12 @@ public final class OverlayLyricWindow {
         boolean changed = view.sample.playing != sample.playing;
         view.sample = sample;
         restyleIfPaletteChanged();
+        syncPauseVisibility();
         if (changed) stopFrame();
-        if (!sample.playing) view.invalidate();
-        scheduleFrame();
+        if (view.getVisibility() == View.VISIBLE) {
+            if (!sample.playing) view.invalidate();
+            scheduleFrame();
+        }
     }
 
     /** The palette follows the cover seed and the resolved theme, which change without a
