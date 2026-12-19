@@ -157,6 +157,8 @@ public final class SettingsCatalog {
     public static final String LIBRARY_CARD_SIZE_KEY = "libraryCardSize";
     /** Grid of cover cards (false, default) vs. a compact row list. */
     public static final String LIBRARY_LIST_VIEW_KEY = "libraryListView";
+    /** Newline-separated playlist ids hidden by the user in 我的. */
+    public static final String HIDDEN_PLAYLIST_IDS_KEY = "hiddenPlaylistIds";
 
     /** Android: hold the screen awake while the lyric (now-playing) page is
      *  open, the one surface people leave up for a whole song. */
@@ -263,6 +265,7 @@ public final class SettingsCatalog {
                 .unit("dp")
                 .group("library")
                 .build());
+        out.add(SettingSpec.hidden(HIDDEN_PLAYLIST_IDS_KEY, SettingSpec.TEXT, "").build());
 
         // ---- 播放 -----------------------------------------------------------
         out.add(SettingSpec.toggle("fade", PLAYBACK, "settings.fade.title", false)
