@@ -4,6 +4,7 @@ import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
@@ -52,6 +54,8 @@ import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.dialogs.MiuixDialog
+import dev.t1m3.qplayer.app.pages.detail.FilterField
+import dev.t1m3.qplayer.app.pages.detail.filterWidth
 import dev.t1m3.qplayer.app.pages.root.ChoiceChip
 import dev.t1m3.qplayer.app.pages.root.PageTextField
 import dev.t1m3.qplayer.app.pages.root.rootTabVisible
@@ -63,7 +67,8 @@ import kotlin.math.roundToLong
 
 private val ChipHeight = 32.dp
 private val ActionsY = 34.dp
-private val ChipsY = ActionsY + Ui.iconButton + Ui.space4
+private val FilterY = ActionsY + Ui.iconButton + Ui.space3
+private val ChipsY = FilterY + 56.dp + Ui.space3
 
 private fun folderOf(t: SongItem): String {
     if (t.filePath.isEmpty()) return ""
@@ -91,6 +96,7 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
     var sortDesc by remember { mutableStateOf(false) }
     var groupMode by remember { mutableIntStateOf(0) }
     var groupValue by remember { mutableStateOf("") }
+    var filterText by remember { mutableStateOf("") }
     var valuePickerOpen by remember { mutableStateOf(false) }
 
     val unknownArtist = bridge.text("local.unknownArtist")
@@ -109,18 +115,26 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
         if (groupValue.isNotEmpty() && groupValue !in groupValues) groupValue = ""
     }
 
-    val displayTracks = remember(allTracks, groupMode, groupValue, sortMode, sortDesc, unknownArtist) {
+    val query = filterText.trim()
+    val displayTracks = remember(allTracks, groupMode, groupValue, sortMode, sortDesc, query, unknownArtist) {
         var list = allTracks.filter { t ->
-            when {
+            val groupMatch = when {
                 groupMode == 1 && groupValue.isNotEmpty() -> artistOf(t) == groupValue
                 groupMode == 2 && groupValue.isNotEmpty() -> folderOf(t) == groupValue
                 else -> true
             }
+            if (!groupMatch) return@filter false
+            if (query.isEmpty()) return@filter true
+            t.title.contains(query, ignoreCase = true) ||
+                t.artist.contains(query, ignoreCase = true) ||
+                t.album.contains(query, ignoreCase = true) ||
+                t.filePath.substringAfterLast('/').substringAfterLast('\\').contains(query, ignoreCase = true)
         }
         if (sortMode != 0) {
             list = when (sortMode) {
                 1 -> list.sortedBy { it.title.lowercase() }
                 2 -> list.sortedBy { it.artist.lowercase() }
+                3 -> list.sortedBy { it.album.lowercase() }
                 else -> list.sortedBy { it.durationMs }
             }
             if (sortDesc) list = list.reversed()
@@ -170,10 +184,16 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
         val gutter = Ui.gutter(width)
         val listInset = max(0.dp, gutter - 12.dp)
         val contentWidth = max(0.dp, width - gutter * 2)
-        val singleRow = contentWidth >= 880.dp
+        val singleRow = contentWidth >= 960.dp
         val headerHeight = ChipsY + (if (singleRow) ChipHeight else ChipHeight * 2 + Ui.space2) + Ui.space4
 
-        val sortLabels = listOf("local.sort.default", "local.sort.title", "local.sort.artist", "local.sort.duration").map { bridge.text(it) }
+        val sortLabels = listOf(
+            "local.sort.default",
+            "local.sort.title",
+            "local.sort.artist",
+            "local.sort.album",
+            "local.sort.duration",
+        ).map { bridge.text(it) }
         val groupLabels = listOf("local.group.all", "local.group.artist", "local.group.folder").map { bridge.text(it) }
 
         @Composable
@@ -245,6 +265,16 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
                                 type = ButtonType.FilledTonal, enabled = displayTracks.isNotEmpty(), cornerRadius = Ui.radiusFull,
                             )
                         }
+                        Box(Modifier.offset(y = FilterY).fillMaxWidth()) {
+                            FilterField(
+                                bridge = bridge,
+                                text = filterText,
+                                onTextChange = { filterText = it },
+                                enabled = true,
+                                width = filterWidth(width),
+                                label = bridge.text("local.search.hint"),
+                            )
+                        }
                         if (singleRow) {
                             Row(
                                 Modifier.offset(y = ChipsY).fillMaxWidth().height(ChipHeight),
@@ -258,7 +288,10 @@ fun LocalPage(host: PageHost, modifier: Modifier = Modifier) {
                             }
                         } else {
                             Column(Modifier.offset(y = ChipsY).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Ui.space2)) {
-                                Row(Modifier.fillMaxWidth().height(ChipHeight), verticalAlignment = Alignment.CenterVertically) { sortChips() }
+                                Row(
+                                    Modifier.fillMaxWidth().height(ChipHeight).horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) { sortChips() }
                                 Row(Modifier.fillMaxWidth().height(ChipHeight), verticalAlignment = Alignment.CenterVertically) { groupChips() }
                             }
                         }
