@@ -82,6 +82,7 @@ import dev.t1m3.qplayer.app.shell.AppDialog
 import dev.t1m3.qplayer.app.shell.PageHost
 import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.app.shell.SourceSetupPrompt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
@@ -119,6 +120,7 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
     val library by bridge.library.state.collectDerived { it }
     val loggedIn by bridge.account.state.collectDerived { it.loggedIn }
     val sourceAccounts by bridge.account.state.collectDerived { it.sourceAccounts }
+    val setupRequired by bridge.plugins.state.collectDerived { it.sourceSetupRequired }
     val listView by bridge.settings.state.collectDerived { it.bool("libraryListView") }
     val cardSize by bridge.settings.state.collectDerived { it.int("libraryCardSize", 200).takeIf { v -> v != 0 } ?: 200 }
     val hiddenSetting by bridge.settings.state.collectDerived { it.string(HiddenPlaylistsKey) }
@@ -126,21 +128,21 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
     val hidden = remember(hiddenSetting) { hiddenIds(hiddenSetting) }
     val visible = rootTabVisible(host, RootTab.Library)
 
-    var tab by rememberSaveable { mutableStateOf(LibraryTab.MyPlaylists) }
+    var tab by rememberSaveable { mutableStateOf(if (setupRequired) LibraryTab.LocalPlaylists else LibraryTab.MyPlaylists) }
     val showMyPlaylists = tab == LibraryTab.MyPlaylists
     val showLocal = tab == LibraryTab.LocalPlaylists
     val showSavedAlbums = tab == LibraryTab.SavedAlbums
     val savedAlbumsProvider = library.savedAlbumsProviderId
     val savedAlbumsSignedIn = sourceAccounts.any { it.providerId == savedAlbumsProvider && it.loggedIn }
-    LaunchedEffect(showSavedAlbums, savedAlbumsProvider, savedAlbumsSignedIn) {
-        if (showSavedAlbums && savedAlbumsSignedIn) bridge.library.loadSavedAlbums()
+    LaunchedEffect(showSavedAlbums, savedAlbumsProvider, savedAlbumsSignedIn, setupRequired) {
+        if (showSavedAlbums && savedAlbumsSignedIn && !setupRequired) bridge.library.loadSavedAlbums()
     }
     val hasPlaylists = library.playlistCount > 0
     val creatableSources = remember(sourceAccounts) { sourceAccounts.filter { it.loggedIn && it.canCreatePlaylist } }
-    val canCreate = showLocal || (showMyPlaylists && creatableSources.isNotEmpty())
+    val canCreate = showLocal || (showMyPlaylists && !setupRequired && creatableSources.isNotEmpty())
     val canImport = showLocal && library.playlistTransferAvailable
     val tabHasContent = when (tab) {
-        LibraryTab.MyPlaylists -> loggedIn || hasPlaylists
+        LibraryTab.MyPlaylists -> !setupRequired && (loggedIn || hasPlaylists)
         LibraryTab.LocalPlaylists -> library.localPlaylistCount > 0
         LibraryTab.SavedAlbums -> false
     }
@@ -263,9 +265,9 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         val width = maxWidth
         val gutter = Ui.gutter(width)
         val compact = width < Ui.compactMax
-        val canRefresh = showSavedAlbums && savedAlbumsSignedIn && !library.savedAlbumsLoading
+        val canRefresh = showSavedAlbums && !setupRequired && savedAlbumsSignedIn && !library.savedAlbumsLoading
         val canSort = showMyPlaylists && tabHasContent
-        val canRestore = showMyPlaylists && hidden.isNotEmpty()
+        val canRestore = showMyPlaylists && !setupRequired && hidden.isNotEmpty()
         val showFilter = filterOpen && tabHasContent
         val actionCount = (if (canImport || canRefresh) 1 else 0) +
             (if (tabHasContent) 2 else 0) + (if (canSort) 1 else 0) + (if (canRestore) 1 else 0)
@@ -392,6 +394,11 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
             val showLocal = contentTab == LibraryTab.LocalPlaylists
             val showMyPlaylists = contentTab == LibraryTab.MyPlaylists
             val showSavedAlbums = contentTab == LibraryTab.SavedAlbums
+            val emptyModifier = Modifier.fillMaxWidth().height(max(0.dp, contentHeight - host.bottomContentInset))
+            if (!showLocal && setupRequired) {
+                SourceSetupPrompt(bridge, emptyModifier)
+                return@AnimatedContent
+            }
             val reserveFab = showLocal || (showMyPlaylists && creatableSources.isNotEmpty())
             val trailingInset = bottomInset + if (reserveFab) Ui.space4 + 60.dp else 0.dp
             if (showLocal && !listView && gridLoaded) {
@@ -429,7 +436,6 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                 )
             }
 
-            val emptyModifier = Modifier.fillMaxWidth().height(max(0.dp, contentHeight - host.bottomContentInset))
             val noMatches = query.isNotEmpty() && when (contentTab) {
                 LibraryTab.LocalPlaylists -> library.localPlaylistCount > 0 && localList.isEmpty()
                 LibraryTab.MyPlaylists -> shownMine.isNotEmpty() && myList.isEmpty()
@@ -459,6 +465,8 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                     title = bridge.text("playlist.local.empty.title"),
                     message = bridge.text("playlist.local.empty.desc"),
                     modifier = emptyModifier,
+                    actionText = if (canImport) bridge.text("playlist.local.import") else "",
+                    onAction = bridge.library::requestLocalPlaylistImport,
                 )
             }
             if (showMyPlaylists && !loggedIn && !hasPlaylists) {
@@ -477,7 +485,7 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                 SavedAlbumsContent(host, library, savedAlbumsSignedIn, cardSize.dp, emptyModifier)
             }
 
-            if (contentLoading && !showSavedAlbums) {
+            if (contentLoading && ((showLocal && localList.isNotEmpty()) || (showMyPlaylists && myList.isNotEmpty()))) {
                 // PlaylistGrid's own geometry.
                 val gap = if (width >= Ui.expandedMin) Ui.space6 else Ui.space4
                 val minTile = cardSize.dp

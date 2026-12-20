@@ -373,7 +373,7 @@ fun QPlayerApp(
                     // Online destinations share one setup affordance. Sized from the final
                     // navigation footprint, not the animated rail width.
                     val showSourceSetupPrompt = plugins.sourceSetupRequired && when (overlay) {
-                        null -> nav.page == 0 || nav.page == 1 || nav.page == nav.libraryPageIndex
+                        null -> nav.page == 0 || nav.page == 1
                         RouteType.Detail, RouteType.Artist, RouteType.Album, RouteType.Account -> true
                         else -> false
                     }
