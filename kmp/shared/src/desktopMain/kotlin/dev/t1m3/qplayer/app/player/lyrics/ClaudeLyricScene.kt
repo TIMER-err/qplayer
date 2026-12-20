@@ -258,16 +258,8 @@ private fun ClaudeStage(
     val rows = timeline?.rows.orEmpty()
     val track = playback.currentMediaId.ifEmpty { playback.title + "|" + playback.artist }
     val breakLabel = bridge.text("lyric.caption.interlude")
-    val rhymeHighlight = settings.bool("lyricRhymeHighlight")
-    val rhymeAi = settings.bool("lyricRhymeAi")
-    val rhymeMap = rememberSongRhymeMap(
-        trackKey = track,
-        rows = rows,
-        enabled = rhymeHighlight,
-        aiEnabled = rhymeAi,
-    )
-    val captionTimeline = remember(rows, track, playback.durationMs, breakLabel, rhymeMap) {
-        planClaudeTimeline(rows, playback.durationMs, track.hashCode(), breakLabel, rhymeMap)
+    val captionTimeline = remember(rows, track, playback.durationMs, breakLabel) {
+        planClaudeTimeline(rows, playback.durationMs, track.hashCode(), breakLabel)
     }
     val cues = captionTimeline.main
     val ms = remember { mutableLongStateOf(bridge.lyricRenderClock.value.positionAt(System.nanoTime())) }

@@ -20,12 +20,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -172,12 +169,6 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         raster.closeTextures()
     }
 
-    fun clearCache() {
-        for (raster in rasterCache.values) release(raster)
-        rasterCache.clear()
-        cachedBytes = 0L
-    }
-
     fun layout(
         row: LyricRow,
         width: Int,
@@ -191,7 +182,6 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         lineSpacing: Float = 2f,
         scaleEmphasis: Boolean = true,
         centered: Boolean = false,
-        rhymeSpans: List<RhymeSpan> = emptyList(),
     ): Line {
         val background = row.channel.background
         val align = when (row.channel) {
@@ -203,7 +193,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         val wrapWidth = (if (background || !scaleEmphasis) width else (width / 1.14f).toInt()).coerceAtLeast(1)
         val breaks = UnicodeBreaks.analyze(row.text)
         val wrapped = wrap(row.text, em, wrapWidth, fontFamily, fontWeight, density, breaks,
-            tokenOffsets(row), mapOffsets = row.timed || linearLrc, rhymeSpans = if (background) emptyList() else rhymeSpans)
+            tokenOffsets(row), mapOffsets = row.timed || linearLrc)
         val text = wrapped.text
         val edges = Array(text.lineCount) { inkBounds(text, it, trimLeading = true) }
         val pieces = Array(text.lineCount) { ArrayList<Piece>() }
@@ -480,32 +470,15 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         breaks: UnicodeBreaks.Analysis = UnicodeBreaks.analyze(source),
         tokenOffsets: IntArray? = null,
         mapOffsets: Boolean = false,
-        rhymeSpans: List<RhymeSpan> = emptyList(),
     ): Wrapped {
         val style = TextStyle(
             fontSize = with(density) { em.toSp() }, fontFamily = family, fontWeight = weight,
             textAlign = TextAlign.Left, textMotion = TextMotion.Animated,
         )
-        val boldWeight = if (weight.weight >= FontWeight.Bold.weight) FontWeight.Black else FontWeight.ExtraBold
-        fun buildStyled(value: String, map: IntArray?): AnnotatedString {
-            if (rhymeSpans.isEmpty()) return AnnotatedString(value)
-            return buildAnnotatedString {
-                append(value)
-                for (sp in rhymeSpans) {
-                    val s = if (map != null && sp.startChar in map.indices) map[sp.startChar] else sp.startChar
-                    val e = if (map != null && sp.endChar in map.indices) map[sp.endChar] else sp.endChar
-                    val cs = s.coerceIn(0, value.length)
-                    val ce = e.coerceIn(cs, value.length)
-                    if (ce > cs) addStyle(SpanStyle(fontWeight = boldWeight), cs, ce)
-                }
-            }
-        }
-        fun measure(value: String, map: IntArray? = null) = textMeasurer.measure(
-            buildStyled(value, map), style, softWrap = false,
-            layoutDirection = LayoutDirection.Ltr, density = density, skipCache = true,
-        )
+        fun measure(value: String) = textMeasurer.measure(value, style, softWrap = false,
+            layoutDirection = LayoutDirection.Ltr, density = density, skipCache = true)
 
-        val measured = measure(source, null)
+        val measured = measure(source)
         val hasHardBreaks = breaks.mandatory.any { it }
         if (measured.lineCount == 1 && measured.getLineRight(0) - measured.getLineLeft(0) <= width + 0.5f &&
             !hasHardBreaks) return Wrapped(measured)
@@ -535,8 +508,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
         // Re-shape at selected line boundaries (as the reference renderer does).
         // Keep a UTF-16 source map for timings; inserted breaks never become notes.
         val text = StringBuilder(source.length + starts.size)
-        val needOffsets = mapOffsets || rhymeSpans.isNotEmpty()
-        val offsets = if (needOffsets) IntArray(source.length + 1) else null
+        val offsets = if (mapOffsets) IntArray(source.length + 1) else null
         for (i in 0 until starts.lastIndex) {
             val start = starts[i]
             val end = starts[i + 1]
@@ -549,7 +521,7 @@ internal class LyricInk(private val textMeasurer: TextMeasurer) : AutoCloseable 
             if (i + 1 < starts.lastIndex) text.append('\n')
         }
         if (offsets != null) offsets[source.length] = text.length
-        return Wrapped(measure(text.toString(), offsets), if (mapOffsets) offsets else null, if (mapOffsets) starts else null)
+        return Wrapped(measure(text.toString()), offsets, if (mapOffsets) starts else null)
     }
 
     private fun tokenOffsets(row: LyricRow): IntArray? {

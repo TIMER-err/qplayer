@@ -187,7 +187,7 @@ public final class SettingsCatalog {
                 .group("interface")
                 .build());
         // Master switch for every AI surface (DJ chat, daily playlists, AI home shelves,
-        // posters, rhyme refinement, the service settings button). Off: none of them show or run.
+        // posters and the service settings button). Off: none of them show or run.
         out.add(SettingSpec.toggle("aiFeatures", APPEARANCE, "settings.aiFeatures.title", false)
                 .desc("settings.aiFeatures.desc")
                 .onlyOn(DESKTOP).group("interface").build());
@@ -401,18 +401,6 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.toggle("lyricEdgeBlur", LYRIC, "settings.lyricEdgeBlur.title", false)
                 .desc("settings.lyricEdgeBlur.desc")
-                .group("lyricMotion")
-                .build());
-        // Opt-in and desktop-only: rap rhyme emphasis re-lays out every line of the song.
-        out.add(SettingSpec.toggle("lyricRhymeHighlight", LYRIC, "settings.lyricRhymeHighlight.title", false)
-                .desc("settings.lyricRhymeHighlight.desc")
-                .onlyOn(DESKTOP)
-                .group("lyricMotion")
-                .build());
-        // Opt-in: sends each track's lyrics to the configured AI endpoint.
-        out.add(SettingSpec.toggle("lyricRhymeAi", LYRIC, "settings.lyricRhymeAi.title", false)
-                .desc("settings.lyricRhymeAi.desc")
-                .onlyOn(DESKTOP)
                 .group("lyricMotion")
                 .build());
         // Wide-window layout: no cover, lyrics across the whole page, transport

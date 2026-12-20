@@ -401,8 +401,6 @@ fun main(args: Array<String>) {
                     dev.t1m3.qplayer.desktop.kmp.ai.ClaudeHomePlaylistCard(bridge, playlist, onOpen, cardMod)
                 },
                 dev.t1m3.qplayer.app.shell.LocalSidebarWindowExpander provides sidebarExpanderHost,
-                dev.t1m3.qplayer.app.player.lyrics.LocalRhymeAiEnhancer provides
-                    if (aiEnabled) dev.t1m3.qplayer.desktop.kmp.ai.DesktopRhymeAiEnhancer::enhance else null,
                 dev.t1m3.qplayer.app.shell.LocalSidebarRightReporter provides { sidebarRightDp = it },
                 dev.t1m3.qplayer.app.shell.LocalAiDjPage provides aiSession?.let { session ->
                     { host: dev.t1m3.qplayer.app.shell.PageHost ->
