@@ -150,6 +150,54 @@ public class PlayerControllerAccountTest {
         assertEquals(Integer.valueOf(3), controller.userLevel.peek());
     }
 
+    @Test
+    public void switchingQrMethodsIgnoresTheOldChallengeAndLateBrowserCancellation() throws Exception {
+        install("fixture", "return {loggedIn:false};", twoQrMethods()
+                + "if (args.operation === 'begin') return args.methodId === 'first'"
+                + " ? {status:'success'} : {id:'second-challenge',status:'scanned',message:'Finishing second sign-in'};"
+                + "return {status:'scanned',message:'Finishing second sign-in'};");
+        startController();
+        assertTrue(controller.beginSourceLogin("fixture"));
+        await(() -> controller.pluginLoginMethodsReady.peek());
+        long revision = controller.webLoginSuccessRevision.peek();
+
+        synchronized (ControllerLock.MONITOR) {
+            controller.startQrLogin("first");
+            controller.startQrLogin("second");
+            controller.startQrLogin("cookie");
+            controller.cancelWebLogin();
+        }
+        await(() -> controller.qrStatus.peek() == 802);
+
+        assertEquals("second", controller.qrLoginMethodId.peek());
+        assertEquals("Finishing second sign-in", controller.loginProgressMessage.peek());
+        assertEquals(revision, controller.webLoginSuccessRevision.peek().longValue());
+    }
+
+    @Test
+    public void anExpiredQrChallengeRefreshesTheSameMethod() throws Exception {
+        install("fixture", "return {loggedIn:false};", twoQrMethods()
+                + "if (args.operation === 'begin') {"
+                + " if (args.methodId !== 'second') throw new Error('Wrong method');"
+                + " return ++loginCalls === 1 ? {id:'old',status:'waiting'}"
+                + " : {id:'fresh',status:'scanned',message:'Second QR refreshed'}; }"
+                + "return args.challengeId === 'old' ? {status:'expired'}"
+                + " : {status:'scanned',message:'Second QR refreshed'};");
+        startController();
+        assertTrue(controller.beginSourceLogin("fixture"));
+        await(() -> controller.pluginLoginMethodsReady.peek());
+
+        controller.startQrLogin("second");
+        await(() -> controller.qrStatus.peek() == 802);
+        assertEquals("Second QR refreshed", controller.loginProgressMessage.peek());
+    }
+
+    private static String twoQrMethods() {
+        return "if (args.operation === 'methods') return ["
+                + "{id:'first',type:'qr',label:'First'}, {id:'second',type:'qr',label:'Second'},"
+                + "{id:'cookie',type:'credential',label:'Cookie'}];";
+    }
+
     private void startController() {
         controller = new PlayerController(new SilentBackend(), track -> {}, NeteaseClient.INSTANCE);
     }
@@ -194,6 +242,11 @@ public class PlayerControllerAccountTest {
     }
 
     private void install(String id, String accountBody) throws Exception {
+        install(id, accountBody, "if (args.operation === 'methods') return [];"
+                + "if (args.operation === 'logout') signedOut = true; return true;");
+    }
+
+    private void install(String id, String accountBody, String loginBody) throws Exception {
         PluginManifest manifest = new PluginManifest();
         manifest.schemaVersion = 1;
         manifest.id = id;
@@ -204,9 +257,8 @@ public class PlayerControllerAccountTest {
         manifest.capabilities.add("login");
         manifest.permissions.add("credentials");
         byte[] json = new Gson().toJson(manifest).getBytes(StandardCharsets.UTF_8);
-        byte[] script = ("var calls = 0; var signedOut = false; module.exports = {handlers:{"
-                + "login: function(args) { if (args.operation === 'methods') return [];"
-                + "if (args.operation === 'logout') signedOut = true; return true; },"
+        byte[] script = ("var calls = 0; var loginCalls = 0; var signedOut = false; module.exports = {handlers:{"
+                + "login: function(args) { " + loginBody + " },"
                 + "account: function() { calls++; " + accountBody + " } }};")
                 .getBytes(StandardCharsets.UTF_8);
         Map<String, String> hashes = new LinkedHashMap<>();

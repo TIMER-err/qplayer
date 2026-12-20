@@ -20,9 +20,11 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 
 /** Provider-declared website login in Android's app-private system WebView. */
-public final class SourceWebLoginActivity extends Activity {
+public final class SourceWebLoginActivity extends ComponentActivity {
     static final String EXTRA_COOKIE_HEADER = "sourceCookieHeader";
     static final String EXTRA_LOGIN_URL = "loginUrl";
     static final String EXTRA_COOKIE_URL = "cookieUrl";
@@ -101,6 +103,12 @@ public final class SourceWebLoginActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         fitSystemBars(root);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (webView.canGoBack()) webView.goBack();
+                else finish();
+            }
+        });
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -128,11 +136,6 @@ public final class SourceWebLoginActivity extends Activity {
                 handler.postDelayed(cookiePoll, 800L);
             }
         });
-    }
-
-    @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
     }
 
     @Override protected void onDestroy() {

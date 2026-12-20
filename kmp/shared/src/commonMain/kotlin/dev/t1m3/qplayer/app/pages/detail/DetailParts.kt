@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -99,6 +101,7 @@ internal fun FilterField(
     width: Dp,
     modifier: Modifier = Modifier,
     label: String = bridge.text("playlist.searchInside"),
+    clearable: Boolean = false,
 ) {
     val colors = Ui.colors
     TextField(
@@ -113,6 +116,16 @@ internal fun FilterField(
         leadingIcon = {
             Glyph("search", Modifier.padding(start = 16.dp, end = 8.dp), size = 22.dp, color = colors.textSecondary)
         },
+        trailingIcon = if (clearable && enabled && text.isNotEmpty()) {
+            {
+                val clearLabel = bridge.text("common.clearSearch")
+                GlyphIconButton(
+                    icon = "close",
+                    onClick = { onTextChange("") },
+                    modifier = Modifier.semantics { contentDescription = clearLabel },
+                )
+            }
+        } else null,
     )
 }
 

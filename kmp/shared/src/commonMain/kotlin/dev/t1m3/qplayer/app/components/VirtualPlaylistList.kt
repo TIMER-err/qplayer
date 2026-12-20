@@ -50,6 +50,7 @@ fun VirtualPlaylistList(
     reorderable: Boolean = false,
     onDelete: (PlaylistItem) -> Unit = {},
     onUnsubscribe: (PlaylistItem) -> Unit = {},
+    onHide: ((PlaylistItem) -> Unit)? = null,
     onMove: (from: Int, to: Int) -> Unit = { _, _ -> },
     onReorderCommitted: () -> Unit = {},
 ) {
@@ -157,6 +158,7 @@ fun VirtualPlaylistList(
                     },
                     onDelete = { onDelete(playlist) },
                     onUnsubscribe = { onUnsubscribe(playlist) },
+                    onHide = onHide?.let { hide -> { hide(playlist) } },
                 )
             }
         }

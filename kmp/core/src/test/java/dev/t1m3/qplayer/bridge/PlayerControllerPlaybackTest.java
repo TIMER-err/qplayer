@@ -735,6 +735,16 @@ public class PlayerControllerPlaybackTest {
             controller.prev();
             assertEquals("a second prev must not bounce back to the song we just left",
                     0, playIndex(controller));
+            java.lang.reflect.Field rng = PlayerController.class.getDeclaredField("rng");
+            rng.setAccessible(true);
+            // From the first slot, the next random draw would jump straight to slot 2.
+            ((java.util.Random) rng.get(controller)).setSeed(3);
+            controller.next();
+            assertEquals("next after moving back must replay the following history entry",
+                    1, playIndex(controller));
+            controller.next();
+            assertEquals("next must replay both forward entries in order",
+                    2, playIndex(controller));
         } finally {
             if (controller != null) lifecycle.close(controller);
             AppDirs.setBase(oldBase);

@@ -12,12 +12,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
+import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 import androidx.media.session.MediaButtonReceiver;
@@ -25,6 +27,7 @@ import androidx.media.session.MediaButtonReceiver;
 import dev.t1m3.qplayer.bridge.PlayerController;
 import dev.t1m3.qplayer.bridge.PlaybackSnapshot;
 import dev.t1m3.qplayer.i18n.I18n;
+import dev.t1m3.qplayer.media.MediaId;
 import dev.t1m3.qplayer.util.Logger;
 import dev.t1m3.qplayer.android.kmp.R;
 
@@ -53,6 +56,9 @@ public final class PlaybackService extends Service {
     public static final String ACTION_REFRESH = "dev.t1m3.qplayer.action.REFRESH";
     public static final String ACTION_TOGGLE_OVERLAY_LOCK = "dev.t1m3.qplayer.action.TOGGLE_OVERLAY_LOCK";
     private static final String CUSTOM_OVERLAY_LOCK = "TOGGLE_OVERLAY_LOCK";
+    private static final String CUSTOM_FAVORITE = "dev.t1m3.qplayer.action.FAVORITE";
+    private static final String FAVORITE_MEDIA_ID = "mediaId";
+    private static final String FAVORITE_WAS_LIKED = "wasLiked";
     private static final String CHANNEL_ID = "qplayer.playback";
     /** Package-visible so {@link QPlayerKmpApplication}'s crash handler can cancel
      *  this notification without needing a live Service instance. */
@@ -118,7 +124,9 @@ public final class PlaybackService extends Service {
                 stopSelf();
             }
             @Override public void onCustomAction(String action, Bundle extras) {
-                if (CUSTOM_OVERLAY_LOCK.equals(action)) {
+                if (CUSTOM_FAVORITE.equals(action) && extras != null) {
+                    changeFavorite(extras.getString(FAVORITE_MEDIA_ID), extras.getBoolean(FAVORITE_WAS_LIKED));
+                } else if (CUSTOM_OVERLAY_LOCK.equals(action)) {
                     OverlayLyricWindow.toggleLocked();
                     try { refresh(); } catch (Throwable e) {
                         Logger.error("PlaybackService: refresh failed: {}", e.toString());
@@ -169,14 +177,37 @@ public final class PlaybackService extends Service {
         }
     }
 
+    private void changeFavorite(String mediaId, boolean wasLiked) {
+        PlayerController c = controller;
+        if (c == null || mediaId == null) return;
+        QPlayerKmpApplication app = (QPlayerKmpApplication) getApplication();
+        app.getOwnerTasks().execute(() -> {
+            var current = c.currentTrack();
+            // Ignore a delayed press after changing songs or after the heart has changed state.
+            if (current == null || !mediaId.equals(current.canonicalId())
+                    || !c.isMediaLikeable(mediaId) || c.isMediaLiked(mediaId) != wasLiked) return;
+            if (c.providerLoggedIn(MediaId.parse(mediaId).provider())) {
+                c.toggleLikeMedia(mediaId);
+            } else {
+                main.post(() -> Toast.makeText(app, I18n.tr("toast.signInRequired"), Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : null;
+        if (CUSTOM_FAVORITE.equals(action)) {
+            if (controller == null) stopSelf(startId);
+            else changeFavorite(intent.getStringExtra(FAVORITE_MEDIA_ID),
+                    intent.getBooleanExtra(FAVORITE_WAS_LIKED, false));
+            return START_NOT_STICKY;
+        }
         // Hardware / bluetooth media buttons routed through the session callback.
         MediaButtonReceiver.handleIntent(session, intent);
-        if (intent != null && ACTION_TOGGLE_OVERLAY_LOCK.equals(intent.getAction())) {
+        if (ACTION_TOGGLE_OVERLAY_LOCK.equals(action)) {
             OverlayLyricWindow.toggleLocked();
         }
-        String action = intent != null ? intent.getAction() : null;
         boolean widgetControl = PlaybackWidget.isControl(action);
         PlayerController c = controller;
         if (widgetControl && c == null) {
@@ -371,6 +402,12 @@ public final class PlaybackService extends Service {
                         | PlaybackStateCompat.ACTION_STOP)
                 .setState(playing ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                         pos, playing ? 1f : 0f);
+        if (t != null && t.likeable()) {
+            state.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
+                    CUSTOM_FAVORITE, favoriteLabel(t), favoriteIcon(t))
+                    .setExtras(favoriteExtras(t))
+                    .build());
+        }
         if (OverlayLyricWindow.isWanted()) {
             boolean locked = OverlayLyricWindow.isLocked();
             state.addCustomAction(new PlaybackStateCompat.CustomAction.Builder(
@@ -427,17 +464,20 @@ public final class PlaybackService extends Service {
                 .setColorized(true);
         if (art != null) b.setLargeIcon(art);
 
-        b.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_previous, "prev",
+        b.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_previous, I18n.tr("overlay.controls.prev"),
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this,
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS)));
         b.addAction(new NotificationCompat.Action(
                 playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
-                playing ? "pause" : "play",
+                I18n.tr(playing ? "notif.pause" : "notif.play"),
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this,
                         PlaybackStateCompat.ACTION_PLAY_PAUSE)));
-        b.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_next, "next",
+        b.addAction(new NotificationCompat.Action(android.R.drawable.ic_media_next, I18n.tr("overlay.controls.next"),
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this,
                         PlaybackStateCompat.ACTION_SKIP_TO_NEXT)));
+        if (t != null && t.likeable()) {
+            b.addAction(new NotificationCompat.Action(favoriteIcon(t), favoriteLabel(t), favoriteIntent(t)));
+        }
         if (OverlayLyricWindow.isWanted()) {
             boolean locked = OverlayLyricWindow.isLocked();
             b.addAction(new NotificationCompat.Action(
@@ -455,6 +495,31 @@ public final class PlaybackService extends Service {
                                 PlaybackStateCompat.ACTION_STOP));
         b.setStyle(style);
         return b.build();
+    }
+
+    private static String favoriteLabel(PlaybackSnapshot.TrackMetadata track) {
+        return I18n.tr(track.liked() ? "notif.unlike" : "notif.like");
+    }
+
+    private static int favoriteIcon(PlaybackSnapshot.TrackMetadata track) {
+        return track.liked() ? R.drawable.ic_widget_heart_filled : R.drawable.ic_widget_heart_outline;
+    }
+
+    private static Bundle favoriteExtras(PlaybackSnapshot.TrackMetadata track) {
+        Bundle extras = new Bundle();
+        extras.putString(FAVORITE_MEDIA_ID, track.canonicalId());
+        extras.putBoolean(FAVORITE_WAS_LIKED, track.liked());
+        return extras;
+    }
+
+    private PendingIntent favoriteIntent(PlaybackSnapshot.TrackMetadata track) {
+        Intent toggle = new Intent(this, PlaybackService.class)
+                .setAction(CUSTOM_FAVORITE)
+                .setData(new Uri.Builder().scheme("qplayer").authority("favorite")
+                        .appendPath(track.canonicalId()).build())
+                .putExtras(favoriteExtras(track));
+        // PendingIntent equality ignores extras, so key it by both track and the displayed state.
+        return PendingIntent.getService(this, track.liked() ? 4 : 3, toggle, PendingIntent.FLAG_IMMUTABLE);
     }
 
     private PendingIntent overlayLockIntent() {

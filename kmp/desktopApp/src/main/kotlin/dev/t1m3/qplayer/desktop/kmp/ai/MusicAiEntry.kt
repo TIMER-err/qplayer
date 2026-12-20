@@ -2,17 +2,16 @@ package dev.t1m3.qplayer.desktop.kmp.ai
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.t1m3.qplayer.ai.AiChatProbe
@@ -71,93 +70,139 @@ internal fun AiConfigDialog(
     val colors = Ui.colors
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(AiConfig()) }
-    var ready by remember { mutableStateOf(false) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-    var statusMessage by remember { mutableStateOf("") }
-    var statusError by remember { mutableStateOf(false) }
-    val busy = activeJob != null
+    var original by remember { mutableStateOf<AiConfig?>(null) }
+    var saveError by remember { mutableStateOf("") }
+    var testJob by remember { mutableStateOf<Job?>(null) }
+    var testResult by remember { mutableStateOf<AiChatProbe.Result?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val dirty = original?.let { it != config } == true
+    val busy = saving || testJob != null
+
+    fun updateConnection(updated: AiConfig) {
+        config = updated
+        saveError = ""
+        testResult = null
+    }
 
     LaunchedEffect(Unit) {
         try {
             config = withContext(Dispatchers.IO) { AiConfigStore.read() }
-            ready = true
+            original = config
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
-            statusError = true
-            statusMessage = bridge.text("ai.readError")
-            ready = true
+            saveError = bridge.text("ai.readError")
         }
     }
 
-    fun runTask(action: suspend () -> Unit) {
-        if (activeJob != null) return
-        activeJob = scope.launch {
+    fun saveAndClose() {
+        if (saving) return
+        if (original == config || original == null) {
+            onDismiss()
+            return
+        }
+        testJob?.cancel()
+        saving = true
+        saveError = ""
+        val draft = config
+        scope.launch {
             try {
-                action()
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                statusError = true
-                statusMessage = describeAiError(e, config)
+                withContext(Dispatchers.IO) { AiConfigStore.save(draft) }
+                session.configRevision++
+                onDismiss()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                saveError = bridge.text("ai.invalidUrl")
+            } catch (_: Exception) {
+                saveError = bridge.text("ai.saveError")
             } finally {
-                activeJob = null
+                saving = false
             }
         }
     }
 
     MiuixDialog(
         show = true,
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::saveAndClose,
         title = bridge.text("ai.connection"),
-        showAcceptButton = false,
-        rejectText = bridge.text("common.close"),
-        onReject = onDismiss,
+        footerNotice = saveError,
+        showAcceptButton = dirty,
+        acceptText = bridge.text(if (saving) "ai.saving" else "ai.saveAndClose"),
+        rejectText = bridge.text(if (dirty) "common.cancel" else "common.close"),
+        closeOnScrim = !dirty,
+        maxHeightFraction = 0.9f,
+        onReject = { if (!saving) original?.let { config = it } },
     ) {
-        if (!ready) {
-            BasicText("正在读取配置…", style = uiText(Ui.textCaption, color = colors.textSecondary))
+        if (original == null) {
+            if (saveError.isEmpty()) {
+                BasicText(bridge.text("ai.loading"), style = uiText(Ui.textCaption, color = colors.textSecondary))
+            }
             return@MiuixDialog
         }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 500.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BasicText(
-                "支持 Ctrl+C / Ctrl+V 或点击输入框右侧粘贴按钮，配置完成后首页将自动生成今日三组歌单与时段歌单。",
-                style = uiText(Ui.textCaption, color = colors.textSecondary),
-            )
-
-            // ---- 分区一：模型连接 ----
-            BasicText("模型连接", style = uiText(Ui.textCaption, bold = true, color = colors.brandAccent))
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DialogTextField(
                 value = config.endpoint,
-                onValueChange = { config = config.copy(endpoint = it.trim()) },
+                onValueChange = { updateConnection(config.copy(endpoint = it.trim())) },
                 label = bridge.text("ai.url"),
                 allowPasteButton = true,
                 enabled = !busy,
             )
             DialogTextField(
                 value = config.model,
-                onValueChange = { config = config.copy(model = it.trim()) },
+                onValueChange = { updateConnection(config.copy(model = it.trim())) },
                 label = bridge.text("ai.model"),
                 allowPasteButton = true,
                 enabled = !busy,
             )
             DialogTextField(
                 value = config.key,
-                onValueChange = { config = config.copy(key = it.trim()) },
-                label = "API Key",
+                onValueChange = { updateConnection(config.copy(key = it.trim())) },
+                label = bridge.text("ai.optionalKey"),
                 isPassword = true,
                 allowPasteButton = true,
                 enabled = !busy,
             )
+            MiuixButton(
+                text = bridge.text(if (testJob == null) "ai.test" else "ai.testing"),
+                onClick = {
+                    val draft = try {
+                        config.normalized()
+                    } catch (_: IllegalArgumentException) {
+                        saveError = bridge.text("ai.invalidUrl")
+                        return@MiuixButton
+                    }
+                    saveError = ""
+                    testResult = null
+                    testJob = scope.launch {
+                        try {
+                            testResult = withContext(Dispatchers.IO) {
+                                AiChatProbe.ask(draft.endpoint, draft.key, draft.model, 20000, "", "Reply OK")
+                            }
+                        } finally {
+                            testJob = null
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy && config.configured,
+                type = ButtonType.Outlined,
+            )
+            testResult?.let { reply ->
+                BasicText(
+                    if (reply.ok) bridge.text("ai.testOk", reply.elapsedMs, reply.text.take(80))
+                    else bridge.text("ai.testError", reply.text.lineSequence().first().take(160)),
+                    style = uiText(Ui.textCaption, color = if (reply.ok) colors.hint else colors.danger),
+                )
+            }
 
-            // ---- 分区二：可选联网与天气 ----
-            BasicText("联网与位置（可选）", style = uiText(Ui.textCaption, bold = true, color = colors.brandAccent))
+            BasicText(bridge.text("ai.optionalServices"), style = uiText(Ui.textCaption, bold = true, color = colors.brandAccent))
             DialogTextField(
                 value = config.search,
-                onValueChange = { config = config.copy(search = it.trim()) },
+                onValueChange = {
+                    config = config.copy(search = it.trim())
+                    saveError = ""
+                },
                 label = bridge.text("ai.search"),
                 allowPasteButton = true,
                 enabled = !busy,
@@ -178,8 +223,7 @@ internal fun AiConfigDialog(
                 enabled = !busy,
             )
 
-            // ---- 分区三：偏好开关 ----
-            BasicText("推荐偏好", style = uiText(Ui.textCaption, bold = true, color = colors.brandAccent))
+            BasicText(bridge.text("ai.recommendationPreferences"), style = uiText(Ui.textCaption, bold = true, color = colors.brandAccent))
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -209,52 +253,6 @@ internal fun AiConfigDialog(
                 )
             }
 
-            if (statusMessage.isNotBlank()) {
-                BasicText(
-                    statusMessage,
-                    style = uiText(Ui.textCaption, color = if (statusError) colors.danger else colors.hint),
-                )
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MiuixButton(
-                    text = bridge.text("ai.test"),
-                    onClick = {
-                        statusError = false
-                        statusMessage = "正在测试连接…"
-                        runTask {
-                            val reply = withContext(Dispatchers.IO) {
-                                AiChatProbe.ask(config.endpoint, config.key, config.model, 20000, "", "Reply OK")
-                            }
-                            statusError = false
-                            statusMessage = "连接成功 · HTTP ${reply.httpStatus} · ${reply.elapsedMs} ms · ${reply.text.take(80)}"
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy && config.configured,
-                    type = ButtonType.Outlined,
-                    cornerRadius = Ui.radiusFull,
-                )
-                MiuixButton(
-                    text = bridge.text("common.save"),
-                    onClick = {
-                        runTask {
-                            withContext(Dispatchers.IO) { AiConfigStore.save(config) }
-                            session.configRevision++
-                            statusError = false
-                            statusMessage = ""
-                            onDismiss()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy && config.configured,
-                    cornerRadius = Ui.radiusFull,
-                )
-            }
         }
     }
 }
@@ -271,7 +269,7 @@ private fun AiToggleRow(
         Modifier
             .fillMaxWidth()
             .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(enabled = enabled, onClick = onToggle)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

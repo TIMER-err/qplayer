@@ -84,8 +84,10 @@ private val WideMin: Dp = 720.dp
 private val QueueSlot: Dp = 44.dp
 
 /** Desktop uses a 56 dp capsule; the mobile transport keeps its own compact / wide height. */
-fun miniPlayerHeight(width: Dp, liquidGlass: Boolean, desktop: Boolean = false): Dp = when {
+internal fun miniPlayerHeight(width: Dp, liquidGlass: Boolean, desktop: Boolean, compactGlass: Boolean): Dp = when {
     desktop -> 56.dp
+    compactGlass && width < WideMin -> 60.dp
+    compactGlass -> 66.dp
     liquidGlass && width < WideMin -> 80.dp
     else -> Ui.playerBarHeight
 }
@@ -168,6 +170,7 @@ internal fun MiniPlayer(
     onLyricsRequested: () -> Unit,
     onQueueRequested: () -> Unit,
     modifier: Modifier = Modifier,
+    compactGlass: Boolean,
 ) {
     val bridge = host.bridge
     val playback by bridge.playback.state.collectAsState()
@@ -195,7 +198,7 @@ internal fun MiniPlayer(
         val w = maxWidth
         val wide = w >= if (desktopVolume) 560.dp else WideMin
         val glassCompact = liquidGlass && !wide
-        val h = miniPlayerHeight(w, liquidGlass, desktopVolume)
+        val h = miniPlayerHeight(w, liquidGlass, desktopVolume, compactGlass)
 
         // The VolumePopup closes when the bar is resized or moves.
         LaunchedEffect(barWidthPx, barTop) { volumeOpen = false }
@@ -214,7 +217,13 @@ internal fun MiniPlayer(
                 .clickable(interactionSource = null, indication = null, onClick = onLyricsRequested),
         ) {
             // ---- cover --------------------------------------------------------
-            val coverSize = if (desktopVolume) 36.dp else if (glassCompact) 60.dp else if (wide) 52.dp else 48.dp
+            val coverSize = when {
+                desktopVolume -> 36.dp
+                compactGlass -> 44.dp
+                glassCompact -> 60.dp
+                wide -> 52.dp
+                else -> 48.dp
+            }
             val coverY = (h - coverSize) / 2
             val coverX = if (liquidGlass) coverY else 12.dp
             val coverRadius = if (liquidGlass) coverSize / 2 else Ui.radiusSm

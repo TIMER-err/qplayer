@@ -10,6 +10,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.t1m3.qplayer.app.LocalClaudeDesign
@@ -126,6 +128,7 @@ fun LyricTransportRow(
                 height = btn,
                 contentColor = if (playback.playMode == PlayMode.LIST_LOOP) fgMuted else fg,
             )
+            val favoriteLabel = bridge.text(if (playback.currentLiked) "notif.unlike" else "notif.like")
             GlyphIconButton(
                 icon = if (playback.currentLiked) "favorite" else "favorite_border",
                 onClick = {
@@ -135,6 +138,7 @@ fun LyricTransportRow(
                 modifier = Modifier
                     .offset(nextX + btn + fitGap, sideY)
                     .lyricTarget(LyricPart.Like)
+                    .semantics { contentDescription = favoriteLabel }
                     .swallowPresses(interactive && !playback.currentLikeable)
                     .pop(likePop),
                 enabled = interactive && playback.currentLikeable,

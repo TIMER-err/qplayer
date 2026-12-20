@@ -88,20 +88,22 @@ object DesktopFilePickers {
         )
     }
 
-    fun pickPlaylistFile(onPicked: (String) -> Unit) {
+    fun pickPlaylistFile(): CompletableFuture<PlayerController.PlaylistFileBridge.Reader?> =
         show(
             I18n.tr("picker.importPlaylist"), initialDirectory(homeSubdirectory("Documents")),
-            description = I18n.tr("picker.playlistFiles"), extensions = playlistExtensions, onAccepted = onPicked,
-        )
-    }
+            description = I18n.tr("picker.playlistFiles"), extensions = playlistExtensions,
+        ).thenApply { path ->
+            path?.let { PlayerController.PlaylistFileBridge.Reader { StorageFiles.readUtf8(Paths.get(it)) } }
+        }
 
-    fun savePlaylistFile(suggestedFileName: String?, onPicked: (String) -> Unit) {
+    fun savePlaylistFile(suggestedFileName: String): CompletableFuture<PlayerController.PlaylistFileBridge.Writer?> =
         show(
             I18n.tr("picker.exportPlaylist"), initialDirectory(homeSubdirectory("Documents")),
             description = I18n.tr("picker.playlistFiles"), extensions = playlistExtensions,
-            suggestedName = suggestedFileName.orEmpty(), saveSuffix = ".qpl.json", onAccepted = onPicked,
-        )
-    }
+            suggestedName = suggestedFileName, saveSuffix = ".qpl.json",
+        ).thenApply { path ->
+            path?.let { PlayerController.PlaylistFileBridge.Writer { json -> StorageFiles.writeUtf8Atomic(Paths.get(it), json) } }
+        }
 
     /**
      * The plugin audio save ([PlayerController.FileSavePicker]): asks for a destination, then

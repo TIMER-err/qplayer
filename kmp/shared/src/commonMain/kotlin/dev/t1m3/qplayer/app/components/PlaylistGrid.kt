@@ -61,6 +61,7 @@ fun PlaylistGrid(
     reorderable: Boolean = false,
     onDelete: (PlaylistItem) -> Unit = {},
     onUnsubscribe: (PlaylistItem) -> Unit = {},
+    onHide: ((PlaylistItem) -> Unit)? = null,
     onMove: (from: Int, to: Int) -> Unit = { _, _ -> },
     onReorderCommitted: () -> Unit = {},
 ) {
@@ -183,8 +184,9 @@ fun PlaylistGrid(
                                 },
                             onDelete = { onDelete(playlist) },
                             onUnsubscribe = { onUnsubscribe(playlist) },
+                            onHide = onHide?.let { hide -> { hide(playlist) } },
                             coverDeferMs = deferMs,
-                            showOverflow = reorderable,
+                            showOverflow = reorderable || onHide != null,
                             reorderable = reorderable,
                             isScrolling = { state.lazyListState.isScrollInProgress },
                             onReorderStart = { grab ->

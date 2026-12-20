@@ -37,6 +37,7 @@ import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.components.EmptyState
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.IconButtonType
+import dev.t1m3.qplayer.app.components.SongPlaylistButton
 import dev.t1m3.qplayer.app.components.VirtualSongList
 import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.components.filterIndexedSongs
@@ -159,6 +160,7 @@ fun LyricQueuePanel(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                queue.getOrNull(currentIndex)?.let { SongPlaylistButton(bridge, it, Ui.colors.textSecondary) }
                 GlyphIconButton(
                     icon = "my_location",
                     onClick = {

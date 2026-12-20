@@ -66,6 +66,7 @@ public final class OverlayLyricWindow {
     private LyricView view;
     private WindowManager.LayoutParams params;
     private boolean attached;
+    private boolean hideOnPause;
     private float downRawX;
     private float downRawY;
     private int downX;
@@ -100,6 +101,19 @@ public final class OverlayLyricWindow {
         owner = ownerThread;
         Context app = context.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
+        core.registerAction("centerOverlayLyric", () -> main.post(() -> {
+            app.getSharedPreferences("overlay.lyric", Context.MODE_PRIVATE)
+                    .edit().putFloat("nx", 0.5f).apply();
+            OverlayLyricWindow live = instance;
+            if (live != null) live.centerHorizontally();
+        }));
+        core.onChange(SettingsCatalog.OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY, value -> main.post(() -> {
+            OverlayLyricWindow live = instance;
+            if (live == null) return;
+            live.hideOnPause = Boolean.TRUE.equals(value);
+            live.syncPauseVisibility();
+            live.scheduleFrame();
+        }));
         core.onChange(SettingsCatalog.OVERLAY_LYRIC_KEY, value -> main.post(() -> {
             setWanted(app, Boolean.TRUE.equals(value));
             PlaybackService.refreshIfRunning();
@@ -204,6 +218,8 @@ public final class OverlayLyricWindow {
         float d = dm.density;
 
         view = new LyricView(app);
+        view.setContentDescription(I18n.tr("settings.overlayLyric.title"));
+        view.setOnClickListener(v -> toggleControls());
         view.setOnTouchListener(this::onTouch);
 
         int type = Build.VERSION.SDK_INT >= 26
@@ -217,9 +233,11 @@ public final class OverlayLyricWindow {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        params.gravity = Gravity.TOP | Gravity.START;
+        params.gravity = Gravity.TOP | Gravity.LEFT;
         applyStyle();
         restorePosition();
+        hideOnPause = settings != null && settings.bool(SettingsCatalog.OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY);
+        syncPauseVisibility();
         try {
             wm.addView(view, params);
             attached = true;
@@ -256,20 +274,44 @@ public final class OverlayLyricWindow {
                 OverlayLyricPalette.roles(seed, dark),
                 outline, parseColor(outlineColor, 0), spacingPct / 100f, heightDp);
 
-        DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        params.width = Math.round(dm.widthPixels * widthPct / 100f);
+        int screenWidth = overlayScreenSize()[0];
+        int width = Math.round(screenWidth * widthPct / 100f);
+        if (attached && params.width != width) {
+            float nx = prefs.getFloat("nx", storedFraction(params.x, screenWidth, params.width, 0.5f));
+            params.x = mappedPosition(nx, screenWidth, width);
+        }
+        params.width = width;
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         if (locked) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
         params.flags = flags;
+        view.setClickable(!locked);
         if (attached) {
             try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
         }
         clampPosition();
         if (locked) hideControls();
         else placeControls();
+    }
+
+    private void centerHorizontally() {
+        if (!attached) return;
+        params.x = mappedPosition(0.5f, overlayScreenSize()[0], overlayWidth());
+        try { wm.updateViewLayout(view, params); } catch (Throwable ignored) {}
+        placeControls();
+    }
+
+    private void syncPauseVisibility() {
+        if (view == null) return;
+        int visibility = hideOnPause && !view.sample.active ? View.GONE : View.VISIBLE;
+        if (view.getVisibility() == visibility) return;
+        view.setVisibility(visibility);
+        if (visibility == View.GONE) {
+            hideControls();
+            stopFrame();
+        }
     }
 
     private void relayoutForScreen() {
@@ -425,7 +467,7 @@ public final class OverlayLyricWindow {
                 if (dragging) {
                     persistPosition();
                 } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    toggleControls();
+                    v.performClick();
                 }
                 dragging = false;
                 return true;
@@ -462,7 +504,7 @@ public final class OverlayLyricWindow {
         bar.addView(iconButton(playing
                         ? R.drawable.ic_overlay_pause
                         : R.drawable.ic_overlay_play,
-                I18n.tr("overlay.controls.toggle"), true, () -> {
+                I18n.tr(playing ? "notif.pause" : "notif.play"), true, () -> {
                     if (controller != null) controller.toggle();
                     hideControls();
                 }));
@@ -483,7 +525,7 @@ public final class OverlayLyricWindow {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
-        controlParams.gravity = Gravity.TOP | Gravity.START;
+        controlParams.gravity = Gravity.TOP | Gravity.LEFT;
         try {
             wm.addView(bar, controlParams);
             controls = bar;
@@ -558,7 +600,7 @@ public final class OverlayLyricWindow {
 
     private ImageButton iconButton(int icon, String label, boolean emphasized, Runnable action) {
         float d = app.getResources().getDisplayMetrics().density;
-        int size = Math.round(40 * d);
+        int size = Math.round(48 * d);
         ImageButton button = new ImageButton(app);
         button.setImageResource(icon);
         button.setContentDescription(label);
@@ -570,7 +612,6 @@ public final class OverlayLyricWindow {
         button.setBackground(bg);
         button.setColorFilter(emphasized ? 0xFFE8DEF8 : 0xFFCAC4D0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-        lp.setMargins(Math.round(4 * d), 0, Math.round(4 * d), 0);
         button.setLayoutParams(lp);
         button.setOnClickListener(v -> action.run());
         return button;
@@ -611,7 +652,7 @@ public final class OverlayLyricWindow {
 
     private Sample sample(PlayerController c) {
         long position, revision, seekRevision;
-        boolean running, linear;
+        boolean running, active, linear;
         int offset;
         String mediaId, title, artist;
         List<LyricLine> lines;
@@ -620,6 +661,7 @@ public final class OverlayLyricWindow {
             revision = c.playbackRevision();
             seekRevision = c.seekRevision();
             running = c.isLyricClockRunning();
+            active = running || c.isPlaying();
             mediaId = c.currentMediaId.peek();
             title = c.title.peek();
             artist = c.artist.peek();
@@ -633,7 +675,7 @@ public final class OverlayLyricWindow {
         LyricPlaybackClock clock = previous.clock.sample(position, now, running, reset);
         LyricTimeline.Prepared prepared = lines == previous.lines && linear == previous.linear
                 ? previous.prepared : lines == null || lines.isEmpty() ? null : LyricTimeline.prepare(lines, linear);
-        Sample sample = new Sample(clock, revision, seekRevision, running, mediaId == null ? "" : mediaId,
+        Sample sample = new Sample(clock, revision, seekRevision, running, active, mediaId == null ? "" : mediaId,
                 fallbackText(running, title == null ? "" : title.trim(), artist == null ? "" : artist.trim()),
                 offset, lines, linear, prepared);
         lastSample = sample;
@@ -651,7 +693,8 @@ public final class OverlayLyricWindow {
         view.sample = sample;
         restyleIfPaletteChanged();
         if (changed) stopFrame();
-        if (!sample.playing) view.invalidate();
+        syncPauseVisibility();
+        if (!sample.playing && view.getVisibility() == View.VISIBLE) view.invalidate();
         scheduleFrame();
     }
 
@@ -688,7 +731,7 @@ public final class OverlayLyricWindow {
     }
 
     private void scheduleFrame() {
-        if (ticking || !attached || view == null) return;
+        if (ticking || !attached || view == null || view.getVisibility() != View.VISIBLE) return;
         ticking = true;
         boolean playing = view.sample.playing;
         if (playing && !vsyncPending) {
@@ -1003,10 +1046,10 @@ public final class OverlayLyricWindow {
         }
     }
 
-    private record Sample(LyricPlaybackClock clock, long revision, long seekRevision, boolean playing,
+    private record Sample(LyricPlaybackClock clock, long revision, long seekRevision, boolean playing, boolean active,
                           String mediaId, String fallback, int offsetMs, List<LyricLine> lines,
                           boolean linear, LyricTimeline.Prepared prepared) {
-        private static final Sample EMPTY = new Sample(new LyricPlaybackClock(), -1L, -1L, false,
+        private static final Sample EMPTY = new Sample(new LyricPlaybackClock(), -1L, -1L, false, false,
                 "", "", 0, null, false, null);
     }
 

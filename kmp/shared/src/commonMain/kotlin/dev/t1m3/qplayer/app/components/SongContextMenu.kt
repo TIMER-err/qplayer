@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -7,6 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongItem
@@ -63,6 +68,70 @@ fun SongContextMenu(
     )
 }
 
+@Composable
+internal fun SongPlaylistButton(
+    bridge: PlayerBridge,
+    song: SongItem,
+    contentColor: Color,
+) {
+    val localKey = song.localPlaylistKey() ?: return
+    var expanded by remember(song.key) { mutableStateOf(false) }
+    val label = bridge.text("menu.addToPlaylist")
+    Box {
+        GlyphIconButton(
+            "playlist_add",
+            onClick = { expanded = true },
+            modifier = Modifier.semantics { contentDescription = label },
+            contentColor = contentColor,
+        )
+        val entries = if (expanded) {
+            var built by remember(bridge, song) { mutableStateOf<List<MenuEntry>>(emptyList()) }
+            LaunchedEffect(bridge, song) {
+                val online = sourcePlaylistItems(bridge, song)
+                val local = localSubItems(bridge, localKey)
+                built = if (online.isEmpty()) local else {
+                    val backLabel = bridge.text("common.back")
+                    listOf(
+                        MenuEntry.Item(
+                            label, "playlist_add", submenu = MenuEntry.Submenu(backLabel, online),
+                        ),
+                        MenuEntry.Item(
+                            bridge.text("playlist.local.addTo"), "playlist_add",
+                            submenu = MenuEntry.Submenu(backLabel, local),
+                        ),
+                    )
+                }
+            }
+            built
+        } else emptyList()
+        MiuixMenu(expanded, onDismissRequest = { expanded = false }, entries = entries)
+    }
+}
+
+private fun sourcePlaylistItems(bridge: PlayerBridge, song: SongItem): List<MenuEntry> {
+    val library = bridge.library.state.value
+    val actions = bridge.songActions
+    return when (song.kind) {
+        SongKind.Media -> {
+            val prefix = song.mediaId.substringBefore(':') + ":"
+            library.sourcePlaylists.mapNotNull { playlist ->
+                if (!playlist.mutable || !playlist.id.startsWith(prefix)) null
+                else MenuEntry.Item(playlist.name, "queue_music") {
+                    actions.addMediaToPlaylist(playlist.id, song.mediaId)
+                }
+            }
+        }
+        SongKind.NeteaseSong -> if (!bridge.account.state.value.loggedIn) emptyList() else {
+            library.neteasePlaylists.mapNotNull { playlist ->
+                if (!playlist.owned) return@mapNotNull null
+                val id = playlist.id.toLongOrNull() ?: return@mapNotNull null
+                MenuEntry.Item(playlist.name, "queue_music") { actions.addToPlaylist(id, song.songId) }
+            }
+        }
+        else -> emptyList()
+    }
+}
+
 private suspend fun buildSongMenu(
     bridge: PlayerBridge,
     s: SongItem,
@@ -112,12 +181,7 @@ private suspend fun buildSongMenu(
                 }
             }
             val prefix = songId.substringBefore(':') + ":"
-            val sourceSubs = bridge.library.state.value.sourcePlaylists
-                .filter { it.mutable && it.id.startsWith(prefix) }
-                .map { pl ->
-                    val pid = pl.id
-                    MenuEntry.Item(pl.name, "queue_music") { actions.addMediaToPlaylist(pid, songId) }
-                }
+            val sourceSubs = sourcePlaylistItems(bridge, s)
             items += MenuEntry.Item(bridge.text("menu.playNext"), "playlist_play") { actions.playNextMedia(songId) }
             pushQueueMoves()
             if (sourceSubs.isNotEmpty()) {
@@ -158,12 +222,7 @@ private suspend fun buildSongMenu(
             items += MenuEntry.Item(bridge.text("menu.playNext"), "playlist_play") { actions.playNextMedia(songId.toString()) }
             pushQueueMoves()
             if (bridge.account.state.value.loggedIn) {
-                val subs = bridge.library.state.value.neteasePlaylists
-                    .filter { it.owned }
-                    .mapNotNull { pl ->
-                        val pid = pl.id.toLongOrNull() ?: return@mapNotNull null
-                        MenuEntry.Item(pl.name, "queue_music") { actions.addToPlaylist(pid, songId) }
-                    }
+                val subs = sourcePlaylistItems(bridge, s)
                 if (subs.isNotEmpty()) {
                     items += MenuEntry.Item(
                         bridge.text("menu.addToPlaylist"), "playlist_add",
@@ -201,6 +260,13 @@ private sealed interface LocalKey {
     data class Media(val id: String) : LocalKey
     data class Song(val id: Long) : LocalKey
     data class File(val path: String) : LocalKey
+}
+
+private fun SongItem.localPlaylistKey(): LocalKey? = when (kind) {
+    SongKind.Media -> LocalKey.Media(mediaId)
+    SongKind.NeteaseSong -> LocalKey.Song(songId)
+    SongKind.LocalFile -> LocalKey.File(filePath)
+    SongKind.None -> null
 }
 
 /** One toggle per local playlist (check = already in it, tapping removes), then "new playlist". */

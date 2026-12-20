@@ -92,13 +92,9 @@ class DesktopHostServices(private val hideToTray: () -> Unit) : HostServices {
             CompletableFuture.completedFuture(SongDownload.folder(folder) {})
         }
         controller.setPlaylistFileBridge(object : PlayerController.PlaylistFileBridge {
-            override fun open(onPicked: java.util.function.Consumer<String>) {
-                DesktopFilePickers.pickPlaylistFile { path -> onPicked.accept(path) }
-            }
+            override fun open() = DesktopFilePickers.pickPlaylistFile()
 
-            override fun save(suggestedFileName: String, onPicked: java.util.function.Consumer<String>) {
-                DesktopFilePickers.savePlaylistFile(suggestedFileName) { path -> onPicked.accept(path) }
-            }
+            override fun save(suggestedFileName: String) = DesktopFilePickers.savePlaylistFile(suggestedFileName)
         })
         controller.setWebLoginLauncher { loginUrl, cookieUrl, credentialCookieName, providerName ->
             DesktopFilePickers.launchWebLogin(controller, loginUrl, cookieUrl, credentialCookieName, providerName)

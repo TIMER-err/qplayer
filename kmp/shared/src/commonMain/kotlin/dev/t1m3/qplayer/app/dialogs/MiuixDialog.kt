@@ -92,8 +92,8 @@ private const val ResizeMs = 240
  * - Panel: at most 420 wide, 12 from the window edges, padding 24, radius 32, miuix
  *   `background`. Windows of at least 840×480 centre it (scale 0.8→1 and fade); smaller
  *   ones attach it to the bottom and slide it up. 350 ms OutCubic in, 260 ms InCubic out.
- *   Height is capped at the free height (two thirds of it when centred); content height
- *   changes animate over 240 ms OutCubic once open.
+ *   Height is capped at the free height ([maxHeightFraction] of it when centred); content
+ *   height changes animate over 240 ms OutCubic once open.
  * - Body (scrolls, with a miuix scrollbar): 28 dp primary [icon], 18 sp Medium [title],
  *   16 sp [text], then [content], 12 apart and centred.
  * - Actions pinned below the body, 12 apart: the full-width tonal neutral button, then
@@ -121,11 +121,13 @@ fun MiuixDialog(
     showNeutralButton: Boolean = false,
     closeOnScrim: Boolean = true,
     closeOnEscape: Boolean = true,
+    maxHeightFraction: Float = 2f / 3f,
     backPriority: BackPriority = BackPriority.Overlay,
     onAccept: () -> Unit = {},
     onReject: () -> Unit = {},
     onNeutral: () -> Unit = {},
     onClosed: () -> Unit = {},
+    footerNotice: String = "",
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val progress = remember { Animatable(0f) }
@@ -176,7 +178,7 @@ fun MiuixDialog(
             val windowH = maxHeight
             val largeScreen = windowW >= 840.dp && windowH >= 480.dp
             val available = (windowH - topInset - bottomInset - (OutsideMarginDp * 2).dp).coerceAtLeast(0.dp)
-            val cap = if (largeScreen) available * 2f / 3f else available
+            val cap = if (largeScreen) available * maxHeightFraction.coerceIn(0.4f, 1f) else available
             val panelW = min(MaxWidthDp.toFloat(), (windowW - (OutsideMarginDp * 2).dp).value).coerceAtLeast(0f).dp
 
             // Scrim: swallows every pointer event (wheel included); a tap closes when allowed.
@@ -280,7 +282,18 @@ fun MiuixDialog(
                         }
                     }
                     // Always one node, so the layout below has its second measurable.
-                    Box {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (footerNotice.isNotEmpty()) {
+                            BasicText(
+                                footerNotice,
+                                Modifier.fillMaxWidth(),
+                                style = TextStyle(
+                                    fontFamily = LocalUiFontFamily.current,
+                                    fontSize = 14.sp,
+                                    color = Ui.colors.danger,
+                                ),
+                            )
+                        }
                         DialogActions(
                             acceptText = acceptText,
                             rejectText = rejectText,

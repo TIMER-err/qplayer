@@ -41,6 +41,8 @@ public final class SettingsCatalog {
      *  see {@link SettingsCore#categories()} — so Android never shows this. */
     public static final String DESKTOP_LYRIC = "desktopLyric";
     public static final String LIQUID_GLASS_EFFECTS_STYLE_KEY = "liquidGlassEffectsStyle";
+    /** Android: reduce the liquid-glass mini player height and cover size for more title room. */
+    public static final String COMPACT_MINI_PLAYER_KEY = "compactMiniPlayer";
     public static final String LOCAL = "local";
     /** Embed the cover into downloaded songs. */
     public static final String DOWNLOAD_COVER_KEY = "downloadCover";
@@ -79,6 +81,7 @@ public final class SettingsCatalog {
     /** Android overlay lyrics: TYPE_APPLICATION_OVERLAY, no root. */
     public static final String OVERLAY_LYRIC_KEY = "overlayLyricEnabled";
     public static final String OVERLAY_LYRIC_LOCKED_KEY = "overlayLyricLocked";
+    public static final String OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY = "overlayLyricHideOnPause";
     public static final String OVERLAY_LYRIC_FONT_SIZE_KEY = "overlayLyricFontSize";
     public static final String OVERLAY_LYRIC_WIDTH_KEY = "overlayLyricWidth";
     public static final String OVERLAY_LYRIC_BG_OPACITY_KEY = "overlayLyricBgOpacity";
@@ -157,6 +160,10 @@ public final class SettingsCatalog {
     public static final String LIBRARY_CARD_SIZE_KEY = "libraryCardSize";
     /** Grid of cover cards (false, default) vs. a compact row list. */
     public static final String LIBRARY_LIST_VIEW_KEY = "libraryListView";
+    private static final String HIDDEN_PLAYLIST_IDS_KEY = "hiddenPlaylistIds";
+    private static final String LIBRARY_DISPLAY_SORT_KEY = "libraryPlaylistDisplaySort";
+
+    public static final String ALLOW_MIX_AUDIO_KEY = "allowMixWithOtherApps";
 
     /** Android: hold the screen awake while the lyric (now-playing) page is
      *  open, the one surface people leave up for a whole song. */
@@ -219,6 +226,13 @@ public final class SettingsCatalog {
                 .dependsOn("liquidGlassNavigation")
                 .group("interface")
                 .build());
+        out.add(SettingSpec.toggle(COMPACT_MINI_PLAYER_KEY, APPEARANCE,
+                        "settings.compactMiniPlayer.title", false)
+                .desc("settings.compactMiniPlayer.desc")
+                .onlyOn(ANDROID)
+                .dependsOn("liquidGlassNavigation")
+                .group("interface")
+                .build());
         out.add(SettingSpec.action("pickFont", APPEARANCE, "settings.font.title",
                         "settings.font.button")
                 .provider("fontName")
@@ -263,6 +277,8 @@ public final class SettingsCatalog {
                 .unit("dp")
                 .group("library")
                 .build());
+        out.add(SettingSpec.hidden(HIDDEN_PLAYLIST_IDS_KEY, SettingSpec.TEXT, "").build());
+        out.add(SettingSpec.hidden(LIBRARY_DISPLAY_SORT_KEY, SettingSpec.TEXT, "").build());
 
         // ---- 播放 -----------------------------------------------------------
         out.add(SettingSpec.toggle("fade", PLAYBACK, "settings.fade.title", false)
@@ -281,6 +297,12 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.toggle("highQuality", PLAYBACK, "settings.highQuality.title", true)
                 .desc("settings.highQuality.desc")
+                .group("audio")
+                .build());
+        out.add(SettingSpec.toggle(ALLOW_MIX_AUDIO_KEY, PLAYBACK,
+                        "settings.allowMixAudio.title", false)
+                .desc("settings.allowMixAudio.desc")
+                .onlyOn(ANDROID)
                 .group("audio")
                 .build());
         // 播放页常亮: the value says how the PAGE behaves while a track plays, and
@@ -425,6 +447,13 @@ public final class SettingsCatalog {
                 .dependsOn(OVERLAY_LYRIC_KEY)
                 .group("overlayLyricGeneral")
                 .build());
+        out.add(SettingSpec.toggle(OVERLAY_LYRIC_HIDE_ON_PAUSE_KEY, OVERLAY_LYRIC,
+                        "settings.overlayLyricHideOnPause.title", false)
+                .desc("settings.overlayLyricHideOnPause.desc")
+                .onlyOn(ANDROID)
+                .dependsOn(OVERLAY_LYRIC_KEY)
+                .group("overlayLyricGeneral")
+                .build());
         out.add(SettingSpec.slider(OVERLAY_LYRIC_FONT_SIZE_KEY, OVERLAY_LYRIC,
                         "settings.overlayLyricFontSize.title", 16, 12, 28, 1)
                 .unit(" px").dots()
@@ -435,6 +464,12 @@ public final class SettingsCatalog {
         out.add(SettingSpec.slider(OVERLAY_LYRIC_WIDTH_KEY, OVERLAY_LYRIC,
                         "settings.overlayLyricWidth.title", 90, 50, 100, 5)
                 .unit("%").dots()
+                .onlyOn(ANDROID)
+                .dependsOn(OVERLAY_LYRIC_KEY)
+                .group("overlayLyricLook")
+                .build());
+        out.add(SettingSpec.action("centerOverlayLyric", OVERLAY_LYRIC,
+                        "settings.overlayLyricCenter.title", "settings.overlayLyricCenter.button")
                 .onlyOn(ANDROID)
                 .dependsOn(OVERLAY_LYRIC_KEY)
                 .group("overlayLyricLook")

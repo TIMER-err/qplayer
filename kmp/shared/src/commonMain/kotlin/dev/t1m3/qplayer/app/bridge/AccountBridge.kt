@@ -27,8 +27,10 @@ object QrStatus {
  * @property qrImage QR modules, row-major, true = dark (`qrImage`).
  * @property qrImagePath a ready QR image file, preferred over [qrImage] when non-empty (`qrImagePath`).
  * @property qrStatus see [QrStatus] (`qrStatus`).
+ * @property qrMethodId selected QR method (`qrLoginMethodId`).
+ * @property progressMessage status text supplied by the source plugin (`loginProgressMessage`).
  * @property webBusy / webError `webLoginBusy` / `webLoginError`.
- * @property successRevision bumped on a successful web/cookie login (`webLoginSuccessRevision`).
+ * @property successRevision bumped on a successful sign-in (`webLoginSuccessRevision`).
  */
 data class LoginState(
     val providerName: String = "",
@@ -49,6 +51,8 @@ data class LoginState(
     val qrImage: List<List<Boolean>> = emptyList(),
     val qrImagePath: String = "",
     val qrStatus: Int = QrStatus.LOADING,
+    val qrMethodId: String = "",
+    val progressMessage: String = "",
     val webBusy: Boolean = false,
     val webError: String = "",
     val successRevision: Long = 0L,
@@ -83,13 +87,9 @@ interface AccountBridge {
     fun logoutSource(providerId: String)
 
     fun startWebLogin()
-    fun cancelWebLogin()
-    fun clearWebLoginError()
+    fun cancelSourceLogin()
     fun submitCookieLogin(cookieHeader: String)
-    fun startQrLogin()
+    fun startQrLogin(methodId: String)
     fun startAppLogin()
     fun openLoginApp()
-
-    /** Called every 800 ms while the QR or app mode is showing. */
-    fun pollQrLogin()
 }

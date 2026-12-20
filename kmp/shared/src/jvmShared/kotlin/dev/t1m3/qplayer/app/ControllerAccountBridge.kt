@@ -49,6 +49,8 @@ internal class ControllerAccountBridge(private val core: ControllerBridge) : Acc
                 qrImage = qrRows.map(c.qrImage.peek()),
                 qrImagePath = c.qrImagePath.peek().orEmpty(),
                 qrStatus = c.qrStatus.peek() ?: QrStatus.LOADING,
+                qrMethodId = c.qrLoginMethodId.peek().orEmpty(),
+                progressMessage = c.loginProgressMessage.peek().orEmpty(),
                 webBusy = c.webLoginBusy.peek() == true,
                 webError = c.webLoginError.peek().orEmpty(),
                 successRevision = c.webLoginSuccessRevision.peek() ?: 0L,
@@ -59,11 +61,9 @@ internal class ControllerAccountBridge(private val core: ControllerBridge) : Acc
     override suspend fun beginSourceLogin(providerId: String): Boolean = core.query { c.beginSourceLogin(providerId) }
     override fun logoutSource(providerId: String) = core.act { c.logoutSource(providerId) }
     override fun startWebLogin() = core.act { c.startWebLogin() }
-    override fun cancelWebLogin() = core.act { c.cancelWebLogin() }
-    override fun clearWebLoginError() = core.act { c.clearWebLoginError() }
+    override fun cancelSourceLogin() = core.act { c.cancelSourceLogin() }
     override fun submitCookieLogin(cookieHeader: String) = core.act { c.submitCookieLogin(cookieHeader) }
-    override fun startQrLogin() = core.act { c.startQrLogin() }
+    override fun startQrLogin(methodId: String) = core.act { c.startQrLogin(methodId) }
     override fun startAppLogin() = core.act { c.startAppLogin() }
     override fun openLoginApp() = core.act { c.openLoginApp() }
-    override fun pollQrLogin() = core.act { c.pollQrLogin() }
 }

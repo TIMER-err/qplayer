@@ -6,6 +6,7 @@ import dev.t1m3.qplayer.model.Track
 import dev.t1m3.qplayer.netease.dto.NeteaseSong
 import dev.t1m3.qplayer.store.*
 import java.net.URI
+import java.net.URISyntaxException
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -29,6 +30,26 @@ internal data class AiConfig(
     val dailyPhrase: Boolean = false,
 ) {
     val configured: Boolean get() = endpoint.isNotBlank() && model.isNotBlank()
+
+    fun normalized(): AiConfig = copy(
+        endpoint = validateAiUrl(endpoint, allowBareLoopback = true),
+        search = validateAiUrl(search),
+    )
+}
+
+private fun validateAiUrl(value: String, allowBareLoopback: Boolean = false): String {
+    val url = value.trim()
+    if (url.isEmpty()) return ""
+    val bare = allowBareLoopback && "://" !in url
+    val uri = try {
+        URI(if (bare) "http://$url" else url)
+    } catch (_: URISyntaxException) {
+        throw IllegalArgumentException()
+    }
+    val host = uri.host?.lowercase()
+    require((uri.scheme == "http" || uri.scheme == "https") && host != null && uri.userInfo == null)
+    require(!bare || host == "localhost" || host == "127.0.0.1" || host == "[::1]")
+    return uri.toString()
 }
 
 internal object AiConfigStore {
@@ -50,14 +71,8 @@ internal object AiConfigStore {
         )
     }
 
-    fun save(c: AiConfig) {
-        for (url in listOf(c.endpoint, c.search).filter(String::isNotBlank)) {
-            val uri = URI(url)
-            require(uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null) {
-                "请输入有效的 API 地址"
-            }
-        }
-        require(c.endpoint.isNotBlank() && c.model.isNotBlank()) { "请填写 API 地址和模型名称" }
+    fun save(config: AiConfig) {
+        val c = config.normalized()
         val p = Properties().apply {
             setProperty("url", c.endpoint)
             setProperty("model", c.model)

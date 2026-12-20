@@ -57,10 +57,10 @@ object AndroidFilePickers {
     private var onDownloadFolderPicked: ((Uri) -> Unit)? = null
     private var pendingStoragePermission: CompletableFuture<Boolean>? = null
     private var storagePermissionRationale: AlertDialog? = null
-    private var settingsImportLauncher: ActivityResultLauncher<Intent>? = null
-    private var settingsExportLauncher: ActivityResultLauncher<Intent>? = null
-    private var pendingSettingsImport: CompletableFuture<(() -> InputStream)?>? = null
-    private var pendingSettingsExport: CompletableFuture<((ByteArray) -> Unit)?>? = null
+    private var openDocumentLauncher: ActivityResultLauncher<Intent>? = null
+    private var saveJsonLauncher: ActivityResultLauncher<Intent>? = null
+    private var pendingDocumentReader: CompletableFuture<(() -> InputStream)?>? = null
+    private var pendingJsonWriter: CompletableFuture<((ByteArray) -> Unit)?>? = null
     private var onCoverPicked: ((ByteArray, String) -> Unit)? = null
     private var onFontPicked: ((ByteArray, String) -> Unit)? = null
     private var onPluginPicked: ((String) -> Unit)? = null
@@ -84,8 +84,8 @@ object AndroidFilePickers {
         pluginLauncher = activity.registerForActivityResult(contract, ::onPluginResult)
         audioSaveLauncher = activity.registerForActivityResult(contract, ::onAudioSaveResult)
         webLoginLauncher = activity.registerForActivityResult(contract, ::onWebLoginResult)
-        settingsImportLauncher = activity.registerForActivityResult(contract, ::onSettingsImportResult)
-        settingsExportLauncher = activity.registerForActivityResult(contract, ::onSettingsExportResult)
+        openDocumentLauncher = activity.registerForActivityResult(contract, ::onOpenDocumentResult)
+        saveJsonLauncher = activity.registerForActivityResult(contract, ::onSaveJsonResult)
         downloadFolderLauncher = activity.registerForActivityResult(contract) { result ->
             val callback = onDownloadFolderPicked
             onDownloadFolderPicked = null
@@ -143,12 +143,10 @@ object AndroidFilePickers {
             onDownloadFolderPicked = null
             pendingStoragePermission?.complete(false)
             pendingStoragePermission = null
-        }
-        if (!destroyed.isChangingConfigurations) {
-            pendingSettingsImport?.complete(null)
-            pendingSettingsExport?.complete(null)
-            pendingSettingsImport = null
-            pendingSettingsExport = null
+            pendingDocumentReader?.complete(null)
+            pendingJsonWriter?.complete(null)
+            pendingDocumentReader = null
+            pendingJsonWriter = null
         }
         webAuthScript?.shutdown()
         webAuthScript = null
@@ -159,8 +157,8 @@ object AndroidFilePickers {
         webLoginLauncher = null
         downloadFolderLauncher = null
         storagePermissionLauncher = null
-        settingsImportLauncher = null
-        settingsExportLauncher = null
+        openDocumentLauncher = null
+        saveJsonLauncher = null
         activity = null
     }
 
@@ -260,61 +258,61 @@ object AndroidFilePickers {
         return result
     }
 
-    fun pickSettingsImport(): CompletableFuture<(() -> InputStream)?> {
+    fun openDocument(): CompletableFuture<(() -> InputStream)?> {
         val result = CompletableFuture<(() -> InputStream)?>()
         main.post {
             try {
-                check(pendingSettingsImport == null)
-                val launcher = checkNotNull(settingsImportLauncher)
-                pendingSettingsImport = result
+                check(pendingDocumentReader == null)
+                val launcher = checkNotNull(openDocumentLauncher)
+                pendingDocumentReader = result
                 launcher.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
             } catch (error: RuntimeException) {
-                if (pendingSettingsImport === result) pendingSettingsImport = null
+                if (pendingDocumentReader === result) pendingDocumentReader = null
                 result.completeExceptionally(error)
             }
         }
         return result
     }
 
-    fun pickSettingsExport(name: String): CompletableFuture<((ByteArray) -> Unit)?> {
+    fun saveJsonDocument(name: String): CompletableFuture<((ByteArray) -> Unit)?> {
         val result = CompletableFuture<((ByteArray) -> Unit)?>()
         main.post {
             try {
-                check(pendingSettingsExport == null)
-                val launcher = checkNotNull(settingsExportLauncher)
-                pendingSettingsExport = result
+                check(pendingJsonWriter == null)
+                val launcher = checkNotNull(saveJsonLauncher)
+                pendingJsonWriter = result
                 launcher.launch(
                     Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("application/json").putExtra(Intent.EXTRA_TITLE, name),
                 )
             } catch (error: RuntimeException) {
-                if (pendingSettingsExport === result) pendingSettingsExport = null
+                if (pendingJsonWriter === result) pendingJsonWriter = null
                 result.completeExceptionally(error)
             }
         }
         return result
     }
 
-    private fun onSettingsImportResult(result: ActivityResult) {
-        val pending = pendingSettingsImport ?: return
-        pendingSettingsImport = null
-        completeSettingsSelection(pending, result) { content, uri ->
-            { content.openInputStream(uri) ?: throw java.io.IOException("Cannot open settings backup") }
+    private fun onOpenDocumentResult(result: ActivityResult) {
+        val pending = pendingDocumentReader ?: return
+        pendingDocumentReader = null
+        completeDocumentSelection(pending, result) { content, uri ->
+            { content.openInputStream(uri) ?: throw java.io.IOException("Cannot open document") }
         }
     }
 
-    private fun onSettingsExportResult(result: ActivityResult) {
-        val pending = pendingSettingsExport ?: return
-        pendingSettingsExport = null
-        completeSettingsSelection(pending, result) { content, uri ->
+    private fun onSaveJsonResult(result: ActivityResult) {
+        val pending = pendingJsonWriter ?: return
+        pendingJsonWriter = null
+        completeDocumentSelection(pending, result) { content, uri ->
             { bytes ->
-                val out = content.openOutputStream(uri, "wt") ?: throw java.io.IOException("Cannot write settings backup")
+                val out = content.openOutputStream(uri, "wt") ?: throw java.io.IOException("Cannot write document")
                 out.use { it.write(bytes) }
             }
         }
     }
 
-    private fun <T> completeSettingsSelection(
+    private fun <T> completeDocumentSelection(
         pending: CompletableFuture<T?>,
         result: ActivityResult,
         selected: (ContentResolver, Uri) -> T,

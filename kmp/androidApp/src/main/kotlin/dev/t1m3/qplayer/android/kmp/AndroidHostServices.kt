@@ -71,9 +71,9 @@ class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : Host
         AndroidFilePickers.pickFontFile(onPicked)
     }
 
-    override fun pickSettingsImport() = AndroidFilePickers.pickSettingsImport()
+    override fun pickSettingsImport() = AndroidFilePickers.openDocument()
 
-    override fun pickSettingsExport(name: String) = AndroidFilePickers.pickSettingsExport(name)
+    override fun pickSettingsExport(name: String) = AndroidFilePickers.saveJsonDocument(name)
 
     /**
      * Installs the controller's own host hooks: clipboard, playlist cover, plugin import,
@@ -92,6 +92,15 @@ class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : Host
                 controller.setPlaylistCoverBytes(playlistKey, bytes, fileName)
             }
         }
+        controller.setPlaylistFileBridge(object : PlayerController.PlaylistFileBridge {
+            override fun open() = AndroidFilePickers.openDocument().thenApply { open ->
+                open?.let { PlayerController.PlaylistFileBridge.Reader { it().bufferedReader().use { reader -> reader.readText() } } }
+            }
+
+            override fun save(suggestedFileName: String) = AndroidFilePickers.saveJsonDocument(suggestedFileName).thenApply { write ->
+                write?.let { PlayerController.PlaylistFileBridge.Writer { json -> it(json.encodeToByteArray()) } }
+            }
+        })
         controller.setPluginPicker {
             // The picker copies the SAF document into the cache; the core deletes that copy after inspecting it.
             AndroidFilePickers.pickPluginPackage { path -> controller.inspectTemporaryPluginPackage(path) }

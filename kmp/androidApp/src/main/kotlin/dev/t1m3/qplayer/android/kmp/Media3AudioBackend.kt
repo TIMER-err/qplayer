@@ -91,13 +91,7 @@ class Media3AudioBackend(context: Context) : AudioBackend {
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(DefaultDataSource.Factory(context.applicationContext, httpFactory)),
             )
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true,
-            )
+            .setAudioAttributes(MUSIC_AUDIO_ATTRIBUTES, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -107,6 +101,7 @@ class Media3AudioBackend(context: Context) : AudioBackend {
     // Player-thread state.
     private var startPending = false
     private var externallyPaused = false
+    private var handleAudioFocus = true
 
     @Volatile private var onComplete: Runnable? = null
     @Volatile private var onStarted: Runnable? = null
@@ -151,6 +146,13 @@ class Media3AudioBackend(context: Context) : AudioBackend {
 
     override fun setVolume(volume: Float) = post { player.volume = volume.coerceIn(0f, 1f) }
 
+    internal fun setHandleAudioFocus(handle: Boolean) = post {
+        if (!released && handleAudioFocus != handle) {
+            handleAudioFocus = handle
+            player.setAudioAttributes(MUSIC_AUDIO_ATTRIBUTES, handle)
+        }
+    }
+
     override fun setOnComplete(callback: Runnable?) { onComplete = callback }
     override fun setOnStarted(callback: Runnable?) { onStarted = callback }
     override fun setOnPaused(callback: Runnable?) { onPaused = callback }
@@ -190,5 +192,9 @@ class Media3AudioBackend(context: Context) : AudioBackend {
 
     private companion object {
         const val QUERY_TIMEOUT_MS = 2_000L
+        val MUSIC_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
     }
 }

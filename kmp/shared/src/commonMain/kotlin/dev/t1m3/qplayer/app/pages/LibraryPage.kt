@@ -17,14 +17,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
@@ -40,6 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -47,13 +55,14 @@ import dev.t1m3.qplayer.app.bridge.LibrarySortMode
 import dev.t1m3.qplayer.app.bridge.LibraryState
 import dev.t1m3.qplayer.app.bridge.PlaylistItem
 import dev.t1m3.qplayer.app.components.AlbumCard
+import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.EmptyState
 import dev.t1m3.qplayer.app.components.GlyphIconButton
-import dev.t1m3.qplayer.app.components.IconButtonType
 import dev.t1m3.qplayer.app.components.MenuEntry
 import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.components.MiuixMenu
 import dev.t1m3.qplayer.app.components.PlaylistGrid
+import dev.t1m3.qplayer.app.components.ScrollBarLazyColumn
 import dev.t1m3.qplayer.app.components.VirtualPlaylistList
 import dev.t1m3.qplayer.app.components.cardHeight
 import dev.t1m3.qplayer.app.components.collectDerived
@@ -62,7 +71,9 @@ import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.dialogs.MiuixDialog
+import dev.t1m3.qplayer.app.pages.detail.FilterField
 import dev.t1m3.qplayer.app.pages.detail.LoadingIndicator
+import dev.t1m3.qplayer.app.pages.detail.filterWidth
 import dev.t1m3.qplayer.app.pages.root.ChoiceChip
 import dev.t1m3.qplayer.app.pages.root.PageTextField
 import dev.t1m3.qplayer.app.pages.root.rootTabVisible
@@ -80,6 +91,26 @@ import kotlin.math.max as fmax
 
 private enum class LibraryTab { MyPlaylists, LocalPlaylists, SavedAlbums }
 
+private const val HiddenPlaylistsKey = "hiddenPlaylistIds"
+private const val DisplaySortKey = "libraryPlaylistDisplaySort"
+
+private enum class PlaylistDisplaySort(val label: String, val comparator: Comparator<PlaylistItem>? = null) {
+    Source("library.sort.source"),
+    Custom("library.sort.custom"),
+    NameAsc("library.sort.nameAsc", Comparator { a, b -> a.name.compareTo(b.name, ignoreCase = true) }),
+    NameDesc("library.sort.nameDesc", Comparator { a, b -> b.name.compareTo(a.name, ignoreCase = true) }),
+    CountDesc("library.sort.trackCount", compareByDescending { it.trackCount }),
+}
+
+private fun hiddenIds(raw: String): Set<String> =
+    if (raw.isEmpty()) emptySet() else raw.lineSequence().filter(String::isNotEmpty).toSet()
+
+private fun PlaylistItem.hideId(): String =
+    if (':' in id) id else "netease:playlist:$id"
+
+private fun actionLabel(label: String): Modifier =
+    Modifier.semantics { contentDescription = label }
+
 /** Root tab "我的": the user's online playlists, local playlists, and saved albums. */
 @Composable
 fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
@@ -90,6 +121,9 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
     val sourceAccounts by bridge.account.state.collectDerived { it.sourceAccounts }
     val listView by bridge.settings.state.collectDerived { it.bool("libraryListView") }
     val cardSize by bridge.settings.state.collectDerived { it.int("libraryCardSize", 200).takeIf { v -> v != 0 } ?: 200 }
+    val hiddenSetting by bridge.settings.state.collectDerived { it.string(HiddenPlaylistsKey) }
+    val displaySortSetting by bridge.settings.state.collectDerived { it.string(DisplaySortKey) }
+    val hidden = remember(hiddenSetting) { hiddenIds(hiddenSetting) }
     val visible = rootTabVisible(host, RootTab.Library)
 
     var tab by rememberSaveable { mutableStateOf(LibraryTab.MyPlaylists) }
@@ -135,6 +169,77 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
     var createName by remember { mutableStateOf("") }
     var selectedSourceIndex by remember { mutableIntStateOf(0) }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var filterOpen by rememberSaveable { mutableStateOf(false) }
+    var filterText by rememberSaveable { mutableStateOf("") }
+    var hiddenDialogOpen by remember { mutableStateOf(false) }
+    val filterFocus = remember { FocusRequester() }
+    val localGridState = rememberVirtualListState()
+    val localListState = rememberVirtualListState()
+    val gridState = rememberVirtualListState()
+    val listState = rememberVirtualListState()
+    val activeListState = if (showLocal) {
+        if (listView) localListState else localGridState
+    } else if (listView) listState else gridState
+
+    fun updateFilter(text: String) {
+        if (text.trim() != filterText.trim()) activeListState.lazyListState.requestScrollToItem(0)
+        filterText = text
+    }
+
+    fun selectTab(next: LibraryTab) {
+        if (tab == next) return
+        tab = next
+        filterOpen = false
+        filterText = ""
+    }
+
+    val displaySort = PlaylistDisplaySort.entries.firstOrNull {
+        it.comparator != null && it.name == displaySortSetting
+    } ?: if (library.sortMode == LibrarySortMode.CUSTOM) PlaylistDisplaySort.Custom else PlaylistDisplaySort.Source
+
+    fun selectSort(sort: PlaylistDisplaySort) {
+        bridge.settings.setValue(DisplaySortKey, if (sort.comparator != null) sort.name else "")
+        when (sort) {
+            PlaylistDisplaySort.Source -> bridge.library.setLibrarySortMode(LibrarySortMode.SOURCE)
+            PlaylistDisplaySort.Custom -> bridge.library.setLibrarySortMode(LibrarySortMode.CUSTOM)
+            else -> Unit
+        }
+    }
+
+    fun updateHidden(id: String, hide: Boolean) {
+        val current = hiddenIds(bridge.settings.state.value.string(HiddenPlaylistsKey))
+        val next = if (hide) current + id else current - id
+        bridge.settings.setValue(HiddenPlaylistsKey, next.joinToString("\n"))
+    }
+
+    val allMine = library.myPlaylists
+    val (shownMine, hiddenMine) = remember(allMine, hidden) {
+        if (hidden.isEmpty()) allMine to emptyList()
+        else allMine.partition { it.hideId() !in hidden }
+    }
+    val orderedMine = remember(shownMine, displaySort) {
+        displaySort.comparator?.let { shownMine.sortedWith(it) } ?: shownMine
+    }
+    val query = filterText.trim()
+    val myList = remember(orderedMine, query) {
+        if (query.isEmpty()) orderedMine else orderedMine.filter {
+            it.name.contains(query, ignoreCase = true) || it.sourceName.contains(query, ignoreCase = true)
+        }
+    }
+    val localList = remember(library.localPlaylists, query) {
+        if (query.isEmpty()) library.localPlaylists
+        else library.localPlaylists.filter { it.name.contains(query, ignoreCase = true) }
+    }
+    val customOrder = displaySort == PlaylistDisplaySort.Custom && query.isEmpty() && allMine === library.sourcePlaylists
+
+    fun moveOnline(from: Int, to: Int) {
+        val fromId = myList[from].id
+        val toId = myList[to].id
+        bridge.library.moveMyPlaylist(
+            allMine.indexOfFirst { it.id == fromId },
+            allMine.indexOfFirst { it.id == toId },
+        )
+    }
 
     val openPlaylist: (PlaylistItem) -> Unit = { p ->
         bridge.navigation.openMediaPlaylist(p.id)
@@ -158,24 +263,36 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         val width = maxWidth
         val gutter = Ui.gutter(width)
         val compact = width < Ui.compactMax
+        val canRefresh = showSavedAlbums && savedAlbumsSignedIn && !library.savedAlbumsLoading
+        val canSort = showMyPlaylists && tabHasContent
+        val canRestore = showMyPlaylists && hidden.isNotEmpty()
+        val showFilter = filterOpen && tabHasContent
+        val actionCount = (if (canImport || canRefresh) 1 else 0) +
+            (if (tabHasContent) 2 else 0) + (if (canSort) 1 else 0) + (if (canRestore) 1 else 0)
+        val actionWidth = Ui.iconButton + 2.dp
+        val actionsWidth = actionWidth * actionCount
+        val maxActionsWidth = actionsWidth + if (canSort && !canRestore) actionWidth else 0.dp
+        val separateActions = actionCount > 1 && width - gutter * 2 - maxActionsWidth < 320.dp
+        val tabsEnd = Ui.space1 + Ui.pillHeight
+        val filterTop = tabsEnd + Ui.space2 + if (separateActions) Ui.iconButton + Ui.space2 else 0.dp
 
         // ---- tab pills ----
         Row(
             Modifier.fillMaxWidth().offset(y = Ui.space1).height(Ui.pillHeight)
-                .padding(start = gutter, end = gutter + Ui.iconButton * (if (showSavedAlbums) 1 else 2))
+                .padding(start = gutter, end = gutter + if (separateActions) 0.dp else actionsWidth)
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Ui.space2),
         ) {
             ChoiceChip(
-                label = bridge.text("library.tab.mine"), active = showMyPlaylists, onClick = { tab = LibraryTab.MyPlaylists },
-                height = Ui.pillHeight, hPad = Ui.space4, minWidth = 64.dp, count = library.playlistCount,
+                label = bridge.text("library.tab.mine"), active = showMyPlaylists, onClick = { selectTab(LibraryTab.MyPlaylists) },
+                height = Ui.pillHeight, hPad = Ui.space4, minWidth = 64.dp, count = shownMine.size,
             )
             ChoiceChip(
-                label = bridge.text("playlist.local.title"), active = showLocal, onClick = { tab = LibraryTab.LocalPlaylists },
+                label = bridge.text("playlist.local.title"), active = showLocal, onClick = { selectTab(LibraryTab.LocalPlaylists) },
                 height = Ui.pillHeight, hPad = Ui.space4, minWidth = 64.dp, count = library.localPlaylistCount,
             )
             ChoiceChip(
-                label = bridge.text("library.tab.saved"), active = showSavedAlbums, onClick = { tab = LibraryTab.SavedAlbums },
+                label = bridge.text("library.tab.saved"), active = showSavedAlbums, onClick = { selectTab(LibraryTab.SavedAlbums) },
                 height = Ui.pillHeight, hPad = Ui.space4, minWidth = 64.dp,
             )
         }
@@ -183,38 +300,63 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         // ---- toolbar actions ----
         Row(
             Modifier.align(Alignment.TopEnd)
-                .padding(end = max(4.dp, gutter - 12.dp))
-                .offset(y = Ui.space1 + (Ui.pillHeight - Ui.iconButton) / 2)
+                .padding(end = gutter)
+                .offset(y = if (separateActions) tabsEnd + Ui.space2 else Ui.space1 + (Ui.pillHeight - Ui.iconButton) / 2)
                 .height(Ui.iconButton),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (canImport) {
-                GlyphIconButton("file_download", onClick = { bridge.library.requestLocalPlaylistImport() }, type = IconButtonType.Standard)
+                GlyphIconButton(
+                    "file_download", onClick = { bridge.library.requestLocalPlaylistImport() },
+                    modifier = actionLabel(bridge.text("playlist.local.import")),
+                )
             }
-            if (showSavedAlbums && savedAlbumsSignedIn && !library.savedAlbumsLoading) {
-                GlyphIconButton("refresh", onClick = { bridge.library.loadSavedAlbums() }, type = IconButtonType.Standard)
+            if (canRefresh) {
+                GlyphIconButton(
+                    "refresh", onClick = { bridge.library.loadSavedAlbums() },
+                    modifier = actionLabel(bridge.text("common.refresh")),
+                )
+            }
+            if (canRestore) {
+                GlyphIconButton(
+                    "visibility_off", onClick = { hiddenDialogOpen = true },
+                    modifier = actionLabel(bridge.text("library.hidden.title", hidden.size)),
+                )
             }
             if (tabHasContent) {
                 GlyphIconButton(
+                    if (filterOpen) "close" else "search",
+                    onClick = {
+                        filterOpen = !filterOpen
+                        if (!filterOpen) updateFilter("")
+                    },
+                    modifier = actionLabel(bridge.text(if (filterOpen) "common.close" else "nav.search")),
+                )
+                GlyphIconButton(
                     if (listView) "grid_view" else "view_list",
                     onClick = { bridge.settings.setValue("libraryListView", !listView) },
-                    type = IconButtonType.Standard,
+                    modifier = actionLabel(bridge.text(if (listView) "library.view.grid" else "library.view.list")),
                 )
             }
-            if (showMyPlaylists && tabHasContent) {
+            if (canSort) {
                 Box {
-                    GlyphIconButton("sort", onClick = { sortMenuOpen = true }, type = IconButtonType.Standard)
+                    GlyphIconButton(
+                        "sort", onClick = { sortMenuOpen = true },
+                        modifier = actionLabel(bridge.text("library.sort.title")),
+                    )
                     MiuixMenu(
                         expanded = sortMenuOpen,
                         onDismissRequest = { sortMenuOpen = false },
-                        entries = listOf(
-                            LibrarySortMode.SOURCE to "library.sort.source",
-                            LibrarySortMode.CUSTOM to "library.sort.custom",
-                        ).map { (key, label) ->
+                        entries = if (!sortMenuOpen) emptyList() else PlaylistDisplaySort.entries.map { sort ->
                             MenuEntry.Item(
-                                text = bridge.text(label),
-                                selected = library.sortMode == key,
-                                action = { bridge.library.setLibrarySortMode(key) },
+                                text = bridge.text(sort.label),
+                                selected = displaySort == sort,
+                                action = {
+                                    if (displaySort != sort) {
+                                        activeListState.lazyListState.requestScrollToItem(0)
+                                        selectSort(sort)
+                                    }
+                                },
                             )
                         },
                     )
@@ -222,17 +364,25 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
             }
         }
 
+        if (showFilter) {
+            FilterField(
+                bridge = bridge,
+                text = filterText,
+                onTextChange = ::updateFilter,
+                enabled = true,
+                width = filterWidth(width),
+                modifier = Modifier.offset(x = gutter, y = filterTop).focusRequester(filterFocus),
+                label = bridge.text(if (showLocal) "library.filter.localHint" else "library.filter.hint"),
+                clearable = true,
+            )
+            LaunchedEffect(visible) { if (visible) filterFocus.requestFocus() }
+        }
+
         // ---- content ----
-        val contentTop = Ui.space1 + Ui.pillHeight + Ui.space2
+        val contentTop = filterTop + if (showFilter) 56.dp + Ui.space2 else 0.dp
         val contentHeight = max(0.dp, maxHeight - contentTop)
         val bottomInset = host.bottomContentInset
-        val myList = library.myPlaylists
         val mineVisible = loggedIn || hasPlaylists
-        val customOrder = library.sortMode == LibrarySortMode.CUSTOM
-        val localGridState = rememberVirtualListState()
-        val localListState = rememberVirtualListState()
-        val gridState = rememberVirtualListState()
-        val listState = rememberVirtualListState()
         AnimatedContent(
             targetState = tab,
             modifier = Modifier.offset(y = contentTop).fillMaxWidth().height(contentHeight),
@@ -246,17 +396,17 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
             val trailingInset = bottomInset + if (reserveFab) Ui.space4 + 60.dp else 0.dp
             if (showLocal && !listView && gridLoaded) {
                 PlaylistGrid(
-                    bridge = bridge, playlists = library.localPlaylists, onOpen = openLocalPlaylist,
+                    bridge = bridge, playlists = localList, onOpen = openLocalPlaylist,
                     modifier = Modifier.fillMaxSize(), state = localGridState, bottomContentInset = trailingInset,
-                    pad = gutter, topPadding = Ui.space2, minTile = cardSize.dp, pageActive = visible, reorderable = true,
+                    pad = gutter, topPadding = Ui.space2, minTile = cardSize.dp, pageActive = visible, reorderable = query.isEmpty(),
                     onDelete = requestLocalDelete, onMove = { from, to -> bridge.library.moveLocalPlaylistCard(from, to) },
                 )
             }
             if (showLocal && listView && listLoaded) {
                 VirtualPlaylistList(
-                    bridge = bridge, playlists = library.localPlaylists, onOpen = openLocalPlaylist,
+                    bridge = bridge, playlists = localList, onOpen = openLocalPlaylist,
                     modifier = Modifier.fillMaxSize(), state = localListState, bottomContentInset = trailingInset,
-                    rowInset = gutter, reorderable = true,
+                    rowInset = gutter, reorderable = query.isEmpty(),
                     onDelete = requestLocalDelete, onMove = { from, to -> bridge.library.moveLocalPlaylistCard(from, to) },
                 )
             }
@@ -265,8 +415,8 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                     bridge = bridge, playlists = myList, onOpen = openPlaylist,
                     modifier = Modifier.fillMaxSize(), state = gridState, bottomContentInset = trailingInset,
                     pad = gutter, topPadding = Ui.space2, minTile = cardSize.dp, pageActive = visible, reorderable = customOrder,
-                    onDelete = requestDelete, onUnsubscribe = unsubscribe,
-                    onMove = { from, to -> bridge.library.moveMyPlaylist(from, to) },
+                    onDelete = requestDelete, onUnsubscribe = unsubscribe, onHide = { updateHidden(it.hideId(), true) },
+                    onMove = ::moveOnline,
                 )
             }
             if (showMyPlaylists && listView && mineVisible && listLoaded) {
@@ -274,12 +424,35 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                     bridge = bridge, playlists = myList, onOpen = openPlaylist,
                     modifier = Modifier.fillMaxSize(), state = listState, bottomContentInset = trailingInset,
                     rowInset = gutter, reorderable = customOrder,
-                    onDelete = requestDelete, onUnsubscribe = unsubscribe,
-                    onMove = { from, to -> bridge.library.moveMyPlaylist(from, to) },
+                    onDelete = requestDelete, onUnsubscribe = unsubscribe, onHide = { updateHidden(it.hideId(), true) },
+                    onMove = ::moveOnline,
                 )
             }
 
             val emptyModifier = Modifier.fillMaxWidth().height(max(0.dp, contentHeight - host.bottomContentInset))
+            val noMatches = query.isNotEmpty() && when (contentTab) {
+                LibraryTab.LocalPlaylists -> library.localPlaylistCount > 0 && localList.isEmpty()
+                LibraryTab.MyPlaylists -> shownMine.isNotEmpty() && myList.isEmpty()
+                LibraryTab.SavedAlbums -> false
+            }
+            if (noMatches) {
+                EmptyState(
+                    icon = "search",
+                    title = bridge.text("search.noResults.title"),
+                    message = bridge.text("library.filter.noMatches"),
+                    modifier = emptyModifier,
+                )
+            } else if (showMyPlaylists && shownMine.isEmpty() && hiddenMine.isNotEmpty()) {
+                val hiddenTitle = bridge.text("library.hidden.title", hidden.size)
+                EmptyState(
+                    icon = "visibility_off",
+                    title = hiddenTitle,
+                    message = "",
+                    modifier = emptyModifier,
+                    actionText = bridge.text("library.hidden.manage"),
+                    onAction = { hiddenDialogOpen = true },
+                )
+            }
             if (showLocal && library.localPlaylistCount == 0) {
                 EmptyState(
                     icon = "queue_music",
@@ -414,6 +587,58 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
         rejectText = bridge.text("common.cancel"),
         onAccept = { pendingRemoval?.let { bridge.library.deleteLocalPlaylist(it.id) } },
     )
+    MiuixDialog(
+        show = hiddenDialogOpen && hidden.isNotEmpty(),
+        onDismissRequest = { hiddenDialogOpen = false },
+        icon = "visibility_off",
+        title = bridge.text("library.hidden.title", hidden.size),
+        text = if (hiddenMine.isEmpty()) bridge.text("library.hidden.unavailable") else "",
+        acceptText = bridge.text("library.hidden.restoreAll"),
+        rejectText = bridge.text("common.close"),
+        onAccept = { bridge.settings.setValue(HiddenPlaylistsKey, "") },
+    ) {
+        if (hiddenMine.isNotEmpty()) {
+            ScrollBarLazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                state = rememberLazyListState(),
+                verticalArrangement = Arrangement.spacedBy(Ui.space2),
+            ) {
+                items(hiddenMine, key = { it.hideId() }) { playlist ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Ui.space1),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Ui.space3),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            BasicText(
+                                text = playlist.name,
+                                style = uiText(Ui.textBody, color = colors.textPrimary),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (playlist.sourceName.isNotEmpty()) {
+                                BasicText(
+                                    text = playlist.sourceName,
+                                    style = uiText(Ui.textCaption, color = colors.textSecondary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        MiuixButton(
+                            text = bridge.text("library.hidden.restore"),
+                            onClick = {
+                                updateHidden(playlist.hideId(), false)
+                                if (hidden.size == 1) hiddenDialogOpen = false
+                            },
+                            type = ButtonType.FilledTonal,
+                            cornerRadius = Ui.radiusFull,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

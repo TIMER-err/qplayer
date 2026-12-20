@@ -47,6 +47,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.design.Ui
+import dev.t1m3.qplayer.app.shell.AppDialog
 import dev.t1m3.qplayer.app.shell.blockInput
 import dev.t1m3.qplayer.app.dialogs.AppDialogs
 import dev.t1m3.qplayer.app.pages.AccountPage
@@ -155,6 +156,7 @@ fun QPlayerApp(
     // Liquid glass needs runtime shaders (Android API 33+); without them the ordinary chrome draws.
     val liquidGlass = settings.bool("liquidGlassNavigation") && isRuntimeShaderSupported()
     val liquidGlassEffectsStyle = settings.int("liquidGlassEffectsStyle")
+    val compactGlass = liquidGlass && !system.isDesktop && settings.bool("compactMiniPlayer")
 
     // ---- UI -> core pushes ---------------------------------------------------------------
     LaunchedEffect(nav.queueSheetOpen) { bridge.system.setQueueOpen(nav.queueSheetOpen) }
@@ -281,7 +283,7 @@ fun QPlayerApp(
                 val availableWidth = max(0.dp, contentWidth - miniSide * 2)
                 val miniWidth = if (system.isDesktop) min(668.dp, availableWidth) else availableWidth
                 val miniX = railRight + (contentWidth - miniWidth) / 2
-                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop)
+                val miniHeight = miniPlayerHeight(miniWidth, liquidGlass, system.isDesktop, compactGlass)
                 val miniGap = if (wide && system.isDesktop) 18.dp else if (wide) miniSide else 8.dp
                 val miniY = height - bottomNavHeight - miniGap - miniHeight
                 // Every page extends behind the player and pads its scroll by this (AI chat hides MiniPlayer).
@@ -438,6 +440,7 @@ fun QPlayerApp(
                         onLyricsRequested = { nav.pushPage(RouteType.Lyrics) },
                         onQueueRequested = nav::openQueue,
                         modifier = miniBounds,
+                        compactGlass = compactGlass,
                     )
                 }
 
@@ -448,6 +451,7 @@ fun QPlayerApp(
                     motion = lyricMotion,
                     toasts = nav.lyricNotices,
                     onCloseRequested = nav::popPage,
+                    onSleepTimerRequested = { nav.openDialog(AppDialog.SleepTimer) },
                     modifier = Modifier.fillMaxSize(),
                 )
 

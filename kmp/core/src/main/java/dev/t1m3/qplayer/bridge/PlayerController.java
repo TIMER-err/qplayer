@@ -241,10 +241,9 @@ public final class PlayerController {
      *  indices: {@link #removeFromQueue} renumbers slots, and a replaced queue can
      *  drop entries; missing ids are skipped. Not persisted across sessions. */
     private final ArrayDeque<String> shuffleHistory = new ArrayDeque<>();
+    private final ArrayDeque<String> shuffleForward = new ArrayDeque<>();
     private static final int MAX_SHUFFLE_HISTORY = 100;
-    /** True while {@link #prev} is replaying a remembered track, so that
-     *  {@link #playAt} does not push the song we are leaving back onto the stack
-     *  (which would make the next prev() bounce between two tracks). */
+    /** True while moving between the history stacks rather than making a new selection. */
     private boolean consumingShuffleHistory;
 
     // Control remains available while the render pump is suspended. mainExec is
@@ -1633,7 +1632,7 @@ public final class PlayerController {
             throw new IllegalArgumentException("target song is not in replacement queue");
         playbackSession.invalidate();
         playbackSession.queue.clear();
-        shuffleHistory.clear();
+        clearShuffleHistory();
         playbackSession.index = -1;
         playbackSession.queue.addAll(tracks);
 
@@ -2854,7 +2853,7 @@ public final class PlayerController {
                 else if ("credential".equals(method.type) && credential == null) credential = method;
                 else if ("app".equals(method.type) && app == null) app = method;
             }
-            pluginQrMethodId = qr != null ? qr.id : "";
+            qrLoginMethodId.set(qr != null ? qr.id : "");
             pluginWebMethodId = web != null ? web.id : "";
             pluginAppMethodId = app != null ? app.id : "";
             pluginCredentialMethodId = credential != null ? credential.id : "";
@@ -2891,7 +2890,7 @@ public final class PlayerController {
     private void clearPluginLoginMethods() {
         pluginLoginMethodsReady.set(false);
         invalidatePluginLoginAttempt();
-        pluginQrMethodId = "";
+        qrLoginMethodId.set("");
         pluginWebMethodId = "";
         pluginAppMethodId = "";
         pluginCredentialMethodId = "";
@@ -2902,10 +2901,7 @@ public final class PlayerController {
         pluginCredentialLoginAvailable.set(false);
         webLoginAvailable.set(false);
         webLoginError.set("");
-        qrStatus.set(0);
-        qrImage.set(Collections.<List<Boolean>>emptyList());
-        qrImagePath.set("");
-        publishAppLink("", "");
+        resetLoginChallenge();
     }
 
     private void migrateLegacyCredentialsIfAvailable(String provider) {
@@ -4594,7 +4590,7 @@ public final class PlayerController {
     private void insertNext(Track track) {
         if (playbackSession.queue.isEmpty() || playbackSession.index < 0) {
             playbackSession.queue.clear();
-            shuffleHistory.clear();
+            clearShuffleHistory();
             playbackSession.queue.add(track);
             queueTracks.set(new ArrayList<>(playbackSession.queue));
             saveQueue();
@@ -4662,7 +4658,7 @@ public final class PlayerController {
                 backend.pause();
                 playing.set(false);
                 loading.set(false);
-                shuffleHistory.clear();
+                clearShuffleHistory();
                 index.set(-1);
                 currentFilePath.set("");
                 currentMediaId.set("");
@@ -4748,7 +4744,7 @@ public final class PlayerController {
             backend.pause();
             playing.set(false);
             loading.set(false);
-            shuffleHistory.clear();
+            clearShuffleHistory();
             index.set(-1);
             currentFilePath.set("");
             currentMediaId.set("");
@@ -6009,14 +6005,20 @@ public final class PlayerController {
 
     // --- Local playlists: import / export ----------------------------------
 
-    /** Host bridge for the two file dialogs an import/export needs. Desktop
-     *  installs it; a host without one simply reports the feature as unavailable
-     *  rather than failing silently. */
+    /** Selects a playlist document. A null result means the user cancelled. */
     public interface PlaylistFileBridge {
-        /** Choose an existing playlist file to read. */
-        void open(java.util.function.Consumer<String> onPicked);
-        /** Choose where to write, seeded with {@code suggestedFileName}. */
-        void save(String suggestedFileName, java.util.function.Consumer<String> onPicked);
+        CompletableFuture<Reader> open();
+        CompletableFuture<Writer> save(String suggestedFileName);
+
+        @FunctionalInterface
+        interface Reader {
+            String read() throws java.io.IOException;
+        }
+
+        @FunctionalInterface
+        interface Writer {
+            void write(String json) throws java.io.IOException;
+        }
     }
 
     private volatile PlaylistFileBridge playlistFiles;
@@ -6028,7 +6030,6 @@ public final class PlayerController {
         }
     }
 
-    /** Whether QML should offer the import/export rows at all. */
     public final Property<Boolean> playlistTransferAvailable = new Property<>(false);
 
     public void requestLocalPlaylistExport(String playlistId) {
@@ -6043,43 +6044,20 @@ public final class PlayerController {
                 showToast(I18n.tr("toast.localPlaylist.empty"));
                 return;
             }
-            final String suggested = PlaylistTransfer.suggestedFileName(playlist.name);
-            onHost(
-                    () ->
-                            bridge.save(
-                                    suggested,
-                                    path ->
-                                            worker.submit(
-                                                    () -> {
-                                                        try {
-                                                            String json =
-                                                                    PlaylistTransfer.export(
-                                                                            playlist,
-                                                                            currentVersion,
-                                                                            this
-                                                                                    ::providerDisplayName);
-                                                            StorageFiles.writeUtf8Atomic(
-                                                                    java.nio.file.Paths.get(path),
-                                                                    json);
-                                                            post(
-                                                                    () ->
-                                                                            showToast(
-                                                                                    I18n.tr(
-                                                                                            "toast.localPlaylist.exported",
-                                                                                            playlist
-                                                                                                    .tracks
-                                                                                                    .size())));
-                                                        } catch (Throwable error) {
-                                                            Logger.warn(
-                                                                    "playlist export failed: {}",
-                                                                    error.getMessage());
-                                                            post(
-                                                                    () ->
-                                                                            showToast(
-                                                                                    I18n.tr(
-                                                                                            "toast.localPlaylist.exportFailed")));
-                                                        }
-                                                    })));
+            String suggested = PlaylistTransfer.suggestedFileName(playlist.name);
+            onHost(() -> bridge.save(suggested).thenAcceptAsync(writer -> {
+                if (writer == null) return;
+                try {
+                    writer.write(PlaylistTransfer.export(playlist, currentVersion, this::providerDisplayName));
+                } catch (java.io.IOException error) {
+                    throw new java.io.UncheckedIOException(error);
+                }
+                post(() -> showToast(I18n.tr("toast.localPlaylist.exported", playlist.tracks.size())));
+            }, worker).exceptionally(error -> {
+                Logger.warn("playlist export failed: {}", safeMessage(error));
+                post(() -> showToast(I18n.tr("toast.localPlaylist.exportFailed")));
+                return null;
+            }));
         }
     }
 
@@ -6090,69 +6068,30 @@ public final class PlayerController {
                 showToast(I18n.tr("toast.localPlaylist.transferUnavailable"));
                 return;
             }
-            onHost(
-                    () ->
-                            bridge.open(
-                                    path ->
-                                            worker.submit(
-                                                    () -> {
-                                                        try {
-                                                            String json =
-                                                                    StorageFiles.readUtf8(
-                                                                            java.nio.file.Paths.get(
-                                                                                    path));
-                                                            LocalPlaylist parsed =
-                                                                    PlaylistTransfer.parse(json);
-                                                            LocalPlaylist inserted =
-                                                                    localPlaylistStore
-                                                                            .insertImported(parsed);
-                                                            if (!localPlaylistStore.save())
-                                                                throw new java.io.IOException(
-                                                                        "local playlist save"
-                                                                                + " failed");
-                                                            post(
-                                                                    () -> {
-                                                                        publishLocalPlaylists();
-                                                                        showToast(
-                                                                                I18n.tr(
-                                                                                        "toast.localPlaylist.imported",
-                                                                                        inserted.name,
-                                                                                        inserted
-                                                                                                .size()));
-                                                                        // A file written on another
-                                                                        // machine carries a
-                                                                        // snapshot of its
-                                                                        // subscriptions; pull them
-                                                                        // now so the copy is
-                                                                        // current rather
-                                                                        // than however stale the
-                                                                        // export was.
-                                                                        if (!inserted.subscriptions
-                                                                                .isEmpty()) {
-                                                                            syncLocalPlaylist(
-                                                                                    inserted.id,
-                                                                                    true);
-                                                                        }
-                                                                    });
-                                                        } catch (
-                                                                PlaylistTransfer.UnsupportedFormat
-                                                                        error) {
-                                                            post(
-                                                                    () ->
-                                                                            showToast(
-                                                                                    I18n.tr(
-                                                                                            "toast.localPlaylist.importUnsupported")));
-                                                        } catch (Throwable error) {
-                                                            Logger.warn(
-                                                                    "playlist import failed: {}",
-                                                                    error.getMessage());
-                                                            post(
-                                                                    () ->
-                                                                            showToast(
-                                                                                    I18n.tr(
-                                                                                            "toast.localPlaylist.importFailed")));
-                                                        }
-                                                    })));
+            onHost(() -> bridge.open().thenAcceptAsync(reader -> {
+                if (reader == null) return;
+                LocalPlaylist inserted;
+                try {
+                    LocalPlaylist parsed = PlaylistTransfer.parse(reader.read());
+                    inserted = localPlaylistStore.insertImported(parsed);
+                    if (!localPlaylistStore.save()) throw new java.io.IOException("local playlist save failed");
+                } catch (PlaylistTransfer.UnsupportedFormat error) {
+                    post(() -> showToast(I18n.tr("toast.localPlaylist.importUnsupported")));
+                    return;
+                } catch (java.io.IOException error) {
+                    throw new java.io.UncheckedIOException(error);
+                }
+                post(() -> {
+                    publishLocalPlaylists();
+                    showToast(I18n.tr("toast.localPlaylist.imported", inserted.name, inserted.size()));
+                    // Refresh the transferred subscription snapshots on this device.
+                    if (!inserted.subscriptions.isEmpty()) syncLocalPlaylist(inserted.id, true);
+                });
+            }, worker).exceptionally(error -> {
+                Logger.warn("playlist import failed: {}", safeMessage(error));
+                post(() -> showToast(I18n.tr("toast.localPlaylist.importFailed")));
+                return null;
+            }));
         }
     }
 
@@ -6577,7 +6516,7 @@ public final class PlayerController {
             playbackSession.queue.addAll(tracks);
             playbackSession.index = -1;
             currentQueueMediaPlaylistId = playlistMediaId != null ? playlistMediaId : "";
-            shuffleHistory.clear();
+            clearShuffleHistory();
             queueTracks.set(new ArrayList<>(playbackSession.queue));
             playAt(start);
         }
@@ -7026,11 +6965,11 @@ public final class PlayerController {
                     () -> {
                         if (playbackSession.queue.isEmpty()) return;
                         suppressNextFadeIn = true;
-                        playAt(
-                                playMode.peek() == 1
-                                        ? randomIndex()
-                                        : (playbackSession.index + 1)
-                                                % playbackSession.queue.size());
+                        if (playMode.peek() == 1) {
+                            advanceShuffle();
+                        } else {
+                            playAt((playbackSession.index + 1) % playbackSession.queue.size());
+                        }
                     });
         }
     }
@@ -7043,57 +6982,63 @@ public final class PlayerController {
                         int n = playbackSession.queue.size();
                         suppressNextFadeIn = true;
                         if (playMode.peek() == 1) {
-                            int remembered = popShuffleHistoryIndex();
-                            if (remembered >= 0) {
-                                consumingShuffleHistory = true;
-                                try {
-                                    playAt(remembered);
-                                } finally {
-                                    consumingShuffleHistory = false;
-                                }
-                                return;
-                            }
+                            if (!moveInShuffleHistory(shuffleHistory, shuffleForward))
+                                playAt(randomIndex());
+                        } else {
+                            playAt((playbackSession.index - 1 + n) % n);
                         }
-                        playAt(
-                                playMode.peek() == 1
-                                        ? randomIndex()
-                                        : (playbackSession.index - 1 + n) % n);
                     });
         }
     }
 
-    /**
-     * Record the track we are leaving so shuffle's {@link #prev} can find it. No-op when replaying
-     * the same slot, when prev() itself is consuming the stack, or when the outgoing id is
-     * empty/identical to the incoming one.
-     */
-    private void rememberShufflePredecessor(int incomingIndex) {
-        if (consumingShuffleHistory) return;
-        if (playbackSession.index < 0
-                || playbackSession.index >= playbackSession.queue.size()
-                || playbackSession.index == incomingIndex) return;
-        if (incomingIndex < 0 || incomingIndex >= playbackSession.queue.size()) return;
-        String outgoing = playbackSession.queue.get(playbackSession.index).canonicalId();
-        if (outgoing == null || outgoing.isEmpty()) return;
-        if (outgoing.equals(playbackSession.queue.get(incomingIndex).canonicalId())) return;
-        shuffleHistory.addLast(outgoing);
-        while (shuffleHistory.size() > MAX_SHUFFLE_HISTORY) shuffleHistory.removeFirst();
+    private void clearShuffleHistory() {
+        shuffleHistory.clear();
+        shuffleForward.clear();
     }
 
-    /**
-     * Most recent remembered track that is still in the queue and is not the one already playing.
-     * Skips ids dropped by a queue edit.
-     */
-    private int popShuffleHistoryIndex() {
-        while (!shuffleHistory.isEmpty()) {
-            String id = shuffleHistory.removeLast();
-            if (id == null || id.isEmpty()) continue;
+    private void advanceShuffle() {
+        if (!moveInShuffleHistory(shuffleForward, shuffleHistory)) playAt(randomIndex());
+    }
+
+    private void rememberShufflePredecessor(int incomingIndex) {
+        if (consumingShuffleHistory || playbackSession.index == incomingIndex) return;
+        shuffleForward.clear();
+        Track outgoing = currentTrack();
+        if (outgoing != null && !Objects.equals(outgoing.canonicalId(),
+                playbackSession.queue.get(incomingIndex).canonicalId())) {
+            pushShuffleTrack(shuffleHistory, outgoing);
+        }
+    }
+
+    private static void pushShuffleTrack(ArrayDeque<String> history, Track track) {
+        if (track == null) return;
+        String id = track.canonicalId();
+        if (id == null || id.isEmpty()) return;
+        history.addLast(id);
+        if (history.size() > MAX_SHUFFLE_HISTORY) history.removeFirst();
+    }
+
+    private boolean moveInShuffleHistory(ArrayDeque<String> from, ArrayDeque<String> to) {
+        Track outgoing = currentTrack();
+        while (!from.isEmpty()) {
+            String id = from.removeLast();
+            if (outgoing != null && id.equals(outgoing.canonicalId())) continue;
             for (int i = 0; i < playbackSession.queue.size(); i++) {
-                if (i != playbackSession.index
-                        && id.equals(playbackSession.queue.get(i).canonicalId())) return i;
+                if (!id.equals(playbackSession.queue.get(i).canonicalId())) continue;
+                consumingShuffleHistory = true;
+                try {
+                    playAt(i);
+                    if (playbackSession.index == i) {
+                        pushShuffleTrack(to, outgoing);
+                        return true;
+                    }
+                } finally {
+                    consumingShuffleHistory = false;
+                }
+                break;
             }
         }
-        return -1;
+        return false;
     }
 
     /** A real end-of-track reports a position within a few seconds of the known
@@ -7136,7 +7081,7 @@ public final class PlayerController {
                 playAt(playbackSession.index);
                 break;
             case 1:
-                playAt(randomIndex());
+                advanceShuffle();
                 break;
             default:
                 playAt((playbackSession.index + 1) % playbackSession.queue.size());
@@ -10893,7 +10838,6 @@ public final class PlayerController {
     private volatile String pendingUnikey;
     private volatile String pendingPluginLoginProvider = "";
     private volatile String pendingPluginLoginChallenge = "";
-    private volatile String pluginQrMethodId = "";
     private volatile String pluginWebMethodId = "";
     private volatile String pluginAppMethodId = "";
     private volatile String pluginCredentialMethodId = "";
@@ -10926,6 +10870,9 @@ public final class PlayerController {
     private volatile java.nio.file.Path pendingQrImageFile;
     /** 0 loading / 800 expired / 801 waiting / 802 scanned / 803 success. */
     public final Property<Integer> qrStatus = new Property<>(0);
+    /** Selected QR method, or empty when the current source offers no QR sign-in. */
+    public final Property<String> qrLoginMethodId = new Property<>("");
+    public final Property<String> loginProgressMessage = new Property<>("");
     /** True only after the selected source's complete method metadata is published. */
     public final Property<Boolean> pluginLoginMethodsReady = new Property<>(false);
     /** Whether this shell can embed the official website in a system WebView. */
@@ -11008,10 +10955,17 @@ public final class PlayerController {
         }
     }
 
-    /** Shell callback when its browser window is closed before obtaining MUSIC_U. */
+    /** Shell callback when its browser window is closed before sign-in completes. */
     public void cancelWebLogin() {
         synchronized (ControllerLock.MONITOR) {
+            if (webLoginAttemptGeneration == loginAttemptGeneration) invalidatePluginLoginAttempt();
+        }
+    }
+
+    public void cancelSourceLogin() {
+        synchronized (ControllerLock.MONITOR) {
             invalidatePluginLoginAttempt();
+            webLoginError.set("");
         }
     }
 
@@ -11030,12 +10984,6 @@ public final class PlayerController {
                         webLoginBusy.set(false);
                         webLoginError.set(safe);
                     });
-        }
-    }
-
-    public void clearWebLoginError() {
-        synchronized (ControllerLock.MONITOR) {
-            webLoginError.set("");
         }
     }
 
@@ -11077,46 +11025,43 @@ public final class PlayerController {
         webLoginError.set(I18n.tr("login.error.noLoginPlugin"));
     }
 
-    /** Mint a login key + matrix off-thread; publishes to {@link #qrImage}/{@link #qrStatus}. */
-    public void startQrLogin() {
+    /** Start the selected source's declared QR method off-thread. */
+    public void startQrLogin(String methodId) {
         synchronized (ControllerLock.MONITOR) {
-            if (!Boolean.TRUE.equals(pluginLoginMethodsReady.peek())) return;
-            final long generation = invalidatePluginLoginAttempt();
-            qrStatus.set(0);
-            qrImage.set(Collections.<List<Boolean>>emptyList());
-            qrImagePath.set("");
-            publishAppLink("", loginAppButtonLabel.peek());
-            webLoginError.set("");
-            if (!pendingPluginLoginProvider.isEmpty() && !pluginQrMethodId.isEmpty()) {
+            if (!Boolean.TRUE.equals(pluginLoginMethodsReady.peek())
+                    || pendingPluginLoginProvider.isEmpty()) return;
+            for (LoginMethod method : loginMethods.peek()) {
+                if (!"qr".equals(method.type) || !method.id.equals(methodId)) continue;
                 final String provider = pendingPluginLoginProvider;
-                pluginAccounts
-                        .begin(provider, pluginQrMethodId)
-                        .whenComplete(
-                                (challenge, error) ->
-                                        post(
-                                                () -> {
-                                                    if (generation != loginAttemptGeneration
-                                                            || !provider.equals(pendingPluginLoginProvider)) return;
-                                                    if (error != null) {
-                                                        Logger.warn(
-                                                                "plugin {} QR login start failed:"
-                                                                        + " {}",
-                                                                provider,
-                                                                safeMessage(error));
-                                                        qrStatus.set(800);
-                                                        webLoginError.set(safeMessage(error));
-                                                        return;
-                                                    }
-                                                    pendingPluginLoginChallenge = challenge.id;
-                                                    applyPluginLoginChallenge(challenge, false);
-                                                    startLoginPoll();
-                                                }));
+                final long generation = invalidatePluginLoginAttempt();
+                qrLoginMethodId.set(method.id);
+                resetLoginChallenge();
+                webLoginError.set("");
+                pluginAccounts.begin(provider, method.id).whenComplete((challenge, error) -> post(() -> {
+                    if (generation != loginAttemptGeneration
+                            || !provider.equals(pendingPluginLoginProvider)) return;
+                    if (error != null) {
+                        Logger.warn("plugin {} QR login start failed: {}", provider, safeMessage(error));
+                        webLoginError.set(safeMessage(error));
+                        qrStatus.set(800);
+                        return;
+                    }
+                    applyPluginLoginChallenge(challenge, false);
+                    if (generation == loginAttemptGeneration && !pendingPluginLoginChallenge.isEmpty()) {
+                        startLoginPoll();
+                    }
+                }));
                 return;
             }
-
-            qrStatus.set(800);
-            webLoginError.set(I18n.tr("login.error.noLoginPlugin"));
         }
+    }
+
+    private void resetLoginChallenge() {
+        qrStatus.set(0);
+        qrImage.set(Collections.<List<Boolean>>emptyList());
+        qrImagePath.set("");
+        loginProgressMessage.set("");
+        publishAppLink("", "");
     }
 
     /** Begin an {@code app} login challenge. The OS jump happens on {@link #openLoginApp()}. */
@@ -11129,8 +11074,7 @@ public final class PlayerController {
             }
             final long generation = invalidatePluginLoginAttempt();
             pendingLoginIsApp = true;
-            qrStatus.set(0);
-            publishAppLink("", loginAppButtonLabel.peek());
+            resetLoginChallenge();
             webLoginError.set("");
             final String provider = pendingPluginLoginProvider;
             final String methodId = pluginAppMethodId;
@@ -11151,12 +11095,13 @@ public final class PlayerController {
                                                     webLoginError.set(safeMessage(error));
                                                     return;
                                                 }
-                                                pendingPluginLoginChallenge = challenge.id;
                                                 applyPluginLoginChallenge(challenge, false);
+                                                if (generation != loginAttemptGeneration) return;
                                                 if (loginAppUrl.peek().isEmpty()) {
+                                                    invalidatePluginLoginAttempt();
                                                     qrStatus.set(800);
                                                     webLoginError.set(I18n.tr("login.error.noApp"));
-                                                } else {
+                                                } else if (!pendingPluginLoginChallenge.isEmpty()) {
                                                     startLoginPoll();
                                                 }
                                             }));
@@ -11177,11 +11122,16 @@ public final class PlayerController {
                 return;
             }
             webLoginError.set("");
-            onHost(
-                    () -> {
-                        if (!launcher.open(url))
-                            onMain(() -> webLoginError.set(I18n.tr("login.error.appMissing")));
+            final long generation = loginAttemptGeneration;
+            onHost(() -> {
+                if (generation == loginAttemptGeneration && !launcher.open(url)) {
+                    onMain(() -> {
+                        if (generation == loginAttemptGeneration) {
+                            webLoginError.set(I18n.tr("login.error.appMissing"));
+                        }
                     });
+                }
+            });
         }
     }
 
@@ -11191,7 +11141,7 @@ public final class PlayerController {
         loginAppOpenAvailable.set(appLinkLauncher != null && !loginAppUrl.peek().isEmpty());
     }
 
-    /** Poll the scan status off-thread; updates {@link #qrStatus}. */
+    /** Poll the active login after returning from an external app or on the timer. */
     public void pollQrLogin() {
         synchronized (ControllerLock.MONITOR) {
             if (!loginPollInFlight.compareAndSet(false, true)) return;
@@ -11263,7 +11213,10 @@ public final class PlayerController {
             publishAppLink(challenge.appUrl, label);
         }
         switch (challenge.status) {
-            case "scanned": qrStatus.set(802); break;
+            case "scanned":
+                loginProgressMessage.set(challenge.message);
+                qrStatus.set(802);
+                break;
             case "success":
                 invalidatePluginLoginAttempt();
                 qrStatus.set(803);
@@ -11277,10 +11230,16 @@ public final class PlayerController {
                 showToast(I18n.tr("toast.login.success"));
                 break;
             case "expired":
-                qrStatus.set(800);
-                if (credentialFlow) break;
-                if (pendingLoginIsApp) startAppLogin();
-                else startQrLogin();
+                // Refresh an existing challenge, not a begin request that already returned expired.
+                if (!credentialFlow && (qrStatus.peek() == 801 || qrStatus.peek() == 802)) {
+                    if (pendingLoginIsApp) startAppLogin();
+                    else startQrLogin(qrLoginMethodId.peek());
+                } else {
+                    invalidatePluginLoginAttempt();
+                    qrStatus.set(800);
+                    webLoginError.set(challenge.message.isEmpty()
+                            ? I18n.tr("login.error.failed") : challenge.message);
+                }
                 break;
             case "failed":
                 invalidatePluginLoginAttempt();
@@ -11290,7 +11249,10 @@ public final class PlayerController {
                 webLoginError.set(challenge.message == null || challenge.message.isEmpty()
                         ? I18n.tr("login.error.failed") : challenge.message);
                 break;
-            default: qrStatus.set(801); break;
+            default:
+                loginProgressMessage.set(challenge.message);
+                qrStatus.set(801);
+                break;
         }
     }
 

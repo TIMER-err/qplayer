@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.t1m3.qplayer.app.design.BasicText
 import androidx.compose.runtime.Composable
@@ -36,7 +37,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +54,7 @@ import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.MarqueeText
 import dev.t1m3.qplayer.app.components.pop
 import dev.t1m3.qplayer.app.components.rememberPop
+import dev.t1m3.qplayer.app.design.Glyph
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.shell.BackPriority
@@ -109,6 +115,7 @@ fun LyricOverlay(
     modifier: Modifier = Modifier,
     captionStage: Boolean = false,
     stageBackdrop: Backdrop? = null,
+    onSleepTimerRequested: () -> Unit,
 ) {
     val playback by bridge.playback.state.collectAsState()
     val lyrics by bridge.lyrics.state.collectAsState()
@@ -296,6 +303,56 @@ fun LyricOverlay(
                 containerColor = if (lyrics.songCommentsPanelOpen) activeFill else Color.Transparent,
                 contentColor = fg,
             )
+        }
+        val sleepTimerActive = playback.sleepTimerRemainingMinutes > 0 || playback.sleepTimerWaitingTrackEnd
+        if (sleepTimerActive) {
+            val pillLeft = if (settings.has(KeepAwakeKey)) 98.dp else 52.dp
+            val pillRightReserve = 46.dp * (rightSlot - 1) + 12.dp
+            val pillMaxW = (w - pillLeft - pillRightReserve).coerceAtLeast(0.dp)
+            if (pillMaxW >= 44.dp) {
+                val label = if (playback.sleepTimerWaitingTrackEnd) {
+                    bridge.text("sleepTimer.waitingTrackEndShort")
+                } else {
+                    bridge.text("sleepTimer.remainingShort", playback.sleepTimerRemainingMinutes)
+                }
+                val pillShape = RoundedCornerShape(14.dp)
+                val showLabel = pillMaxW >= 80.dp
+                Box(
+                    modifier = Modifier
+                        .offset(pillLeft, topPad)
+                        .height(44.dp)
+                        .widthIn(min = 44.dp, max = pillMaxW)
+                        .lyricChrome(motion)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .semantics { if (!showLabel) contentDescription = label }
+                        .clickable(
+                            enabled = interactive,
+                            role = Role.Button,
+                            onClickLabel = bridge.text("sleepTimer.title"),
+                            onClick = onSleepTimerRequested,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier.height(28.dp)
+                            .background(activeFill, pillShape)
+                            .border(1.dp, fg.copy(alpha = 0.16f), pillShape)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Glyph("bedtime", size = 15.dp, color = fg)
+                        if (showLabel) {
+                            BasicText(
+                                text = label,
+                                style = uiText(Ui.textCaption, color = fg),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (captionStage) {

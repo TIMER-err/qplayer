@@ -315,6 +315,7 @@ public class LocalPlaylistTest {
         playlist.description = "notes";
         playlist.add(song("netease", "1", "a"));
         playlist.applySync(SOURCE, Arrays.asList(song("netease", "2", "b")), 10L);
+        playlist.add(song("qq", "1", "c"));
 
         String json = PlaylistTransfer.export(playlist, "1.0.0",
                 provider -> "netease".equals(provider) ? "NetEase" : provider);
@@ -331,6 +332,9 @@ public class LocalPlaylistTest {
         // its sources the moment it was opened.
         assertEquals(PlaylistTrack.MANUAL, restored.tracks.get(0).origin);
         assertEquals(SOURCE, restored.tracks.get(1).origin);
+        assertEquals("netease:song:1", restored.tracks.get(0).toTrack().canonicalId());
+        assertEquals("netease:song:2", restored.tracks.get(1).toTrack().canonicalId());
+        assertEquals("qq:song:1", restored.tracks.get(2).toTrack().canonicalId());
     }
 
     @Test

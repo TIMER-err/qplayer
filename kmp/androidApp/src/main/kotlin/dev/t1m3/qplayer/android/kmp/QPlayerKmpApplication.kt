@@ -73,7 +73,8 @@ class QPlayerKmpApplication : Application() {
     val bridge: ControllerBridge by lazy {
         // Before the controller reads any stored state, as the old engine start did.
         AppDirs.migrateLegacyLayout()
-        val controller = PlayerController(Media3AudioBackend(this), AndroidMetadataReader(this))
+        val audio = Media3AudioBackend(this)
+        val controller = PlayerController(audio, AndroidMetadataReader(this))
         controller.setHostPlatform("android")
         controller.setCurrentVersion(BuildConfig.VERSION_NAME)
         controller.setUpdateTarget(UpdateTarget.android(Build.SUPPORTED_ABIS))
@@ -81,6 +82,8 @@ class QPlayerKmpApplication : Application() {
         controller.setColorExtractor(AndroidColorExtractor())
         hostServices.installControllerHooks(controller, UpdateInstaller(this, controller))
         // Hooks that must see the settings load (it fires them with the stored values).
+        settingsCore.onChange(SettingsCatalog.ALLOW_MIX_AUDIO_KEY) { audio.setHandleAudioFocus(it != true) }
+        settingsCore.onChange(SettingsCatalog.LANGUAGE_KEY) { PlaybackService.refreshIfRunning() }
         OverlayLyricWindow.bindSettings(this, settingsCore, ownerTasks)
         hostServices.bindSettings(settingsCore, ownerTasks)
         val bridge = ControllerBridge(
@@ -92,12 +95,15 @@ class QPlayerKmpApplication : Application() {
         )
         ownerTasks.attach(bridge)
         attachPlaybackService(controller)
-        // Likes can change without a transport event, including while no service is running.
+        // A favorite change updates the notification and widgets without starting playback.
         CoroutineScope(Dispatchers.Main).launch {
             bridge.playback.state
                 .map { Triple(it.currentMediaId, it.currentLikeable, it.currentLiked) }
                 .distinctUntilChanged()
-                .collect { PlaybackService.refreshWidgets(this@QPlayerKmpApplication, false) }
+                .collect {
+                    if (PlaybackService.isRunning()) PlaybackService.refreshIfRunning()
+                    else PlaybackService.refreshWidgets(this@QPlayerKmpApplication, false)
+                }
         }
         bridge
     }

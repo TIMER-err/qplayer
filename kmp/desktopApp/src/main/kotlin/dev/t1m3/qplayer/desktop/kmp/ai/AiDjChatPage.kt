@@ -386,7 +386,7 @@ internal fun AiDjChatPage(
                             BasicText("✦", style = uiText(34.sp, color = colors.brandAccent))
                             BasicText("尚未配置 AI 连接", style = uiText(Ui.textTitle2, bold = true, color = colors.textPrimary))
                             BasicText(
-                                "配置模型接口与 API Key 后，即可开始对话点歌，并每天在首页自动生成今日三组歌单与时段歌单。",
+                                "填写模型 API 地址和模型名称后，即可开始对话点歌。仅在服务要求鉴权时填写 API 密钥。",
                                 style = uiText(Ui.textCallout, color = colors.textSecondary),
                             )
                             MiuixButton(
