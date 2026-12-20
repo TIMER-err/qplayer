@@ -293,7 +293,7 @@ jobs:
         run: |
           sudo apt-get update --error-on=any
           sudo apt-get install -y --no-install-recommends \
-            cmake pkg-config build-essential nasm zlib1g-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2
+            cmake pkg-config build-essential nasm zlib1g-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2 xvfb xauth
 
       - name: Set up Windows C++ toolchain
         if: matrix.platform == 'windows'
@@ -369,6 +369,31 @@ jobs:
             hdiutil verify "dist/$ASSET_PREFIX-$TARGET_PLATFORM.dmg"
           fi
 
+      - name: Smoke-test startup from the Linux AppImage
+        if: matrix.platform == 'linux'
+        run: |
+          export QPLAYER_SMOKE_DIR
+          QPLAYER_SMOKE_DIR=$(mktemp -d "$RUNNER_TEMP/qplayer-smoke.XXXXXX")
+          app="$PWD/dist/$ASSET_PREFIX-linux-x64.AppImage"
+          chmod +x "$app"
+          xvfb-run -a dbus-run-session -- bash -euo pipefail -s -- "$app" <<'SMOKE'
+            work="$QPLAYER_SMOKE_DIR"
+            "$1" --appimage-extract-and-run "-Dqplayer.data.dir=$work/profile" \
+              "-Dqplayer.logs=$work/logs" > "$work/console.log" 2>&1 &
+            pid=$!
+            trap "kill \"$pid\" 2>/dev/null || true" EXIT
+            for ((i = 0; i < 60; i++)); do
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              if grep -q "startup first frame ready" "$work/logs/latest.log" 2>/dev/null; then
+                exit 0
+              fi
+              sleep 1
+            done
+            cat "$work/console.log"
+            echo "::error::The packaged Linux application did not render its first frame"
+            exit 1
+          SMOKE
+
       - name: Smoke-test startup from the macOS disk image
         if: matrix.platform == 'macos'
         run: |
@@ -416,7 +441,7 @@ jobs:
           if (!(Test-Path "$app/qplayer.exe" -PathType Leaf)) { throw 'Native QPlayer executable not found' }
           $dist = (New-Item -ItemType Directory -Path dist -Force).FullName
           $stem = "${env:ASSET_PREFIX}-windows-x64"
-          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.1-dev' }
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.4.0-dev' }
           Compress-Archive -Path $app -DestinationPath "$dist/$stem-portable.zip" -CompressionLevel Fastest
           & $env:QPLAYER_ISCC "/DAppVersion=$version" "/O$dist" "/F$stem-setup" 'desktopApp/windows/qplayer.iss'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -425,12 +450,12 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.1.1-dev' }
+          $version = if ($env:QPLAYER_VERSION) { $env:QPLAYER_VERSION } else { '3.4.0-dev' }
           ./desktopApp/windows/verify-upgrade.ps1 -Version $version `
             -Installer "dist/${env:ASSET_PREFIX}-windows-x64-setup.exe" `
             -Application 'desktopApp/build/compose/binaries/main/graalvm-app/QPlayer/qplayer.exe'
 
-      - name: Publish this platform as soon as it passes
+      - name: Attach validated platform packages to the release draft
         if: github.event_name == 'push'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -455,9 +480,6 @@ jobs:
             # Only replace incomplete uploads; completed assets were excluded above.
             gh release upload "$RELEASE_TAG" "${pending[@]}" --clobber
           fi
-          if [[ $(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft) == true ]]; then
-            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
-          fi
 
       - uses: actions/upload-artifact@v6
         if: github.event_name == 'workflow_dispatch'
@@ -467,7 +489,7 @@ jobs:
           if-no-files-found: error
 
   promote:
-    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    if: github.event_name == 'push'
     needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
@@ -478,10 +500,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Promote the complete stable release
+      - name: Publish the complete release
         run: |
-          release=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")
-          existing=$(jq -r '.assets[] | select(.state == "uploaded" and .size > 0) | .name' <<< "$release")
+          existing=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')
           for suffix in android-universal.apk linux-x64.deb linux-x64.AppImage macos-arm64.dmg \
             windows-x64-portable.zip windows-x64-setup.exe ffmpeg-source.tar.xz; do
             if ! grep -Fxq "$ASSET_PREFIX-$suffix" <<< "$existing"; then
@@ -489,7 +510,8 @@ jobs:
               exit 1
             fi
           done
-          if [[ $(jq -r .prerelease <<< "$release") == true ]]; then
-            id=$(jq -r .id <<< "$release")
-            gh api -X PATCH "repos/$GH_REPO/releases/$id" -F prerelease=false -f make_latest=legacy >/dev/null
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease=false --latest
           fi
