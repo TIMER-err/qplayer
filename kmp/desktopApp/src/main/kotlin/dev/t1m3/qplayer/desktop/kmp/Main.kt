@@ -132,6 +132,21 @@ import kotlin.concurrent.thread
 /** Holding Esc this long leaves fullscreen (`FULLSCREEN_EXIT_HOLD_NANOS`). */
 private const val FULLSCREEN_EXIT_HOLD_MS = 1200L
 
+/** Windows 11 starts at build 22000; `os.version` reports 10.0 on both. */
+private val windows11OrLater: Boolean by lazy {
+    try {
+        com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(
+            com.sun.jna.platform.win32.WinReg.HKEY_LOCAL_MACHINE,
+            "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
+            "CurrentBuildNumber",
+        ).trim().toInt() >= 22000
+    } catch (error: Exception) {
+        true
+    } catch (error: LinkageError) {
+        true
+    }
+}
+
 fun main(args: Array<String>) {
     val startupStartedNanos = System.nanoTime()
     // Compose 1.12 desktop still posts work to AWT's event queue (skiko's
@@ -432,7 +447,9 @@ fun main(args: Array<String>) {
                         derivedStateOf { titleBarVisible(system.hostWindow, lyrics, lyricMotion) && !startupSplash.active }
                     }
                     val colors = Ui.colors
-                    val desktopBackdrop = windows && lyricSettings.bool("liquidGlassNavigation")
+                    // Windows 10's accent acrylic also tints the invisible resize frame, which then
+                    // shows as grey bands on the left, right and bottom of the window (issue #223).
+                    val desktopBackdrop = windows && windows11OrLater && lyricSettings.bool("liquidGlassNavigation")
                     if (desktopBackdrop) {
                         WindowsBackdrop(WindowsBackdropStyle.Acrylic, tint = colors.sidebar.copy(alpha = 0.57f))
                     }
