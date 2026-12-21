@@ -16,5 +16,8 @@ public final class SongComment {
     public String ipLocation = "";
     public String replyToAuthor = "";
     public String replyToContent = "";
+    public long replyCount = 0L;
+    /** Optional inline preview replies (depth capped at 1 by the plugin parser). */
+    public final List<SongComment> replies = new ArrayList<>();
     public final List<String> images = new ArrayList<>();
 }

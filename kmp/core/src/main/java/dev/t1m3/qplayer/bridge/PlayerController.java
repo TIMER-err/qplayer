@@ -528,8 +528,30 @@ public final class PlayerController {
     public final Property<Boolean> lyricOffsetPanelOpen = new Property<>(false);
     /** Timing correction for the current song only, in milliseconds. */
     public final Property<Integer> lyricOffsetMs = new Property<>(0);
+    /** Immutable per-comment reply thread state published to UI bridges. */
+    public static final class SongCommentRepliesBucket {
+        public final List<SongComment> items;
+        public final long totalCount;
+        public final String nextCursor;
+        public final boolean hasMore;
+        public final boolean loading;
+        public final String error;
+
+        public SongCommentRepliesBucket(List<SongComment> items, long totalCount, String nextCursor,
+                                        boolean hasMore, boolean loading, String error) {
+            this.items = items != null ? Collections.unmodifiableList(new ArrayList<>(items))
+                    : Collections.emptyList();
+            this.totalCount = totalCount;
+            this.nextCursor = nextCursor != null ? nextCursor : "";
+            this.hasMore = hasMore;
+            this.loading = loading;
+            this.error = error != null ? error : "";
+        }
+    }
+
     // --- Song comments ----------------------------------------------------
     public final Property<Boolean> songCommentsSupported = new Property<>(false);
+    public final Property<Boolean> songCommentRepliesSupported = new Property<>(false);
     public final Property<Boolean> songCommentsPanelOpen = new Property<>(false);
     public final Property<Boolean> songCommentsLoading = new Property<>(false);
     public final Property<Boolean> songCommentsLoadingMore = new Property<>(false);
@@ -540,7 +562,16 @@ public final class PlayerController {
     public final Property<Boolean> songCommentsHasMore = new Property<>(false);
     public final Property<List<SongComment>> songComments =
             new Property<>(Collections.<SongComment>emptyList());
+    public final Property<Map<String, SongCommentRepliesBucket>> songCommentReplies =
+            new Property<>(Collections.<String, SongCommentRepliesBucket>emptyMap());
     private long songCommentsSeq;
+    /** Increments only when the top-level comment session resets (track switch or reload/sort change),
+     *  never on top-level pagination ({@code append = true}), so in-flight reply requests stay valid. */
+    private long songCommentsSessionSeq;
+    private long songCommentReplyNextSeq;
+    private final Map<String, Long> songCommentReplySeqs = new HashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, CompletableFuture<String>> inFlightCommentAvatars =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private String songCommentsLoadedMediaId = "";
     private String songCommentsLoadedSort = "hot";
     private String songCommentsNextCursor = "";
@@ -4099,9 +4130,13 @@ public final class PlayerController {
         String nextId = orEmpty(canonicalMediaId);
         boolean supported = !nextId.isEmpty()
                 && providerForMediaHas(nextId, ProviderCapability.SONG_COMMENTS);
+        boolean repliesSupported = !nextId.isEmpty()
+                && providerForMediaHas(nextId, ProviderCapability.SONG_COMMENT_REPLIES);
         songCommentsSupported.set(supported);
+        songCommentRepliesSupported.set(repliesSupported);
         if (!Objects.equals(songCommentsLoadedMediaId, nextId)) {
             songCommentsSeq++;
+            resetSongCommentRepliesSession();
             songCommentsLoadedMediaId = nextId;
             songCommentsLoadedSort = "hot";
             songCommentsNextCursor = "";
@@ -4147,6 +4182,7 @@ public final class PlayerController {
         if (append) {
             songCommentsLoadingMore.set(true);
         } else {
+            resetSongCommentRepliesSession();
             songCommentsLoadedMediaId = requestedMediaId;
             songCommentsLoadedSort = normalizedSort;
             songCommentsNextCursor = "";
@@ -4191,6 +4227,206 @@ public final class PlayerController {
                     songCommentsError.set("");
                     songComments.set(Collections.unmodifiableList(nextList));
                 }));
+    }
+
+    private static final int SONG_COMMENT_REPLIES_PAGE_SIZE = 5;
+    private static final long MAX_COMMENT_AVATAR_BYTES = 2L * 1024L * 1024L;
+    private static final int COMMENT_AVATAR_TIMEOUT_MS = 8_000;
+
+    private void resetSongCommentRepliesSession() {
+        songCommentsSessionSeq++;
+        songCommentReplySeqs.clear();
+        songCommentReplies.set(Collections.<String, SongCommentRepliesBucket>emptyMap());
+    }
+
+    /** Load (or paginate) replies for a specific song comment. */
+    public void loadSongCommentReplies(String commentId, boolean append) {
+        synchronized (ControllerLock.MONITOR) {
+            String targetId = orEmpty(commentId).trim();
+            if (targetId.isEmpty()) return;
+            String mediaIdRaw = orEmpty(currentMediaId.peek());
+            if (mediaIdRaw.isEmpty()) return;
+            Map<String, SongCommentRepliesBucket> existingMap = songCommentReplies.peek();
+            SongCommentRepliesBucket existing = existingMap != null ? existingMap.get(targetId) : null;
+            if (existing != null && existing.loading) return;
+            if (append && (existing == null || !existing.hasMore)) return;
+
+            SongComment parent = null;
+            List<SongComment> commentsList = songComments.peek();
+            if (commentsList != null) {
+                for (SongComment item : commentsList) {
+                    if (targetId.equals(item.id)) {
+                        parent = item;
+                        break;
+                    }
+                }
+            }
+            List<SongComment> inlineReplies = parent != null && parent.replies != null
+                    ? parent.replies : Collections.<SongComment>emptyList();
+            long parentTotal = parent != null && parent.replyCount > 0L ? parent.replyCount : -1L;
+
+            if (!providerForMediaHas(mediaIdRaw, ProviderCapability.SONG_COMMENT_REPLIES)) {
+                if (!inlineReplies.isEmpty()) {
+                    putSongCommentRepliesBucket(targetId, new SongCommentRepliesBucket(
+                            inlineReplies,
+                            Math.max(parentTotal, inlineReplies.size()),
+                            "",
+                            false,
+                            false,
+                            ""));
+                }
+                return;
+            }
+            final MediaId id;
+            try {
+                id = MediaId.parse(mediaIdRaw).requireKind(MediaKind.SONG);
+            } catch (IllegalArgumentException error) {
+                putSongCommentRepliesBucket(targetId, new SongCommentRepliesBucket(
+                        existing != null ? existing.items : inlineReplies,
+                        existing != null ? existing.totalCount : parentTotal,
+                        "",
+                        false,
+                        false,
+                        I18n.tr("lyric.comments.repliesFailed")));
+                return;
+            }
+            final long sessionSeq = songCommentsSessionSeq;
+            final long replySeq = ++songCommentReplyNextSeq;
+            songCommentReplySeqs.put(targetId, replySeq);
+            final String requestedMediaId = mediaIdRaw;
+            final String cursor = append && existing != null ? orEmpty(existing.nextCursor) : "";
+            final List<SongComment> seedItems = append && existing != null
+                    ? existing.items
+                    : (!inlineReplies.isEmpty() ? inlineReplies : Collections.<SongComment>emptyList());
+            final long seedTotal = existing != null && existing.totalCount >= 0L
+                    ? existing.totalCount : parentTotal;
+            putSongCommentRepliesBucket(targetId, new SongCommentRepliesBucket(
+                    seedItems,
+                    seedTotal,
+                    cursor,
+                    append && existing != null && existing.hasMore,
+                    true,
+                    ""));
+
+            pluginProviders.songCommentReplies(id, targetId, cursor, SONG_COMMENT_REPLIES_PAGE_SIZE)
+                    .whenComplete((page, error) -> post(() -> {
+                        if (sessionSeq != songCommentsSessionSeq
+                                || !requestedMediaId.equals(orEmpty(currentMediaId.peek()))
+                                || !Objects.equals(songCommentReplySeqs.get(targetId), replySeq)) {
+                            return;
+                        }
+                        Map<String, SongCommentRepliesBucket> latestMap = songCommentReplies.peek();
+                        SongCommentRepliesBucket latest = latestMap != null ? latestMap.get(targetId) : null;
+                        if (error != null || page == null) {
+                            putSongCommentRepliesBucket(targetId, new SongCommentRepliesBucket(
+                                    latest != null ? latest.items : seedItems,
+                                    latest != null ? latest.totalCount : seedTotal,
+                                    cursor,
+                                    append && latest != null && latest.hasMore,
+                                    false,
+                                    I18n.tr("lyric.comments.repliesFailed")));
+                            return;
+                        }
+                        String nextCursor = orEmpty(page.nextCursor);
+                        boolean hasMore = !nextCursor.isEmpty() && !nextCursor.equals(cursor);
+                        List<SongComment> nextList = new ArrayList<>();
+                        if (append && latest != null) nextList.addAll(latest.items);
+                        Set<String> seen = new HashSet<>();
+                        for (SongComment c : nextList) {
+                            if (!c.id.isEmpty()) seen.add(c.id);
+                        }
+                        for (SongComment c : page.items) {
+                            if (c.id.isEmpty() || seen.add(c.id)) nextList.add(c);
+                        }
+                        long totalCount = page.totalCount >= 0L
+                                ? page.totalCount
+                                : (latest != null && latest.totalCount >= 0L ? latest.totalCount : nextList.size());
+                        putSongCommentRepliesBucket(targetId, new SongCommentRepliesBucket(
+                                nextList,
+                                totalCount,
+                                nextCursor,
+                                hasMore,
+                                false,
+                                ""));
+                    }));
+        }
+    }
+
+    /**
+     * Fetch a comment/reply avatar strictly within the owning song provider's resource boundary
+     * ({@link CorePluginHostApi#fetchReturnedBytes}), enforcing that provider's network domains,
+     * DNS, private-IP, and redirect-hop policy instead of letting the UI image loader hit the
+     * network directly.
+     *
+     * @return provider-scoped local cache file path, or {@code ""} if disallowed or unavailable
+     */
+    public CompletableFuture<String> fetchSongCommentAvatar(String canonicalMediaId, String avatarUrl) {
+        String mediaRaw = orEmpty(canonicalMediaId).trim();
+        String url = orEmpty(avatarUrl).trim();
+        if (mediaRaw.isEmpty() || url.isEmpty()) {
+            return CompletableFuture.completedFuture("");
+        }
+        final String provider;
+        try {
+            provider = MediaId.parse(mediaRaw).requireKind(MediaKind.SONG).provider();
+        } catch (IllegalArgumentException ignored) {
+            return CompletableFuture.completedFuture("");
+        }
+        synchronized (ControllerLock.MONITOR) {
+            if (!pluginHostApi.allowsReturnedUrl(provider, url)) {
+                return CompletableFuture.completedFuture("");
+            }
+        }
+        final String cacheKey = "provider-avatar:" + provider + ":" + url;
+        String cached = diskCache.getImage(cacheKey);
+        if (cached != null) {
+            return CompletableFuture.completedFuture(cached);
+        }
+        CompletableFuture<String> existing = inFlightCommentAvatars.get(cacheKey);
+        if (existing != null) {
+            return existing;
+        }
+        CompletableFuture<String> created = new CompletableFuture<>();
+        CompletableFuture<String> raced = inFlightCommentAvatars.putIfAbsent(cacheKey, created);
+        if (raced != null) {
+            return raced;
+        }
+        try {
+            pluginHostApi
+                    .fetchReturnedBytes(
+                            provider,
+                            url,
+                            Collections.emptyMap(),
+                            MAX_COMMENT_AVATAR_BYTES,
+                            COMMENT_AVATAR_TIMEOUT_MS)
+                    .handleAsync(
+                            (data, error) -> {
+                                if (error != null || data == null || data.length == 0) {
+                                    return "";
+                                }
+                                String target = diskCache.imagePath(cacheKey);
+                                if (target == null) return "";
+                                writeBytesToFile(data, target);
+                                return new java.io.File(target).isFile() ? target : "";
+                            },
+                            ioWorker)
+                    .whenComplete((path, error) -> {
+                        inFlightCommentAvatars.remove(cacheKey, created);
+                        created.complete(error == null && path != null ? path : "");
+                    });
+        } catch (RuntimeException error) {
+            inFlightCommentAvatars.remove(cacheKey, created);
+            created.complete("");
+        }
+        return created;
+    }
+
+    private void putSongCommentRepliesBucket(String commentId, SongCommentRepliesBucket bucket) {
+        Map<String, SongCommentRepliesBucket> current = songCommentReplies.peek();
+        Map<String, SongCommentRepliesBucket> next = new LinkedHashMap<>();
+        if (current != null) next.putAll(current);
+        next.put(commentId, bucket);
+        songCommentReplies.set(Collections.unmodifiableMap(next));
     }
 
     /** Set from the fixed-step lyric-page slider. */
