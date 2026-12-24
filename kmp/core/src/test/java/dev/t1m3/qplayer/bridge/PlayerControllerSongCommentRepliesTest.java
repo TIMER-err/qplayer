@@ -246,6 +246,17 @@ public final class PlayerControllerSongCommentRepliesTest {
                 String redirected = active.fetchSongCommentAvatar("replies:song:1", redirectEvilUrl)
                         .get(10, TimeUnit.SECONDS);
                 assertEquals("", redirected);
+
+                // 4. Avatar validation and cache lookup must never acquire ControllerLock.MONITOR
+                // (preventing controller-wide UI stalls during slow/failing DNS lookups).
+                synchronized (ControllerLock.MONITOR) {
+                    String allowedUnderLock = active.fetchSongCommentAvatar("replies:song:1", allowedUrl)
+                            .get(5, TimeUnit.SECONDS);
+                    assertEquals(cachedPath, allowedUnderLock);
+                    String deniedUnderLock = active.fetchSongCommentAvatar("other:song:1", allowedUrl)
+                            .get(5, TimeUnit.SECONDS);
+                    assertEquals("", deniedUnderLock);
+                }
             });
         }
     }

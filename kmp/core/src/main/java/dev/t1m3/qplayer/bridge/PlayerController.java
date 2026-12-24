@@ -4372,16 +4372,7 @@ public final class PlayerController {
         } catch (IllegalArgumentException ignored) {
             return CompletableFuture.completedFuture("");
         }
-        synchronized (ControllerLock.MONITOR) {
-            if (!pluginHostApi.allowsReturnedUrl(provider, url)) {
-                return CompletableFuture.completedFuture("");
-            }
-        }
         final String cacheKey = "provider-avatar:" + provider + ":" + url;
-        String cached = diskCache.getImage(cacheKey);
-        if (cached != null) {
-            return CompletableFuture.completedFuture(cached);
-        }
         CompletableFuture<String> existing = inFlightCommentAvatars.get(cacheKey);
         if (existing != null) {
             return existing;
@@ -4392,24 +4383,36 @@ public final class PlayerController {
             return raced;
         }
         try {
-            pluginHostApi
-                    .fetchReturnedBytes(
-                            provider,
-                            url,
-                            Collections.emptyMap(),
-                            MAX_COMMENT_AVATAR_BYTES,
-                            COMMENT_AVATAR_TIMEOUT_MS)
-                    .handleAsync(
-                            (data, error) -> {
-                                if (error != null || data == null || data.length == 0) {
-                                    return "";
-                                }
-                                String target = diskCache.imagePath(cacheKey);
-                                if (target == null) return "";
-                                writeBytesToFile(data, target);
-                                return new java.io.File(target).isFile() ? target : "";
-                            },
-                            ioWorker)
+            CompletableFuture.supplyAsync(() -> {
+                        if (!pluginHostApi.allowsReturnedUrl(provider, url)) {
+                            return "";
+                        }
+                        String cached = diskCache.getImage(cacheKey);
+                        return cached != null ? cached : null;
+                    }, ioWorker)
+                    .thenCompose(cached -> {
+                        if (cached != null) {
+                            return CompletableFuture.completedFuture(cached);
+                        }
+                        return pluginHostApi
+                                .fetchReturnedBytes(
+                                        provider,
+                                        url,
+                                        Collections.emptyMap(),
+                                        MAX_COMMENT_AVATAR_BYTES,
+                                        COMMENT_AVATAR_TIMEOUT_MS)
+                                .handleAsync(
+                                        (data, error) -> {
+                                            if (error != null || data == null || data.length == 0) {
+                                                return "";
+                                            }
+                                            String target = diskCache.imagePath(cacheKey);
+                                            if (target == null) return "";
+                                            writeBytesToFile(data, target);
+                                            return new java.io.File(target).isFile() ? target : "";
+                                        },
+                                        ioWorker);
+                    })
                     .whenComplete((path, error) -> {
                         inFlightCommentAvatars.remove(cacheKey, created);
                         created.complete(error == null && path != null ? path : "");
