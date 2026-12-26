@@ -102,7 +102,10 @@ final class OggPcmSource implements PcmSource {
     @Override public int channels() { return channels; }
     @Override public long durationMs() { return totalSamples > 0 ? totalSamples * 1000L / sampleRate : 0; }
     @Override public boolean hasBuffered(int n) {
-        return pendingPos < pendingEnd || !push || inputStart < inputEnd || inputEof || src.hasBuffered(1);
+        int need = Math.max(1, n);
+        int inBuf = inputEnd - inputStart;
+        return pendingPos < pendingEnd || !push || inputEof
+                || inBuf >= need || src.hasBuffered(need - inBuf);
     }
 
     @Override
