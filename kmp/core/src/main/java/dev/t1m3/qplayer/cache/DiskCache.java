@@ -162,9 +162,14 @@ public final class DiskCache {
     /** Repoint the cache root (e.g. the desktop "custom cache location" setting).
      *  Does not move existing files — the caller decides whether to migrate or
      *  just let the old location go stale. */
-    public void setBaseDir(String dir) {
+    public synchronized void setBaseDir(String dir) {
         if (dir == null || dir.trim().isEmpty()) return;
-        this.baseDir = Paths.get(dir, "cache").toString();
+        String next = Paths.get(dir, "cache").toString();
+        if (next.equals(this.baseDir)) return;
+        this.baseDir = next;
+        activelyCachedIds.clear();
+        activelyCachedDirty = false;
+        loadActivelyCached();
     }
 
     public String baseDir() {
@@ -291,7 +296,7 @@ public final class DiskCache {
     /** Load the actively-cached id set from disk. Call once at startup (mirrors
      *  {@code SongMetaIndex.load()}/{@code PlaylistCacheIndex.load()}) — cheap
      *  no-op if the marker file doesn't exist yet. */
-    public void loadActivelyCached() {
+    public synchronized void loadActivelyCached() {
         try {
             Path p = Paths.get(activelyCachedPath());
             if (!Files.isRegularFile(p)) return;

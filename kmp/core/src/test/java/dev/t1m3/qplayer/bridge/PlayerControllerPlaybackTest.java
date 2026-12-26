@@ -61,6 +61,38 @@ public class PlayerControllerPlaybackTest {
     }
 
     @Test
+    public void clearsSleepTimerWaitingTrackEndOnSwitchRemoveAndClear() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("sleep-timer-reset").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            controller = new PlayerController(new FakeAudioBackend(), track -> { }, NeteaseClient.INSTANCE);
+            Track t1 = localTrack(base.resolve("1.wav").toString(), "One");
+            Track t2 = localTrack(base.resolve("2.wav").toString(), "Two");
+            setQueue(controller, 0, t1, t2);
+
+            controller.sleepTimerWaitingTrackEnd.set(true);
+            controller.playQueueIndex(1);
+            assertFalse(controller.sleepTimerWaitingTrackEnd.peek());
+
+            controller.sleepTimerWaitingTrackEnd.set(true);
+            controller.removeFromQueue(1);
+            assertFalse(controller.sleepTimerWaitingTrackEnd.peek());
+
+            controller.sleepTimerWaitingTrackEnd.set(true);
+            controller.clearQueue();
+            assertFalse(controller.sleepTimerWaitingTrackEnd.peek());
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    @Test
     public void switchingArtworkDoesNotRetainFullCoversInQueueRecords() throws Exception {
         String oldBase = AppDirs.base();
         String oldCacheBase = AppDirs.cacheBase();
