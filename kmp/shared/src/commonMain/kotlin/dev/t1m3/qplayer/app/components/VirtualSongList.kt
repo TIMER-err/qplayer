@@ -284,9 +284,13 @@ fun VirtualSongList(
                         bridge.songActions.toggleLikeMedia(song.key)
                         onLikeClicked()
                     },
-                    showDownloadButton = songMenu && !selectMode && song.kind != SongKind.LocalFile,
+                    showDownloadButton = songMenu && !selectMode && (song.kind == SongKind.Media || song.kind == SongKind.NeteaseSong),
                     onDownload = {
-                        bridge.songActions.requestDownloadQuality(song.key)
+                        when (song.kind) {
+                            SongKind.Media -> bridge.songActions.requestDownloadQuality(song.mediaId)
+                            SongKind.NeteaseSong -> bridge.songActions.requestDownloadQuality("netease:song:${song.songId}")
+                            SongKind.LocalFile, SongKind.None -> Unit
+                        }
                         onDownloadClicked()
                     },
                     onMenuDownload = onDownloadClicked,
@@ -308,7 +312,7 @@ fun VirtualSongList(
                 hasMenu = false,
                 menuEnabled = false,
                 removable = removable,
-                showDownloadButton = songMenu && dragRow.kind != SongKind.LocalFile,
+                showDownloadButton = songMenu && (dragRow.kind == SongKind.Media || dragRow.kind == SongKind.NeteaseSong),
                 highlighted = false,
                 contentInset = rowInset,
                 offlineReady = showOfflineBadge && dragRow.cachedOffline,

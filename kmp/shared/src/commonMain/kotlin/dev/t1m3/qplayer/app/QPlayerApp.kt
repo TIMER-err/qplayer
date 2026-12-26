@@ -177,10 +177,7 @@ fun QPlayerApp(
     OnEvent(navigation.pageNavigationRevision) {
         val state = bridge.navigation.state.value
         if (state.pageNavigationRevision <= 0) return@OnEvent
-        when (state.pageNavigationTarget) {
-            "artist" -> nav.pushPage(RouteType.Artist, state.pageNavigationEntityId)
-            "album" -> nav.pushPage(RouteType.Album, state.pageNavigationEntityId)
-        }
+        nav.onCorePageNavigation(state.pageNavigationTarget, state.pageNavigationEntityId)
     }
     OnEvent(navigation.pluginSettingsRevision) {
         val state = bridge.navigation.state.value

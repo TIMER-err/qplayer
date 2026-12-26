@@ -118,6 +118,7 @@ class ShellNavigator(
     private var pendingLoadIndex = -1
     private var libraryRefreshedAt: TimeMark = TimeSource.Monotonic.markNow()
     private val lyricsEchoes = ArrayDeque<Boolean>()
+    private val suppressedNavTargets = ArrayDeque<Pair<String, String>>()
 
     // ---- PageHost ---------------------------------------------------------------
     override fun pushPage(type: RouteType, entityId: String) {
@@ -300,15 +301,23 @@ class ShellNavigator(
      * Re-open the route being returned to only when its page no longer holds it:
      * `openMedia*` clears and re-fetches, which would flash the page just left.
      */
+    private fun suppressNavEcho(target: String, entityId: String) {
+        if (':' !in entityId) return
+        while (suppressedNavTargets.size >= 8) suppressedNavTargets.removeFirst()
+        suppressedNavTargets.addLast(target to entityId)
+    }
+
     private fun restoreCurrentPage(route: Route?) {
         if (route == null) return
         val nav = bridge.navigation.state.value
         val id = route.entityId
         when (route.type) {
             RouteType.Artist -> if (nav.openSourceArtistId != id && nav.openArtistId.toString() != id) {
+                suppressNavEcho("artist", id)
                 bridge.navigation.openMediaArtist(id)
             }
             RouteType.Album -> if (nav.openSourceAlbumId != id && nav.openAlbumId.toString() != id) {
+                suppressNavEcho("album", id)
                 bridge.navigation.openMediaAlbum(id)
             }
             RouteType.Detail -> if (nav.openSourcePlaylistId != id && nav.openPlaylistId.toString() != id) {
@@ -316,6 +325,22 @@ class ShellNavigator(
             }
             else -> Unit
         }
+    }
+
+    /** Controller-driven artist/album push, ignoring self-triggered restore echoes. */
+    fun onCorePageNavigation(target: String, entityId: String) {
+        val echo = suppressedNavTargets.indexOf(target to entityId)
+        if (echo >= 0) {
+            repeat(echo + 1) { suppressedNavTargets.removeFirst() }
+            return
+        }
+        val routeType = when (target) {
+            "artist" -> RouteType.Artist
+            "album" -> RouteType.Album
+            else -> return
+        }
+        if (stack.lastOrNull()?.let { it.type == routeType && it.entityId == entityId } == true) return
+        pushPage(routeType, entityId)
     }
 
     /** Every route change funnels through here: closes the queue and tells the core. */
@@ -359,8 +384,16 @@ class ShellNavigator(
         return 0
     }
 
+    /** True while [type] is the popped/replaced route currently exiting above lower entries. */
+    fun isLeavingOnTop(type: RouteType): Boolean {
+        if (!transitionActive || leavingType != type || currentOverlay == type) return false
+        return direction == NavDirection.Back ||
+            (direction == NavDirection.Replace && motion.preset == 0)
+    }
+
     /** A popped page keeps top priority only for its own exit. */
     fun pageLayer(type: RouteType, paintedOpacity: Float): Float {
+        if (isLeavingOnTop(type) && paintedOpacity > 0.001f) return 1000f
         val depth = pageDepth(type)
         if (depth > 0) return 100f + depth
         val leavingOnTop = direction == NavDirection.Back ||
