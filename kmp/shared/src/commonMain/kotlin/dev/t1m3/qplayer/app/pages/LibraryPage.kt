@@ -174,6 +174,10 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
     var filterOpen by rememberSaveable { mutableStateOf(false) }
     var filterText by rememberSaveable { mutableStateOf("") }
     var hiddenDialogOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(hidden.isEmpty()) {
+        if (hidden.isEmpty()) hiddenDialogOpen = false
+    }
     val filterFocus = remember { FocusRequester() }
     val localGridState = rememberVirtualListState()
     val localListState = rememberVirtualListState()
@@ -477,7 +481,21 @@ fun LibraryPage(host: PageHost, modifier: Modifier = Modifier) {
                     modifier = emptyModifier,
                     actionText = bridge.text("library.signInButton"),
                     actionIcon = "login",
-                    onAction = { host.openDialog(AppDialog.Login) },
+                    onAction = {
+                        val providerId = (sourceAccounts.firstOrNull { it.primary && !it.loggedIn }
+                            ?: sourceAccounts.firstOrNull { !it.loggedIn }
+                            ?: sourceAccounts.firstOrNull { it.primary }
+                            ?: sourceAccounts.firstOrNull())?.providerId
+                        if (providerId.isNullOrEmpty()) {
+                            host.openDialog(AppDialog.Login)
+                        } else {
+                            scope.launch {
+                                if (bridge.account.beginSourceLogin(providerId)) {
+                                    host.openDialog(AppDialog.Login)
+                                }
+                            }
+                        }
+                    },
                 )
             }
 

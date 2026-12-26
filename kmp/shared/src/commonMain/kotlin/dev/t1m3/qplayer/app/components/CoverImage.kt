@@ -98,21 +98,22 @@ private fun CoverImageImpl(
         }
     }
     val data = if (deferred) null else model
-    var dataSource by remember(data) { mutableStateOf<DataSource?>(null) }
-    val loadedFrom = dataSource
-    if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loadedFrom != null) }
-    val alpha = if (fadeIn && loadedFrom != null && loadedFrom != DataSource.MEMORY_CACHE) {
-        val animation = remember(data) { Animatable(0f) }
-        LaunchedEffect(animation) {
-            animation.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+    var loaded by remember(data) { mutableStateOf(false) }
+    var failed by remember(data) { mutableStateOf(false) }
+    var fromMemoryCache by remember(data) { mutableStateOf(false) }
+    if (onReady != null) androidx.compose.runtime.SideEffect { onReady(data == null || loaded || failed) }
+    val alpha = if (fadeIn) remember(data) { Animatable(0f) } else null
+    if (alpha != null) {
+        LaunchedEffect(data, loaded, fromMemoryCache) {
+            if (loaded) {
+                if (fromMemoryCache) alpha.snapTo(1f)
+                else alpha.animateTo(1f, tween(Ui.motionSlow, easing = Ui.easeEnter))
+            }
         }
-        animation
-    } else {
-        null
     }
     Box(modifier.clip(shape)) {
         // A decoded image must be the only layer, so the glyph never bleeds through the art.
-        if (loadedFrom == null) {
+        if (!loaded) {
             Box(
                 Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surfaceContainerHighest, shape),
                 contentAlignment = Alignment.Center,
@@ -124,15 +125,29 @@ private fun CoverImageImpl(
             AsyncImage(
                 model = data,
                 contentDescription = null,
-                modifier = if (fadeIn && loadedFrom != DataSource.MEMORY_CACHE) {
-                    Modifier.fillMaxSize().graphicsLayer {
-                        this.alpha = if (dataSource == DataSource.MEMORY_CACHE) 1f else alpha?.value ?: 0f
-                    }
+                modifier = if (alpha != null) {
+                    Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.value }
                 } else {
                     Modifier.fillMaxSize()
                 },
                 contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-                onState = { state -> dataSource = (state as? AsyncImagePainter.State.Success)?.result?.dataSource },
+                onState = { state ->
+                    when (state) {
+                        is AsyncImagePainter.State.Success -> {
+                            fromMemoryCache = state.result.dataSource == DataSource.MEMORY_CACHE
+                            loaded = true
+                            failed = false
+                        }
+                        is AsyncImagePainter.State.Error -> {
+                            loaded = false
+                            failed = true
+                        }
+                        else -> {
+                            loaded = false
+                            failed = false
+                        }
+                    }
+                },
             )
         }
     }

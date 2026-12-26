@@ -85,7 +85,7 @@ fun RootHeader(
                         onClick = { nav.openDialog(AppDialog.Volume) },
                     )
                 }
-                if (compact) {
+                if (!nav.wide) {
                     var menuOpen by remember { mutableStateOf(false) }
                     Box {
                         GlyphIconButton(icon = "more_vert", onClick = { menuOpen = true })

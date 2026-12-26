@@ -55,6 +55,7 @@ import dev.t1m3.qplayer.app.design.LocalUiFontFamily
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.shell.BackPriority
 import dev.t1m3.qplayer.app.shell.ShellBackHandler
+import dev.t1m3.qplayer.app.shell.swallowInput
 import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -133,6 +134,7 @@ fun MiuixDialog(
     val progress = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    var actionConsumed by remember { mutableStateOf(false) }
     val dismiss by rememberUpdatedState(onDismissRequest)
     val closed by rememberUpdatedState(onClosed)
     val scrimCloses by rememberUpdatedState(closeOnScrim)
@@ -140,6 +142,7 @@ fun MiuixDialog(
     LaunchedEffect(show) {
         if (show) {
             closing = false
+            actionConsumed = false
             mounted = true
             progress.animateTo(1f, tween(EnterMs, easing = Ui.easeEnter))
         } else if (mounted) {
@@ -147,8 +150,16 @@ fun MiuixDialog(
             progress.animateTo(0f, tween(ExitMs, easing = Ui.easeLeave))
             mounted = false
             closing = false
+            actionConsumed = false
             closed()
         }
+    }
+
+    fun invokeOnce(action: () -> Unit) {
+        if (closing || !show || actionConsumed) return
+        actionConsumed = true
+        action()
+        dismiss()
     }
 
     ShellBackHandler(backPriority, enabled = mounted) {
@@ -302,9 +313,9 @@ fun MiuixDialog(
                             showAccept = showAcceptButton,
                             showReject = showRejectButton,
                             showNeutral = showNeutralButton,
-                            onAccept = { onAccept(); dismiss() },
-                            onReject = { onReject(); dismiss() },
-                            onNeutral = { onNeutral(); dismiss() },
+                            onAccept = { invokeOnce(onAccept) },
+                            onReject = { invokeOnce(onReject) },
+                            onNeutral = { invokeOnce(onNeutral) },
                         )
                     }
                 },
@@ -335,7 +346,8 @@ fun MiuixDialog(
                             alpha = p.coerceIn(0f, 1f)
                         }
                     }
-                    .squircleSurface(color = panelColor, cornerRadius = CornerRadiusDp.dp),
+                    .squircleSurface(color = panelColor, cornerRadius = CornerRadiusDp.dp)
+                    .swallowInput(),
             ) { measurables, constraints ->
                 val padding = PaddingDp.dp.roundToPx()
                 val width = constraints.maxWidth
