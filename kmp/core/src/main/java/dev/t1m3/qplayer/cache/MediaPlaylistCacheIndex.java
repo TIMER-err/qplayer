@@ -22,6 +22,7 @@ public final class MediaPlaylistCacheIndex {
     private static final int MAX_ENTRIES = 100;
     private final Path file = AppDirs.indexFile("playlists-v2.json");
     private final Gson gson = new Gson();
+    private final Object saveLock = new Object();
     private final Map<String, Playlist> byId = Collections.synchronizedMap(
             new LinkedHashMap<String, Playlist>(32, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, Playlist> entry) {
@@ -29,21 +30,33 @@ public final class MediaPlaylistCacheIndex {
                 }
             });
     private volatile boolean dirty;
+    private volatile boolean loadFailed;
 
     public void load() {
-        if (!Files.isRegularFile(file)) return;
-        try {
-            State state = gson.fromJson(StorageFiles.readUtf8(file), State.class);
-            if (state == null || state.schemaVersion != SCHEMA || state.items == null) {
-                throw new java.io.IOException("unsupported playlist metadata index");
-            }
-            synchronized (byId) {
-                for (Playlist playlist : state.items) {
-                    if (valid(playlist)) byId.put(playlist.id, playlist);
+        synchronized (saveLock) {
+            if (!Files.isRegularFile(file)) {
+                synchronized (byId) {
+                    loadFailed = false;
                 }
+                return;
             }
-        } catch (Throwable error) {
-            Logger.warn("MediaPlaylistCacheIndex load failed: {}", error.getMessage());
+            try {
+                State state = gson.fromJson(StorageFiles.readUtf8(file), State.class);
+                if (state == null || state.schemaVersion != SCHEMA || state.items == null) {
+                    throw new java.io.IOException("unsupported playlist metadata index");
+                }
+                synchronized (byId) {
+                    for (Playlist playlist : state.items) {
+                        if (valid(playlist)) byId.put(playlist.id, playlist);
+                    }
+                    loadFailed = false;
+                }
+            } catch (Throwable error) {
+                synchronized (byId) {
+                    loadFailed = true;
+                }
+                Logger.warn("MediaPlaylistCacheIndex load failed: {}", error.getMessage());
+            }
         }
     }
 
@@ -51,24 +64,32 @@ public final class MediaPlaylistCacheIndex {
         if (!valid(playlist)) return;
         // A JSON round trip makes the cache independent of plugin-owned mutable lists.
         Playlist copy = gson.fromJson(gson.toJson(playlist), Playlist.class);
-        byId.put(copy.id, copy);
-        dirty = true;
+        synchronized (saveLock) {
+            synchronized (byId) {
+                byId.put(copy.id, copy);
+                dirty = true;
+            }
+        }
     }
 
     public Playlist get(String id) {
-        Playlist value = byId.get(id);
-        return value != null ? gson.fromJson(gson.toJson(value), Playlist.class) : null;
+        synchronized (byId) {
+            Playlist value = byId.get(id);
+            return value != null ? gson.fromJson(gson.toJson(value), Playlist.class) : null;
+        }
     }
 
     public void save() {
-        if (!dirty) return;
-        try {
-            State state = new State();
-            synchronized (byId) { state.items = new ArrayList<>(byId.values()); }
-            StorageFiles.writeUtf8Atomic(file, gson.toJson(state));
-            dirty = false;
-        } catch (Throwable error) {
-            Logger.warn("MediaPlaylistCacheIndex save failed: {}", error.getMessage());
+        synchronized (saveLock) {
+            if (!dirty || loadFailed) return;
+            try {
+                State state = new State();
+                synchronized (byId) { state.items = new ArrayList<>(byId.values()); }
+                StorageFiles.writeUtf8Atomic(file, gson.toJson(state));
+                dirty = false;
+            } catch (Throwable error) {
+                Logger.warn("MediaPlaylistCacheIndex save failed: {}", error.getMessage());
+            }
         }
     }
 
