@@ -87,7 +87,7 @@ public final class TemperaApertureCompositions {
         for (int index = 0; index < offsets.length; index += 1) {
             float y = height * offsets[index];
             ctx.add(TemperaShapes.drawLines(
-                    TemperaShapes.line(0f, height * y, width, height * y),
+                    TemperaShapes.line(0f, y, width, y),
                     palette.tone4, 1.6f, 0.6f),
                 TemperaBlocks.BlockOptions.of()
                     .delay(0.12f + index * 0.04f).span(0.5f)

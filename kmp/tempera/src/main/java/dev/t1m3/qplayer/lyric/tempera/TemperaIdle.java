@@ -77,8 +77,8 @@ public final class TemperaIdle {
         if (cacheDots == null || Math.abs(cacheW - width) > 0.5f || Math.abs(cacheH - height) > 0.5f
                 || !palette.tone3.equals(cacheColor)) {
             List<TemperaCurves.Disc> dots = new ArrayList<>();
-            for (float y = -spacing; y <= height + spacing; y += spacing) {
-                for (float x = -spacing; x <= width + spacing; x += spacing) {
+            for (float y = -spacing * 2f; y <= height + spacing * 2f; y += spacing) {
+                for (float x = -spacing * 2f; x <= width + spacing * 2f; x += spacing) {
                     dots.add(new TemperaCurves.Disc(x, y, spacing * 0.055f));
                 }
             }
@@ -87,10 +87,13 @@ public final class TemperaIdle {
             cacheColor = palette.tone3;
             if (cacheDots != null) cacheDots.close();
             cacheDots = TemperaShapes.drawDiscs(dots, palette.tone3, 0.5f);
+            cacheDots.setPivot(0f, 0f);
         }
-        float period = spacing * 4f;
-        float offset = (float) ((time * 9.0) % period);
-        cacheDots.setPosition(offset, -offset * 0.45f).paint(canvas);
+        float ox = (float) ((time * 9.0) % spacing);
+        if (ox < 0f) ox += spacing;
+        float oy = (float) ((time * 4.05) % spacing);
+        if (oy < 0f) oy += spacing;
+        cacheDots.setPosition(ox, -oy).paint(canvas);
     }
 
     /** 曲名 / 歌手。曲名与歌词字形一样走差分反色，所以始终读得出来。 */
