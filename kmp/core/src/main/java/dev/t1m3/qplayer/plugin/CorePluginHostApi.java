@@ -424,7 +424,9 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                     if (location == null || redirect == MAX_REDIRECTS) {
                         throw new IOException("HTTP redirect limit reached");
                     }
-                    current = new URL(url, location).toString();
+                    URL nextUrl = new URL(url, location);
+                    requestHeaders = stripRedirectHeaders(requestHeaders, url, nextUrl);
+                    current = nextUrl.toString();
                     if (status == 303 || ((status == 301 || status == 302) && "POST".equals(method))) {
                         method = "GET";
                         body = null;
@@ -508,20 +510,75 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
         out.addAll(response.headers().values("Set-Cookie"));
     }
 
+    private static boolean sameOrigin(URL from, URL to) {
+        String fromScheme = from.getProtocol();
+        String toScheme = to.getProtocol();
+        String fromHost = from.getHost();
+        String toHost = to.getHost();
+        return fromScheme != null && fromScheme.equalsIgnoreCase(toScheme)
+                && fromHost != null && fromHost.equalsIgnoreCase(toHost)
+                && effectivePort(from) == effectivePort(to);
+    }
+
+    private static int effectivePort(URL url) {
+        int port = url.getPort();
+        if (port >= 0) return port;
+        if ("https".equalsIgnoreCase(url.getProtocol())) return 443;
+        if ("http".equalsIgnoreCase(url.getProtocol())) return 80;
+        return url.getDefaultPort();
+    }
+
+    private static Map<String, String> stripRedirectHeaders(Map<String, String> headers,
+                                                            URL from, URL to) {
+        if (headers == null || headers.isEmpty()) return headers;
+        boolean crossOrigin = !sameOrigin(from, to);
+        boolean schemeDowngrade = "https".equalsIgnoreCase(from.getProtocol())
+                && !"https".equalsIgnoreCase(to.getProtocol());
+        if (!crossOrigin && !schemeDowngrade) return headers;
+        boolean needsCopy = false;
+        for (String key : headers.keySet()) {
+            if (shouldStripOnRedirect(key, crossOrigin, schemeDowngrade)) {
+                needsCopy = true;
+                break;
+            }
+        }
+        if (!needsCopy) return headers;
+        Map<String, String> filtered = new LinkedHashMap<>(headers.size());
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (!shouldStripOnRedirect(entry.getKey(), crossOrigin, schemeDowngrade)) {
+                filtered.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return filtered;
+    }
+
+    private static boolean shouldStripOnRedirect(String name, boolean crossOrigin,
+                                                 boolean schemeDowngrade) {
+        if (crossOrigin && ("Authorization".equalsIgnoreCase(name)
+                || "Proxy-Authorization".equalsIgnoreCase(name)
+                || "Cookie".equalsIgnoreCase(name))) {
+            return true;
+        }
+        return schemeDowngrade && "Cookie".equalsIgnoreCase(name);
+    }
+
     private byte[] requestBytes(PluginManifest manifest, String initial,
                                 Map<String, String> headers, long limit, int timeout)
             throws IOException {
         String current = initial;
+        Map<String, String> currentHeaders = headers == null ? Collections.emptyMap() : headers;
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
             URL url = validateNetworkUrl(manifest, current);
-            try (Response response = network.execute(url, "GET", headers, null, timeout, timeout)) {
+            try (Response response = network.execute(url, "GET", currentHeaders, null, timeout, timeout)) {
                 int status = response.code();
                 if (status >= 300 && status < 400) {
                     String location = response.header("Location");
                     if (location == null || redirect == MAX_REDIRECTS) {
                         throw new IOException("HTTP redirect limit reached");
                     }
-                    current = new URL(url, location).toString();
+                    URL nextUrl = new URL(url, location);
+                    currentHeaders = stripRedirectHeaders(currentHeaders, url, nextUrl);
+                    current = nextUrl.toString();
                     continue;
                 }
                 if (status >= 400) throw new IOException("HTTP " + status);
@@ -546,6 +603,7 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
                               boolean followPlaybackRedirects,
                               DownloadProgress progress) throws IOException {
         String current = initial;
+        Map<String, String> currentHeaders = headers == null ? Collections.emptyMap() : headers;
         Path normalized = target.toAbsolutePath().normalize();
         Path parent = normalized.getParent();
         if (parent == null) throw new IOException("download target has no parent");
@@ -555,14 +613,16 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
             for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
                 boolean enforceDomain = !followPlaybackRedirects || redirect == 0;
                 URL url = validateNetworkUrl(manifest, current, enforceDomain);
-                try (Response response = network.execute(url, "GET", headers, null, timeout, timeout)) {
+                try (Response response = network.execute(url, "GET", currentHeaders, null, timeout, timeout)) {
                     int status = response.code();
                     if (status >= 300 && status < 400) {
                         String location = response.header("Location");
                         if (location == null || redirect == MAX_REDIRECTS) {
                             throw new IOException("HTTP redirect limit reached");
                         }
-                        current = new URL(url, location).toString();
+                        URL nextUrl = new URL(url, location);
+                        currentHeaders = stripRedirectHeaders(currentHeaders, url, nextUrl);
+                        current = nextUrl.toString();
                         continue;
                     }
                     if (status >= 400) throw new IOException("HTTP " + status);
@@ -659,14 +719,74 @@ public final class CorePluginHostApi implements PolicyAwarePluginHostApi, AutoCl
         // A request-specific pinned DNS resolver is not configured here.
         if (!manifest.permissionSet().contains(PluginPermission.LOCAL_NETWORK)) {
             for (InetAddress address : InetAddress.getAllByName(host)) {
-                if (address.isAnyLocalAddress() || address.isLoopbackAddress()
-                        || address.isLinkLocalAddress() || address.isSiteLocalAddress()
-                        || address.isMulticastAddress()) {
+                if (isPrivateOrNonGlobalAddress(address)) {
                     throw new SecurityException("private and local network addresses are blocked");
                 }
             }
         }
         return uri.toURL();
+    }
+
+    /** Block loopback, private, link-local, ULA, CGNAT, 0.0.0.0/8, multicast, and reserved ranges. */
+    public static boolean isPrivateOrNonGlobalAddress(InetAddress address) {
+        if (address == null) return true;
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress()
+                || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = address.getAddress();
+        if (raw.length == 4) {
+            return isNonGlobalIpv4(raw, 0);
+        }
+        if (raw.length == 16) {
+            int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            // RFC 4193 IPv6 Unique Local (fc00::/7)
+            if ((b0 & 0xFE) == 0xFC) return true;
+            // fe80::/10 link-local, fec0::/10 deprecated site-local, ff00::/8 multicast
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return true;
+            if (b0 == 0xFE && (b1 & 0xC0) == 0xC0) return true;
+            if (b0 == 0xFF) return true;
+            // 2001:db8::/32 documentation
+            if (b0 == 0x20 && b1 == 0x01 && (raw[2] & 0xFF) == 0x0D && (raw[3] & 0xFF) == 0xB8) return true;
+            // 100::/64 discard-only
+            if (b0 == 0x01 && b1 == 0x00 && hasZeroPrefix(raw, 2, 8)) return true;
+            // IPv4-compatible ::/96 and IPv4-mapped ::ffff:0:0/96
+            if (hasZeroPrefix(raw, 0, 10)
+                    && ((raw[10] == 0 && raw[11] == 0)
+                    || ((raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF))) {
+                return isNonGlobalIpv4(raw, 12);
+            }
+            // NAT64 well-known prefix 64:ff9b::/96 and 64:ff9b:1::/48
+            if (b0 == 0x00 && b1 == 0x64 && (raw[2] & 0xFF) == 0xFF && (raw[3] & 0xFF) == 0x9B) {
+                if (hasZeroPrefix(raw, 4, 12)) return isNonGlobalIpv4(raw, 12);
+                if (raw[4] == 0 && raw[5] == 1) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasZeroPrefix(byte[] raw, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (raw[i] != 0) return false;
+        }
+        return true;
+    }
+
+    private static boolean isNonGlobalIpv4(byte[] raw, int off) {
+        int b0 = raw[off] & 0xFF;
+        int b1 = raw[off + 1] & 0xFF;
+        int b2 = raw[off + 2] & 0xFF;
+        if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224) return true;
+        if (b0 == 100 && (b1 & 0xC0) == 64) return true; // 100.64.0.0/10 CGNAT
+        if (b0 == 169 && b1 == 254) return true; // link-local
+        if (b0 == 172 && (b1 & 0xF0) == 16) return true; // 172.16.0.0/12
+        if (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2)) return true; // 192.0.0.0/24, TEST-NET-1
+        if (b0 == 192 && b1 == 168) return true; // 192.168.0.0/16
+        if (b0 == 198 && (b1 == 18 || b1 == 19)) return true; // benchmarking
+        if (b0 == 198 && b1 == 51 && b2 == 100) return true; // TEST-NET-2
+        return b0 == 203 && b1 == 0 && b2 == 113; // TEST-NET-3
     }
 
     private static byte[] readLimited(InputStream input, long limit) throws IOException {

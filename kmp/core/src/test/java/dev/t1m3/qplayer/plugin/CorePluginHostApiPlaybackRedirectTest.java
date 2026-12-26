@@ -66,4 +66,46 @@ public class CorePluginHostApiPlaybackRedirectTest {
         manifest.networkDomains = Arrays.asList(domain);
         return manifest;
     }
+
+    @Test
+    public void blocksCgnatUlaAndMappedPrivateAddresses() throws Exception {
+        String[] blocked = {
+                "0.0.0.0", "100.64.0.1", "198.18.0.1",
+                "fc00::1", "fd12:3456::1", "2001:db8::1",
+                "::ffff:127.0.0.1", "64:ff9b::10.0.0.1"
+        };
+        for (String ip : blocked) {
+            org.junit.Assert.assertTrue(ip + " must be blocked",
+                    CorePluginHostApi.isPrivateOrNonGlobalAddress(java.net.InetAddress.getByName(ip)));
+        }
+        org.junit.Assert.assertFalse(
+                CorePluginHostApi.isPrivateOrNonGlobalAddress(java.net.InetAddress.getByName("8.8.8.8")));
+    }
+
+    @Test
+    public void stripsAuthAndCookieHeadersAcrossOriginsAndDowngrades() throws Exception {
+        Method method = CorePluginHostApi.class.getDeclaredMethod(
+                "stripRedirectHeaders", java.util.Map.class, URL.class, URL.class);
+        method.setAccessible(true);
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+        headers.put("Authorization", "Bearer secret");
+        headers.put("Proxy-Authorization", "Basic p");
+        headers.put("Cookie", "sid=1");
+        headers.put("User-Agent", "qplayer");
+
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, String> cross = (java.util.Map<String, String>) method.invoke(
+                null, headers, new URL("https://a.example/1"), new URL("https://b.example/2"));
+        assertEquals(java.util.Collections.singletonMap("User-Agent", "qplayer"), cross);
+
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, String> downgrade = (java.util.Map<String, String>) method.invoke(
+                null, headers, new URL("https://a.example/1"), new URL("http://a.example/2"));
+        assertEquals(java.util.Collections.singletonMap("User-Agent", "qplayer"), downgrade);
+
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, String> same = (java.util.Map<String, String>) method.invoke(
+                null, headers, new URL("https://a.example/1"), new URL("https://a.example/2"));
+        assertEquals(headers, same);
+    }
 }
