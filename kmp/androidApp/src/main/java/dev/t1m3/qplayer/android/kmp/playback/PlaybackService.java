@@ -34,6 +34,7 @@ import dev.t1m3.qplayer.android.kmp.R;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Foreground service that bridges {@link PlayerController} to the system media
@@ -78,8 +79,11 @@ public final class PlaybackService extends Service {
     private ScheduledExecutorService checkpointWorker;
     private LyriconBridge lyricon;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final AtomicBoolean refreshQueued = new AtomicBoolean();
+    private final Runnable refreshTask = this::runCoalescedRefresh;
     private boolean stopping;
     private boolean taskRemoved;
+    private boolean foregroundStarted;
     private PlaybackSnapshot.Artwork artworkVersion;
     private int artworkSize;
     private Bitmap artwork;
@@ -166,10 +170,14 @@ public final class PlaybackService extends Service {
 
     private void onControllerChanged() {
         if (stopping) return;
-        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
-            main.post(this::onControllerChanged);
-            return;
+        if (refreshQueued.compareAndSet(false, true)) {
+            main.post(refreshTask);
         }
+    }
+
+    private void runCoalescedRefresh() {
+        refreshQueued.set(false);
+        if (stopping) return;
         try {
             refresh();
         } catch (Throwable e) {
@@ -241,6 +249,21 @@ public final class PlaybackService extends Service {
         } catch (Throwable e) {
             Logger.error("PlaybackService: refresh failed: {}", e.toString());
         }
+        if (!foregroundStarted) {
+            // Android requires startForeground() promptly after startForegroundService(),
+            // even when controller is null or the service is already tearing down.
+            try {
+                startForeground(NOTIF_ID, buildNotification(null, false, null, 0));
+                foregroundStarted = true;
+            } catch (Throwable e) {
+                Logger.error("PlaybackService: fallback startForeground failed: {}", e.toString());
+            }
+            if (stopping || controller == null) {
+                clearNotification();
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+        }
         return START_NOT_STICKY;
     }
 
@@ -255,6 +278,9 @@ public final class PlaybackService extends Service {
         // swiped away (stopWithTask="true") or explicitly stopped.
         if (instance == this) instance = null;
         stopping = true;
+        refreshQueued.set(false);
+        main.removeCallbacks(refreshTask);
+        foregroundStarted = false;
         artworkGeneration++;
         artworkVersion = null;
         artwork = null;
@@ -265,16 +291,18 @@ public final class PlaybackService extends Service {
             checkpointWorker = null;
         }
         destroyLyricon();
-        OverlayLyricWindow.detach();
-        PlayerController c = controller;
-        if (c != null) {
-            // Capture position/queue/playMode before anything below pauses/tears
-            // playback down — the process-wide controller outlives the activity, so
-            // this is the only save-on-real-exit this path gets.
-            c.saveSessionStateAsync();
-            c.setPlaybackListener(null);
-            c.mediaPause();
-            if (!taskRemoved) c.setPlaybackListener(bootstrapListener);
+        if (!taskRemoved) {
+            OverlayLyricWindow.detach();
+            PlayerController c = controller;
+            if (c != null) {
+                // Capture position/queue/playMode before anything below pauses/tears
+                // playback down — the process-wide controller outlives the activity, so
+                // this is the only save-on-real-exit this path gets.
+                c.saveSessionStateAsync();
+                c.setPlaybackListener(null);
+                c.mediaPause();
+                c.setPlaybackListener(bootstrapListener);
+            }
         }
         session.setActive(false);
         session.release();
@@ -284,7 +312,7 @@ public final class PlaybackService extends Service {
         // hold at all if this method never runs (see onTaskRemoved / the crash
         // handler in QPlayerKmpApplication for the paths where it might not).
         clearNotification();
-        refreshWidgets(this, false);
+        if (!taskRemoved) refreshWidgets(this, false);
         super.onDestroy();
     }
 
@@ -328,8 +356,12 @@ public final class PlaybackService extends Service {
      *  and foreground state never survive the task disappearing. */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        if (instance == this) instance = null;
         stopping = true;
         taskRemoved = true;
+        refreshQueued.set(false);
+        main.removeCallbacks(refreshTask);
+        foregroundStarted = false;
         PlayerController c = controller;
         if (c != null) {
             // See onDestroy(): capture position/queue/playMode before pausing.
@@ -428,6 +460,7 @@ public final class PlaybackService extends Service {
         // from the background, which previously left controls stuck after a pause).
         // The notification is dismissible (setOngoing not set) and STOP fully exits.
         startForeground(NOTIF_ID, n);
+        foregroundStarted = true;
         PlaybackWidget.update(this, snapshot, art, accentColor, false);
         if (lyricon != null) lyricon.push();
         OverlayLyricWindow.tick(c);
