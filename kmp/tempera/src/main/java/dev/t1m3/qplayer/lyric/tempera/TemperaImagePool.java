@@ -114,46 +114,54 @@ public final class TemperaImagePool {
                         String lower = name.toLowerCase(Locale.ROOT);
                         if (!(lower.endsWith(".png") || lower.endsWith(".jpg")
                                 || lower.endsWith(".jpeg") || lower.endsWith(".webp"))) continue;
-                        BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
-                        if (attrs.isRegularFile()) found.put(name, new Entry(path.toAbsolutePath(), attrs));
+                        try {
+                            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class);
+                            if (attrs.isRegularFile()) found.put(name, new Entry(path.toAbsolutePath(), attrs));
+                        } catch (java.io.IOException | SecurityException ignored) {
+                            // Skip a broken symlink or transiently removed entry without aborting the directory scan.
+                        }
                     }
                 }
             }
-        } catch (java.io.IOException | SecurityException e) {
+        } catch (java.io.IOException | java.nio.file.DirectoryIteratorException | SecurityException e) {
             // A transient directory failure does not invalidate already published images.
             synchronized (this) { scanning = false; }
             return;
         }
-        synchronized (this) {
-            scanning = false;
-            if (disposed) return;
-            boolean changed = found.size() != entries.size();
-            for (Map.Entry<String, Entry> old : entries.entrySet()) {
-                Entry replacement = found.get(old.getKey());
-                if (replacement != null && replacement.sameVersion(old.getValue())) {
-                    found.put(old.getKey(), old.getValue());
-                } else {
-                    changed = true;
-                    if (old.getValue().image != null) retired.add(old.getValue().image);
+        try {
+            synchronized (this) {
+                scanning = false;
+                if (disposed) return;
+                boolean changed = found.size() != entries.size();
+                for (Map.Entry<String, Entry> old : entries.entrySet()) {
+                    Entry replacement = found.get(old.getKey());
+                    if (replacement != null && replacement.sameVersion(old.getValue())) {
+                        found.put(old.getKey(), old.getValue());
+                    } else {
+                        changed = true;
+                        if (old.getValue().image != null) retired.add(old.getValue().image);
+                    }
                 }
+                for (String id : found.keySet()) {
+                    if (!entries.containsKey(id)) changed = true;
+                }
+                if (!changed) return;
+                revision++;
+                entries.clear();
+                entries.putAll(found);
+                List<String> names = new ArrayList<>(entries.keySet());
+                names.sort(String::compareTo);
+                List<TemperaTypes.LayerImage> images = new ArrayList<>(names.size());
+                for (String name : names) {
+                    TemperaTypes.LayerImage image = new TemperaTypes.LayerImage();
+                    image.id = name;
+                    image.path = entries.get(name).path.toString();
+                    images.add(image);
+                }
+                pool = java.util.Collections.unmodifiableList(images);
             }
-            for (String id : found.keySet()) {
-                if (!entries.containsKey(id)) changed = true;
-            }
-            if (!changed) return;
-            revision++;
-            entries.clear();
-            entries.putAll(found);
-            List<String> names = new ArrayList<>(entries.keySet());
-            names.sort(String::compareTo);
-            List<TemperaTypes.LayerImage> images = new ArrayList<>(names.size());
-            for (String name : names) {
-                TemperaTypes.LayerImage image = new TemperaTypes.LayerImage();
-                image.id = name;
-                image.path = entries.get(name).path.toString();
-                images.add(image);
-            }
-            pool = java.util.Collections.unmodifiableList(images);
+        } finally {
+            synchronized (this) { scanning = false; }
         }
     }
 
