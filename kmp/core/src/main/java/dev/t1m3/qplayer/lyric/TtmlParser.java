@@ -5,10 +5,13 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,13 +44,14 @@ public final class TtmlParser {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
         try {
-            DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-            dbf.setNamespaceAware(false); // we look up local names + prefixed attrs by string
+            DocumentBuilderFactory dbf = newSecureDocumentBuilderFactory();
             DocumentBuilder db = dbf.newDocumentBuilder();
+            db.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
             Document doc = db.parse(new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)));
 
             Map<String, LyricLine.VocalChannel> agents = readAgents(doc);
-            Map<String, String> romajiByLineKey = readTransliterations(doc);
+            Map<String, String> romajiByLineKey = readHeadSidecar(doc, "transliteration", "transliterations");
+            Map<String, String> translationByLineKey = readHeadSidecar(doc, "translation", "translations");
 
             NodeList pList = doc.getElementsByTagName("p");
             for (int i = 0; i < pList.getLength(); i++) {
@@ -57,12 +61,13 @@ public final class TtmlParser {
                 if (agent == null) agent = attr(p, "agent");
                 ll.vocalChannel = agents.getOrDefault(agent, LyricLine.VocalChannel.MAIN);
 
-                // Match romaji from head-level transliterations against the
-                // line's itunes:key. Sidecar .romaji.lrc files set by the
-                // dispatcher get overridden by this only when present.
+                // Match head-level translations/transliterations against the
+                // line's itunes:key before parsing inline spans (inline wins).
                 String lineKey = attr(p, "itunes:key");
                 if (lineKey == null) lineKey = attr(p, "key");
                 if (lineKey != null) {
+                    String tHead = translationByLineKey.get(lineKey);
+                    if (tHead != null && !tHead.isEmpty()) ll.translation = tHead;
                     String r = romajiByLineKey.get(lineKey);
                     if (r != null && !r.isEmpty()) ll.romaji = r;
                 }
@@ -74,6 +79,8 @@ public final class TtmlParser {
                 // append immediately after the main line — that's how AMLL
                 // models them downstream (a group = mainLine + ≤1 bgLine).
                 List<LyricLine> bgLines = new ArrayList<>();
+                boolean sawSpecialSpan = false;
+                boolean sawTimedSpan = false;
 
                 NodeList kids = p.getChildNodes();
                 for (int j = 0; j < kids.getLength(); j++) {
@@ -87,6 +94,7 @@ public final class TtmlParser {
 
                         // Inline translation sidecar attached to the main line.
                         if (roleLc.startsWith("x-translation")) {
+                            sawSpecialSpan = true;
                             String t = span.getTextContent();
                             if (t != null && !t.trim().isEmpty()) ll.translation = t.trim();
                             continue;
@@ -98,6 +106,7 @@ public final class TtmlParser {
                         // parseClock 0 → endMs() 0, so the line vanishes instantly).
                         // Inline wins over any head-level transliteration match above.
                         if (roleLc.startsWith("x-roman")) {
+                            sawSpecialSpan = true;
                             String r = span.getTextContent();
                             if (r != null && !r.trim().isEmpty()) ll.romaji = r.trim();
                             continue;
@@ -106,10 +115,12 @@ public final class TtmlParser {
                         // syllables, channel mirrors the main line's duet
                         // side so right-channel BG aligns right too.
                         if (roleLc.equals("x-bg")) {
+                            sawSpecialSpan = true;
                             LyricLine bg = parseInlineBgSpan(span, ll.vocalChannel);
                             if (bg != null) bgLines.add(bg);
                             continue;
                         }
+                        sawTimedSpan = true;
                         long s = parseClock(attr(span, "begin"));
                         long e = parseClock(attr(span, "end"));
                         String text = span.getTextContent();
@@ -134,7 +145,13 @@ public final class TtmlParser {
                     }
                 }
 
-                if (ll.syllables.isEmpty()) {
+                if (!sawTimedSpan && !ll.syllables.isEmpty()) {
+                    String plainText = ll.text().trim();
+                    ll.syllables.clear();
+                    if (!plainText.isEmpty()) {
+                        ll.syllables.add(new Syllable(plainText, lineStart, Math.max(0L, lineEnd - lineStart)));
+                    }
+                } else if (ll.syllables.isEmpty() && !sawSpecialSpan) {
                     // Line had no spans (line-level only) — synthesise a single
                     // syllable covering the whole p element.
                     String text = p.getTextContent();
@@ -176,6 +193,12 @@ public final class TtmlParser {
             bg.vocalChannel = LyricLine.VocalChannel.BACKGROUND;
         }
 
+        long bgStart = parseClock(attr(bgSpan, "begin"));
+        long bgEnd = parseClock(attr(bgSpan, "end"));
+        boolean sawTimedSpan = false;
+        boolean strippedOuterOpen = false;
+        StringBuilder untimedText = new StringBuilder();
+
         NodeList inner = bgSpan.getChildNodes();
         for (int k = 0; k < inner.getLength(); k++) {
             Node innerNode = inner.item(k);
@@ -195,6 +218,7 @@ public final class TtmlParser {
                     if (r != null && !r.trim().isEmpty()) bg.romaji = r.trim();
                     continue;
                 }
+                sawTimedSpan = true;
                 long s = parseClock(attr(span, "begin"));
                 long e = parseClock(attr(span, "end"));
                 String text = span.getTextContent();
@@ -203,15 +227,56 @@ public final class TtmlParser {
             } else if (innerNode.getNodeType() == Node.TEXT_NODE) {
                 String t = innerNode.getNodeValue();
                 if (t == null || t.isEmpty()) continue;
+                untimedText.append(t);
                 if (t.trim().isEmpty()) {
                     appendSpaceToLast(bg.syllables);
-                } else if (!bg.syllables.isEmpty()) {
-                    long cursor = bg.syllables.get(bg.syllables.size() - 1).endMs();
-                    bg.syllables.add(new Syllable(t, cursor, 0L));
+                } else {
+                    String trimmed = t.trim();
+                    if (bg.syllables.isEmpty() && ("(".equals(trimmed) || "（".equals(trimmed))) {
+                        strippedOuterOpen = true;
+                        continue;
+                    }
+                    if (strippedOuterOpen && (")".equals(trimmed) || "）".equals(trimmed))) {
+                        continue;
+                    }
+                    if (!bg.syllables.isEmpty()) {
+                        long cursor = bg.syllables.get(bg.syllables.size() - 1).endMs();
+                        bg.syllables.add(new Syllable(t, cursor, 0L));
+                    }
                 }
             }
         }
+        if (!sawTimedSpan) {
+            String plain = stripOuterParens(untimedText.toString().trim());
+            bg.syllables.clear();
+            if (!plain.isEmpty()) {
+                bg.syllables.add(new Syllable(plain, bgStart, Math.max(0L, bgEnd - bgStart)));
+            }
+        } else if (strippedOuterOpen && !bg.syllables.isEmpty()) {
+            Syllable first = bg.syllables.get(0);
+            if (first.text.startsWith("(") || first.text.startsWith("（")) {
+                bg.syllables.set(0, new Syllable(first.text.substring(1), first.startMs, first.durationMs));
+            }
+            int lastIdx = bg.syllables.size() - 1;
+            Syllable last = bg.syllables.get(lastIdx);
+            if (last.text.endsWith(")") || last.text.endsWith("）")) {
+                String trimmedLast = last.text.substring(0, last.text.length() - 1);
+                if (trimmedLast.isEmpty()) bg.syllables.remove(lastIdx);
+                else bg.syllables.set(lastIdx, new Syllable(trimmedLast, last.startMs, last.durationMs));
+            }
+        }
         return bg.syllables.isEmpty() ? null : bg;
+    }
+
+    private static String stripOuterParens(String text) {
+        if (text.length() >= 2) {
+            char first = text.charAt(0);
+            char last = text.charAt(text.length() - 1);
+            if ((first == '(' && last == ')') || (first == '（' && last == '）')) {
+                return text.substring(1, text.length() - 1).trim();
+            }
+        }
+        return text;
     }
 
     /**
@@ -252,17 +317,15 @@ public final class TtmlParser {
     }
 
     /**
-     * Build lineKey → romaji-text map from the
-     * {@code <transliterations>/<transliteration>/<text for="L<n>">}
-     * block. {@code text} elements live under {@code <iTunesMetadata>} in
-     * Apple Music TTML; we identify them by their {@code for} attribute
-     * referencing a {@code <p itunes:key>}.
+     * Build lineKey → sidecar-text map from Apple Music head-level
+     * {@code <transliterations>} or {@code <translations>} blocks.
      */
-    private static Map<String, String> readTransliterations(Document doc) {
+    private static Map<String, String> readHeadSidecar(Document doc, String... ancestorNames) {
         Map<String, String> out = new HashMap<>();
         NodeList list = doc.getElementsByTagName("text");
         for (int i = 0; i < list.getLength(); i++) {
             Element el = (Element) list.item(i);
+            if (!hasAncestorLocalName(el, ancestorNames)) continue;
             String forKey = attr(el, "for");
             if (forKey == null) continue;
             String text = el.getTextContent();
@@ -271,6 +334,22 @@ public final class TtmlParser {
             if (!text.isEmpty()) out.put(forKey, text);
         }
         return out;
+    }
+
+    private static boolean hasAncestorLocalName(Node node, String... names) {
+        Node cur = node.getParentNode();
+        while (cur != null) {
+            if (cur.getNodeType() == Node.ELEMENT_NODE) {
+                String raw = cur.getNodeName();
+                int colon = raw.indexOf(':');
+                String local = (colon >= 0 ? raw.substring(colon + 1) : raw).toLowerCase(Locale.ROOT);
+                for (String name : names) {
+                    if (name.equals(local)) return true;
+                }
+            }
+            cur = cur.getParentNode();
+        }
+        return false;
     }
 
     /** Fold a single trailing space onto the last syllable (idempotent), so
@@ -288,20 +367,78 @@ public final class TtmlParser {
         return v.isEmpty() ? null : v;
     }
 
+    private static DocumentBuilderFactory newSecureDocumentBuilderFactory() {
+        DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+        dbf.setNamespaceAware(false); // we look up local names + prefixed attrs by string
+        setFeatureQuietly(dbf, "http://apache.org/xml/features/disallow-doctype-decl", true);
+        setFeatureQuietly(dbf, "http://xml.org/sax/features/external-general-entities", false);
+        setFeatureQuietly(dbf, "http://xml.org/sax/features/external-parameter-entities", false);
+        setFeatureQuietly(dbf, "http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+        try { dbf.setXIncludeAware(false); } catch (RuntimeException ignored) {}
+        try { dbf.setExpandEntityReferences(false); } catch (RuntimeException ignored) {}
+        return dbf;
+    }
+
+    private static void setFeatureQuietly(DocumentBuilderFactory dbf, String feature, boolean value) {
+        try {
+            dbf.setFeature(feature, value);
+        } catch (ParserConfigurationException | AbstractMethodError | RuntimeException ignored) {
+            // Android DOM implementations do not support all Xerces security flags.
+        }
+    }
+
     /**
      * Parse a TTML clock value (subset). Accepts {@code "12.345"},
      * {@code "1:23.456"} or {@code "0:01:23.456"} — millisecond resolution.
-     * Returns 0 for null/blank input rather than throwing.
+     * Returns 0 for null/blank/malformed input rather than throwing.
      */
     static long parseClock(String s) {
-        if (s == null || s.isEmpty()) return 0L;
-        String[] parts = s.split(":");
+        if (s == null) return 0L;
+        s = s.trim();
+        if (s.isEmpty()) return 0L;
+        int last = s.lastIndexOf(':');
         try {
-            double secondsPart = Double.parseDouble(parts[parts.length - 1]);
+            if (last < 0) {
+                String lower = s.toLowerCase(Locale.ROOT);
+                double scale = 1000.0;
+                String num = s;
+                if (lower.endsWith("ms")) {
+                    scale = 1.0;
+                    num = s.substring(0, s.length() - 2).trim();
+                } else if (lower.endsWith("s")) {
+                    scale = 1000.0;
+                    num = s.substring(0, s.length() - 1).trim();
+                } else if (lower.endsWith("m")) {
+                    scale = 60_000.0;
+                    num = s.substring(0, s.length() - 1).trim();
+                } else if (lower.endsWith("h")) {
+                    scale = 3_600_000.0;
+                    num = s.substring(0, s.length() - 1).trim();
+                }
+                if (num.isEmpty()) return 0L;
+                double value = Double.parseDouble(num);
+                return Double.isFinite(value) && value >= 0.0 ? Math.round(value * scale) : 0L;
+            }
+            if (last + 1 >= s.length()) return 0L;
+            String secTrimmed = s.substring(last + 1).trim();
+            if (secTrimmed.isEmpty()) return 0L;
+            double secondsPart = Double.parseDouble(secTrimmed);
+            if (!Double.isFinite(secondsPart)) return 0L;
             long ms = Math.round(secondsPart * 1000.0);
-            if (parts.length >= 2) ms += Long.parseLong(parts[parts.length - 2]) * 60_000L;
-            if (parts.length >= 3) ms += Long.parseLong(parts[parts.length - 3]) * 3_600_000L;
-            return ms;
+            int prev = s.lastIndexOf(':', last - 1);
+            if (prev < 0) {
+                String minTrimmed = s.substring(0, last).trim();
+                if (minTrimmed.isEmpty()) return 0L;
+                return ms + Long.parseLong(minTrimmed) * 60_000L;
+            }
+            String minTrimmed = s.substring(prev + 1, last).trim();
+            if (minTrimmed.isEmpty()) return 0L;
+            ms += Long.parseLong(minTrimmed) * 60_000L;
+            int prev2 = s.lastIndexOf(':', prev - 1);
+            int hourStart = prev2 < 0 ? 0 : prev2 + 1;
+            String hourTrimmed = s.substring(hourStart, prev).trim();
+            if (hourTrimmed.isEmpty()) return 0L;
+            return ms + Long.parseLong(hourTrimmed) * 3_600_000L;
         } catch (NumberFormatException e) {
             return 0L;
         }

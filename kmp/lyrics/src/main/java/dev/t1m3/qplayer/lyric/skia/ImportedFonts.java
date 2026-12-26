@@ -108,8 +108,9 @@ public final class ImportedFonts implements Fonts.FileIndex {
             if (family == null || family.isEmpty()) return;
             String key = family.toLowerCase(Locale.ROOT);
             displayNames.putIfAbsent(key, family);
-            byFamily.computeIfAbsent(key, k -> new ArrayList<>())
-                    .add(new Entry(file, family, SkiaInterop.weightOf(typeface)));
+            List<Entry> list = byFamily.computeIfAbsent(key, k -> new ArrayList<>());
+            list.removeIf(existing -> existing.path.equals(file));
+            list.add(new Entry(file, family, SkiaInterop.weightOf(typeface)));
         } catch (Throwable ignored) {
             // Not a font, or one Skia can't parse — ignore the file.
         } finally {
@@ -135,11 +136,13 @@ public final class ImportedFonts implements Fonts.FileIndex {
         // Parse before storing: an unreadable file must not end up in the
         // directory, where it would be re-parsed on every launch forever.
         String family;
+        int weight;
         try (Data data = Data.Companion.makeFromBytes(bytes, 0, bytes.length)) {
             Typeface parsed = mgr.makeFromData(data, 0);
             if (parsed == null) return null;
             try {
                 family = parsed.getFamilyName();
+                weight = SkiaInterop.weightOf(parsed);
             } finally {
                 try { parsed.close(); } catch (Throwable ignored) { }
             }
@@ -149,11 +152,11 @@ public final class ImportedFonts implements Fonts.FileIndex {
         }
         if (family == null || family.isEmpty()) return null;
         try {
+            ensureLoaded();
             Path dir = AppDirs.fontsDir();
             Files.createDirectories(dir);
-            Path target = dir.resolve(fileName(family, suggestedName));
+            Path target = dir.resolve(fileName(family, weight, suggestedName));
             Files.write(target, bytes);
-            ensureLoaded();
             index(mgr, target);
             families = displayNames.values().toArray(new String[0]);
             Logger.info("imported font {} ({} KiB) as {}", family, bytes.length / 1024,
@@ -165,18 +168,28 @@ public final class ImportedFonts implements Fonts.FileIndex {
         }
     }
 
-    /** A stable, filesystem-safe name: the family plus the original extension,
-     *  so re-importing the same font overwrites rather than accumulates. */
-    private static String fileName(String family, String suggestedName) {
+    /** A stable, filesystem-safe name distinguishing CJK families (via hash)
+     *  and weights of the same family, so different weights/CJK fonts never collide. */
+    static String fileName(String family, int weight, String suggestedName) {
         StringBuilder safe = new StringBuilder();
-        for (int i = 0; i < family.length() && safe.length() < 48; i++) {
+        for (int i = 0; i < family.length() && safe.length() < 36; i++) {
             char c = family.charAt(i);
             boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
                     || (c >= '0' && c <= '9') || c == '-' || c == '_';
-            safe.append(ok ? c : '_');
+            if (ok) safe.append(c);
         }
         if (safe.length() == 0) safe.append("font");
-        return safe + "." + extensionOf(suggestedName);
+        return safe + "-" + weight + "-" + familyHashHex(family) + "." + extensionOf(suggestedName);
+    }
+
+    private static String familyHashHex(String family) {
+        String normalized = family.toLowerCase(Locale.ROOT);
+        long h = 0xcbf29ce484222325L;
+        for (int i = 0; i < normalized.length(); i++) {
+            h ^= normalized.charAt(i);
+            h *= 0x100000001b3L;
+        }
+        return String.format(Locale.ROOT, "%08x", (int) (h ^ (h >>> 32)));
     }
 
     private static String extensionOf(String suggestedName) {

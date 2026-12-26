@@ -126,8 +126,11 @@ public final class LyricExport {
     }
 
     public static boolean isSidecar(Path path) {
+        if (path == null || path.getFileName() == null) return false;
         String name = path.getFileName().toString();
-        String suffix = name.substring(name.lastIndexOf('.') + 1);
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) return false;
+        String suffix = name.substring(dot + 1).toLowerCase(Locale.ROOT);
         return switch (suffix) {
             case "lrc", "ttml", "lys", "qrc", "yrc", "eslrc" -> true;
             default -> false;

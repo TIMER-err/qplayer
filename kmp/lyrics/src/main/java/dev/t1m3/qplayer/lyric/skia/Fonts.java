@@ -69,7 +69,14 @@ public final class Fonts {
     // bundled faces.
     private static String activeFamily;
     private static final Map<Long, Font> cache = new HashMap<>();
+    private static final java.util.concurrent.atomic.AtomicLong GENERATION =
+            new java.util.concurrent.atomic.AtomicLong();
     private static final Object LOCK = new Object();
+
+    /** Monotonically incremented whenever active faces change across any global font selection or index reload. */
+    public static long generation() {
+        return GENERATION.get();
+    }
     private static final Executor WARMUP = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "qplayer-font-warmup");
         thread.setDaemon(true);
@@ -432,6 +439,7 @@ public final class Fonts {
         KOREAN.invalidateBaseCoverage();
         THAI.invalidateBaseCoverage();
         JAPANESE.invalidateBaseCoverage();
+        GENERATION.incrementAndGet();
     }
 
     /** Resolve the four lyric weights within one family, so the weight setting keeps

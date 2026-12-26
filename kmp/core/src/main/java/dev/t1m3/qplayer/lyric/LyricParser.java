@@ -39,15 +39,14 @@ public final class LyricParser {
      */
     public static List<LyricLine> fromNeteaseStrings(String yrc, String lrc,
                                                        String tlyric, String romalrc) {
-        List<LyricLine> base;
+        List<LyricLine> base = Collections.emptyList();
         if (yrc != null && !yrc.isEmpty()) {
             base = YrcParser.parse(yrc);
-        } else if (lrc != null && !lrc.isEmpty()) {
-            base = LrcParser.parse(lrc);
-        } else {
-            return Collections.emptyList();
         }
-        if (base.isEmpty()) return base;
+        if (base.isEmpty() && lrc != null && !lrc.isEmpty()) {
+            base = LrcParser.parse(lrc);
+        }
+        if (base.isEmpty()) return Collections.emptyList();
         if (tlyric != null && !tlyric.isEmpty()) attachSidecarContent(base, tlyric, true);
         if (romalrc != null && !romalrc.isEmpty()) attachSidecarContent(base, romalrc, false);
         return base;
@@ -66,10 +65,10 @@ public final class LyricParser {
         for (LyricsPayload.Asset asset : payload.assets) {
             if (asset == null || asset.text == null || asset.text.isEmpty()) continue;
             String role = asset.role != null ? asset.role.toLowerCase(Locale.ROOT) : "original";
-            if (("translation".equals(role) || "translated".equals(role)) && translation == null) {
-                translation = asset;
-            } else if (("romanization".equals(role) || "romaji".equals(role)) && romanization == null) {
-                romanization = asset;
+            if ("translation".equals(role) || "translated".equals(role)) {
+                if (translation == null) translation = asset;
+            } else if ("romanization".equals(role) || "romaji".equals(role)) {
+                if (romanization == null) romanization = asset;
             } else if (original == null) {
                 original = asset;
             }
@@ -106,14 +105,16 @@ public final class LyricParser {
         if (mainLines.isEmpty() || sidecar == null || sidecar.isEmpty()) return;
         int j = 0;
         for (LyricLine line : sidecar) {
+            String text = line.text();
+            if (text == null || text.trim().isEmpty()) continue;
             long start = line.startMs();
             while (j + 1 < mainLines.size()
                     && Math.abs(mainLines.get(j + 1).startMs() - start)
                     < Math.abs(mainLines.get(j).startMs() - start)) {
                 j++;
             }
-            if (isTranslation) mainLines.get(j).translation = line.text();
-            else mainLines.get(j).romaji = line.text();
+            if (isTranslation) mainLines.get(j).translation = text;
+            else mainLines.get(j).romaji = text;
         }
     }
 

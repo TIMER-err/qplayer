@@ -133,7 +133,7 @@ public final class LyricScrollController {
     }
 
     public void wheel(float notches) {
-        if (!active) offset = clamp(lastRenderedOffset);
+        if (!active || returning) offset = clamp(lastRenderedOffset);
         active = true;
         dragging = false;
         flinging = false;
@@ -146,6 +146,7 @@ public final class LyricScrollController {
 
     public float step(float targetOffset, long nowNs, int anchorIndex) {
         if (interactionPending) {
+            holdAnchor = anchorIndex;
             lastInteractionNs = nowNs;
             interactionPending = false;
         }
