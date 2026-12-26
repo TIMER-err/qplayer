@@ -104,6 +104,16 @@ public class LyricExportTest {
         assertEquals("[00:01]Hello", Files.readString(audio.resolveSibling("song.translation.lrc")));
     }
 
+    @Test
+    public void isSidecarHandlesNoDotHiddenFilesAndCase() {
+        assertFalse(LyricExport.isSidecar(null));
+        assertFalse(LyricExport.isSidecar(Path.of("lrc")));
+        assertFalse(LyricExport.isSidecar(Path.of(".lrc")));
+        assertFalse(LyricExport.isSidecar(Path.of("song.")));
+        org.junit.Assert.assertTrue(LyricExport.isSidecar(Path.of("SONG.LRC")));
+        org.junit.Assert.assertTrue(LyricExport.isSidecar(Path.of("Track.TTML")));
+    }
+
     private static Track localTrack(Path audio) {
         Track track = new Track();
         track.filePath = audio.toString();
