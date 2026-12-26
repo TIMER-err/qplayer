@@ -13,21 +13,29 @@ import java.io.RandomAccessFile;
  * without spinning; close wakes it immediately.
  */
 final class GrowingFileByteSource implements SeekableByteSource {
+    private static final long DEFAULT_MISSING_GRACE_NS = 1_500_000_000L;
     private File file;
     private final File promoted;
+    private final long missingGraceNs;
     private boolean complete;
     private boolean closed;
     private long pos;
 
     GrowingFileByteSource(String path, boolean complete) throws IOException {
-        this(path, complete, null);
+        this(path, complete, null, DEFAULT_MISSING_GRACE_NS);
     }
 
     GrowingFileByteSource(String path, boolean complete, String completePath) throws IOException {
-        file = new File(path);
-        promoted = completePath == null ? null : new File(completePath);
-        if (!file.isFile()) throw new IOException("missing growing cache: " + path);
+        this(path, complete, completePath, DEFAULT_MISSING_GRACE_NS);
+    }
+
+    GrowingFileByteSource(String path, boolean complete, String completePath, long missingGraceNs) throws IOException {
+        this.file = new File(path);
+        this.promoted = completePath == null ? null : new File(completePath);
         this.complete = complete;
+        this.missingGraceNs = Math.max(25_000_000L, missingGraceNs);
+        refreshPromotion();
+        if (!this.file.isFile()) throw new IOException("missing growing cache: " + path);
     }
 
     synchronized void markComplete() {
@@ -46,10 +54,12 @@ final class GrowingFileByteSource implements SeekableByteSource {
     @Override
     public synchronized int read(byte[] dst, int off, int len) throws IOException {
         if (len <= 0) return 0;
+        long missingSinceNs = 0L;
         while (true) {
             if (closed) throw new InterruptedIOException("growing audio source closed");
             refreshPromotion();
             if (file.isFile()) {
+                missingSinceNs = 0L;
                 try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
                     long available = raf.length() - pos;
                     if (available > 0) {
@@ -63,6 +73,12 @@ final class GrowingFileByteSource implements SeekableByteSource {
                     // The pending path may have been renamed after isFile().
                     refreshPromotion();
                     if (file.isFile()) continue;
+                }
+            } else if (!complete) {
+                long now = System.nanoTime();
+                if (missingSinceNs == 0L) missingSinceNs = now;
+                else if (now - missingSinceNs >= missingGraceNs) {
+                    throw new IOException("growing audio cache disappeared: " + file);
                 }
             }
             if (complete) throw new IOException("completed audio cache is missing: " + file);

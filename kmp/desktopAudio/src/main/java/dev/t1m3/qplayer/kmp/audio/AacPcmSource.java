@@ -77,9 +77,13 @@ final class AacPcmSource implements PcmSource {
         } catch (RuntimeException e) {
             throw new IOException("AAC decode failed", e);
         }
-        if (buffer.getData().length == 0) throw new IOException("empty or truncated AAC frame");
         int rate = buffer.getSampleRate();
         int count = buffer.getChannels();
+        if ((rate != 0 || count != 0)
+                && (rate <= 0 || count < 1 || count > 2 || buffer.getBitsPerSample() != 16)) {
+            throw new IOException("unsupported AAC output: " + rate + " Hz, " + count + " channels");
+        }
+        if (buffer.getData().length == 0) throw new IOException("empty or truncated AAC frame");
         if (rate <= 0 || count < 1 || count > 2 || buffer.getBitsPerSample() != 16) {
             throw new IOException("unsupported AAC output: " + rate + " Hz, " + count + " channels");
         }
