@@ -52,6 +52,9 @@ interface PlaylistDetailBridge {
     /** Picks a new cover for the open playlist. */
     fun pickPlaylistCover()
 
+    /** Exports the open playlist's current songs as a `.qpl.json` file. */
+    fun exportPlaylist()
+
     /** Moves a row during a drag; [commitSourcePlaylistOrder] sends the final order. */
     fun moveSourcePlaylistTrack(from: Int, to: Int)
     fun commitSourcePlaylistOrder()

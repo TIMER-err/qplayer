@@ -69,6 +69,7 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
     val bridge = host.bridge
     val detail by bridge.playlistDetail.state.collectDerived { it }
     val sourceId by bridge.navigation.state.collectDerived { it.openSourcePlaylistId }
+    val transferAvailable by bridge.library.state.collectDerived { it.playlistTransferAvailable }
     val playlistId by bridge.navigation.state.collectDerived { it.openPlaylistId }
     val accounts by bridge.account.state.collectDerived { it.sourceAccounts }
     val actions by bridge.songActions.state.collectDerived { it }
@@ -299,6 +300,11 @@ fun PlaylistDetailPage(host: PageHost, modifier: Modifier = Modifier) {
                                         else bridge.library.copyPlaylistLink(playlistId)
                                     },
                                 )
+                            }
+                            if (transferAvailable) {
+                                add(MenuEntry.Item(bridge.text("playlist.local.export"), "file_upload") {
+                                    bridge.playlistDetail.exportPlaylist()
+                                })
                             }
                             if (canChangeCover) {
                                 add(MenuEntry.Item(bridge.text("playlist.local.pickCover"), "image") {

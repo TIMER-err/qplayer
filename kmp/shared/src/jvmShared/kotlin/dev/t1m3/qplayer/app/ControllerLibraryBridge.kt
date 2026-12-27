@@ -130,6 +130,7 @@ internal class ControllerPlaylistDetailBridge(private val core: ControllerBridge
         core.act { c.startMediaIntelligenceMode(playlistMediaId) }
     override fun togglePlaylistSubscribe() = core.act { c.togglePlaylistSubscribe() }
     override fun pickPlaylistCover() = core.act { c.pickPlaylistCover() }
+    override fun exportPlaylist() = core.act { c.requestOpenPlaylistExport() }
     override fun moveSourcePlaylistTrack(from: Int, to: Int) = core.act { c.moveSourcePlaylistTrack(from, to) }
     override fun commitSourcePlaylistOrder() = core.act { c.commitSourcePlaylistOrder() }
     override fun removeMediaManyFromCurrentPlaylist(idsText: String) =

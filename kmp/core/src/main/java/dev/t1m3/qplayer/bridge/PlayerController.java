@@ -6034,8 +6034,50 @@ public final class PlayerController {
 
     public void requestLocalPlaylistExport(String playlistId) {
         synchronized (ControllerLock.MONITOR) {
+            exportPlaylistFile(localPlaylistStore.get(playlistId));
+        }
+    }
+
+    /** Exports the online playlist on the detail page as a snapshot of its current
+     *  songs, in the same file format as a local playlist, so it imports anywhere. */
+    public void requestOpenPlaylistExport() {
+        synchronized (ControllerLock.MONITOR) {
+            long now = System.currentTimeMillis();
+            LocalPlaylist snapshot = new LocalPlaylist();
+            snapshot.name = playlistTitle.peek() != null ? playlistTitle.peek() : "";
+            snapshot.createdAtMs = now;
+            String sourceId = openSourcePlaylistId.peek();
+            if (!sourceId.isEmpty()) {
+                // Carry the source as a subscription, so whoever imports the file
+                // keeps following the online playlist instead of a frozen copy.
+                String origin = PlaylistTrack.MANUAL;
+                try {
+                    MediaId id = MediaId.parse(sourceId)
+                            .requireKind(dev.t1m3.qplayer.media.MediaKind.PLAYLIST);
+                    snapshot.subscribe(new PlaylistSubscription(id.toString(),
+                            sourcePlaylistDisplayName(id), providerDisplayName(id.provider()),
+                            sourcePlaylistArtwork(id)));
+                    origin = id.toString();
+                } catch (IllegalArgumentException ignored) {
+                    // not a followable id: export a plain snapshot
+                }
+                for (Song song : sourcePlaylistTracks.peek()) {
+                    PlaylistTrack entry = PlaylistTrack.from(toTrackPlugin(song), origin, now);
+                    if (entry.valid()) snapshot.add(entry);
+                }
+            } else {
+                for (NeteaseSong song : playlistTracks.peek()) {
+                    PlaylistTrack entry = PlaylistTrack.from(toTrack(song), PlaylistTrack.MANUAL, now);
+                    if (entry.valid()) snapshot.add(entry);
+                }
+            }
+            exportPlaylistFile(snapshot);
+        }
+    }
+
+    private void exportPlaylistFile(final LocalPlaylist playlist) {
+        {
             PlaylistFileBridge bridge = playlistFiles;
-            final LocalPlaylist playlist = localPlaylistStore.get(playlistId);
             if (bridge == null || playlist == null) {
                 showToast(I18n.tr("toast.localPlaylist.transferUnavailable"));
                 return;
