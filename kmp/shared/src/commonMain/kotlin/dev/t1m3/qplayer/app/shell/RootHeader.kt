@@ -22,8 +22,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.GlyphIconButton
 import dev.t1m3.qplayer.app.components.MenuEntry
+import dev.t1m3.qplayer.app.components.MiuixButton
 import dev.t1m3.qplayer.app.components.MiuixMenu
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.design.uiText
@@ -65,7 +67,14 @@ fun RootHeader(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LocalMusicAiEntry.current?.invoke(false)
+                if (LocalAiDjPage.current != null) {
+                    MiuixButton(
+                        bridge.text("ai.dj"),
+                        onClick = { nav.pushPage(RouteType.AiDj) },
+                        icon = "graphic_eq",
+                        type = ButtonType.Text,
+                    )
+                }
                 if (system.temperaAvailable) {
                     val temperaLabel = bridge.text("settings.group.tempera")
                     GlyphIconButton(
@@ -104,7 +113,7 @@ fun RootHeader(
 }
 
 
-val LocalMusicAiEntry = androidx.compose.runtime.staticCompositionLocalOf<(@Composable (Boolean) -> Unit)?> { null }
+val LocalAiConfigDialog = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 val LocalDailyMusicPhrase = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 

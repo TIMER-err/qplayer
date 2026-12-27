@@ -78,6 +78,7 @@ import dev.t1m3.qplayer.app.shell.AppNavigationRail
 import dev.t1m3.qplayer.app.shell.BottomNav
 import dev.t1m3.qplayer.app.shell.DebugLogOverlay
 import dev.t1m3.qplayer.app.shell.FullscreenExitIndicator
+import dev.t1m3.qplayer.app.shell.LocalAiConfigDialog
 import dev.t1m3.qplayer.app.shell.LocalShellBack
 import dev.t1m3.qplayer.app.shell.ManagedPageLoader
 import dev.t1m3.qplayer.app.shell.NavItem
@@ -469,6 +470,7 @@ fun QPlayerApp(
                 )
 
                 AppDialogs(host = nav, open = nav.dialog, onDismiss = { nav.dialog = null })
+                LocalAiConfigDialog.current?.invoke()
 
                 // In-app update download progress (-1 idle, 0..100, -2 failed).
                 val updateProgress = system.update.progress

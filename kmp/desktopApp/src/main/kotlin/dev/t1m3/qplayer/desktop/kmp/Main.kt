@@ -75,8 +75,10 @@ import dev.t1m3.qplayer.app.components.LocalMiuixMenuVisibility
 import dev.t1m3.qplayer.app.design.IosPagePalette
 import dev.t1m3.qplayer.app.pages.LocalIosDetailPages
 import dev.t1m3.qplayer.app.rememberShellNavigator
+import dev.t1m3.qplayer.app.shell.LocalAiConfigDialog
 import dev.t1m3.qplayer.app.shell.RootTab
 import dev.t1m3.qplayer.app.shell.RouteType
+import dev.t1m3.qplayer.desktop.kmp.ai.AiConfigDialog
 import dev.t1m3.qplayer.desktop.kmp.ios.DesktopIosPages
 import dev.t1m3.qplayer.app.design.Ui
 import dev.t1m3.qplayer.app.player.ImmersiveLyricsController
@@ -185,6 +187,8 @@ fun main(args: Array<String>) {
     val settings = SettingsCore()
     settings.setDefault("musicFolder", File(System.getProperty("user.home", "."), "Music").absolutePath)
     settings.setDefault("cacheFolder", AppDirs.cacheBase())
+    var aiConfigOpen by mutableStateOf(false)
+    settings.registerAction("aiConnection") { uiScope.launch { aiConfigOpen = true } }
 
     // Closing the window keeps playback in the tray; quit lives in the tray menu.
     var windowVisible by mutableStateOf(true)
@@ -370,7 +374,10 @@ fun main(args: Array<String>) {
             }
             // Leaving the AI page open when the switch turns off would strand it empty.
             LaunchedEffect(aiEnabled) {
-                if (!aiEnabled && nav.currentOverlay == RouteType.AiDj) nav.popPage()
+                if (!aiEnabled) {
+                    aiConfigOpen = false
+                    if (nav.currentOverlay == RouteType.AiDj) nav.popPage()
+                }
             }
             val iosPages = if (lyricSettings.int("desktopInterfaceMode") == 1) {
                 remember(hostServices) { DesktopIosPages(hostServices::openUrl) }
@@ -393,12 +400,8 @@ fun main(args: Array<String>) {
                 dev.t1m3.qplayer.app.shell.LocalDailyMusicPhrase provides aiSession?.let { session ->
                     { dev.t1m3.qplayer.desktop.kmp.ai.DailyMusicPhrase(bridge, session) }
                 },
-                dev.t1m3.qplayer.app.shell.LocalMusicAiEntry provides aiSession?.let { session ->
-                    { configure: Boolean ->
-                        dev.t1m3.qplayer.desktop.kmp.ai.MusicAiEntry(bridge, session, configure) {
-                            nav.pushPage(RouteType.AiDj)
-                        }
-                    }
+                LocalAiConfigDialog provides aiSession?.let { session ->
+                    { if (aiConfigOpen) AiConfigDialog(bridge, session, onDismiss = { aiConfigOpen = false }) }
                 },
                 dev.t1m3.qplayer.app.shell.LocalHomeAiDailyShelf provides aiSession?.let { session ->
                     { pad: androidx.compose.ui.unit.Dp ->

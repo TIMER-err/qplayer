@@ -186,10 +186,11 @@ public final class SettingsCatalog {
                         "settings.darkMode.dark")
                 .group("interface")
                 .build());
-        // Master switch for every AI surface (DJ chat, daily playlists, AI home shelves,
-        // posters and the service settings button). Off: none of them show or run.
         out.add(SettingSpec.toggle("aiFeatures", APPEARANCE, "settings.aiFeatures.title", false)
                 .desc("settings.aiFeatures.desc")
+                .onlyOn(DESKTOP).group("interface").build());
+        out.add(SettingSpec.action("aiConnection", APPEARANCE, "ai.connection", "")
+                .dependsOn("aiFeatures")
                 .onlyOn(DESKTOP).group("interface").build());
         out.add(SettingSpec.segmented("desktopInterfaceMode", APPEARANCE, "settings.desktopInterfaceMode.title", 0,
                         "settings.interface.md3", "settings.interface.ios", "settings.interface.anthropic")

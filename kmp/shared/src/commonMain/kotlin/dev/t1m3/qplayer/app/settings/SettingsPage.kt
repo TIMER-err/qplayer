@@ -205,11 +205,6 @@ fun SettingsPage(host: PageHost, modifier: Modifier = Modifier) {
                             translationY = shift.value * density
                         },
                 )
-                if (currentCategory == "appearance") {
-                    Box(Modifier.padding(start = panelLeft + (panelAvailable - panelWidth) / 2)) {
-                        dev.t1m3.qplayer.app.shell.LocalMusicAiEntry.current?.invoke(true)
-                    }
-                }
                 Spacer(Modifier.height(Ui.space8 + host.bottomContentInset))
             }
         }

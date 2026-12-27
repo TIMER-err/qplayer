@@ -32,30 +32,6 @@ internal class DjSession(bridge: ControllerBridge) {
 }
 
 /**
- * AI 入口按钮：
- * - `configure == true`（设置页 AI 连接）：打开优化后的 AI 配置弹窗（支持 Ctrl+C/V/X 与一键粘贴）；
- * - `configure == false`（首页 / 顶栏 AI DJ）：直接进入独立的 AI DJ 对话页面。
- */
-@Composable
-internal fun MusicAiEntry(
-    b: ControllerBridge,
-    session: DjSession,
-    configure: Boolean,
-    onOpenChat: () -> Unit,
-) {
-    var openConfig by remember { mutableStateOf(false) }
-    val label = b.text(if (configure) "ai.connection" else "ai.dj")
-    if (configure) {
-        MiuixButton(label, { openConfig = true }, icon = "tune", type = ButtonType.Outlined)
-    } else {
-        MiuixButton(label, onOpenChat, icon = "graphic_eq", type = ButtonType.Text)
-    }
-    if (openConfig) {
-        AiConfigDialog(bridge = b, session = session, onDismiss = { openConfig = false })
-    }
-}
-
-/**
  * 优化后的 AI DJ 配置弹窗：
  * - 清晰分区（模型连接 / 联网与城市 / 偏好开关），内容可滚动不截断；
  * - 所有输入框均支持原生 Ctrl+C / Ctrl+V / Ctrl+X 与一键粘贴按钮；
