@@ -61,7 +61,7 @@ public final class LrcParser {
             // refrains to share text).
             for (long start : stamps) {
                 LyricLine ll = new LyricLine();
-                if (body.indexOf('<') >= 0) {
+                if (body.indexOf('<') >= 0 && INLINE_TS.matcher(body).find()) {
                     parseEnhancedBody(ll, body, start);
                 } else {
                     ll.syllables.add(new Syllable(body, start, 0L)); // duration patched below
@@ -70,20 +70,24 @@ public final class LrcParser {
             }
         }
         out.sort((a, b) -> Long.compare(a.startMs(), b.startMs()));
-        // For lines that didn't get per-syllable timing, estimate the single
-        // syllable's duration as the gap to the next line, clamped so a long
-        // outro doesn't keep one line "active" indefinitely.
+        // For plain lines or unclosed enhanced-LRC syllables with 0 duration,
+        // estimate duration against the next sibling syllable or next line.
         for (int i = 0; i < out.size(); i++) {
             LyricLine ll = out.get(i);
             long start = ll.startMs();
             long next = i + 1 < out.size() ? out.get(i + 1).startMs() : start + 5000L;
-            long gap = Math.min(8000L, Math.max(500L, next - start));
-            // Only patch syllables with zero duration (i.e. produced by the
-            // plain-LRC branch above) — enhanced lines already have timings.
+            boolean multiSyllable = ll.syllables.size() > 1;
             for (int j = 0; j < ll.syllables.size(); j++) {
                 Syllable s = ll.syllables.get(j);
                 if (s.durationMs == 0L) {
-                    ll.syllables.set(j, new Syllable(s.text, s.startMs, gap));
+                    long endBoundary = (j + 1 < ll.syllables.size())
+                            ? ll.syllables.get(j + 1).startMs
+                            : next;
+                    long span = endBoundary - s.startMs;
+                    long dur = multiSyllable
+                            ? Math.min(8000L, Math.max(1L, span))
+                            : Math.min(8000L, Math.max(500L, next - start));
+                    ll.syllables.set(j, new Syllable(s.text, s.startMs, dur));
                 }
             }
         }
@@ -96,51 +100,31 @@ public final class LrcParser {
      *
      * <p>The line-prefix timestamp anchors the first syllable; each inline
      * tag closes the previous syllable (setting its duration) and starts the
-     * next. A trailing tag with no following text marks the end-of-line time.
+     * next. Trailing text after the last tag gets duration 0 (filled by post-pass).
      */
     private static void parseEnhancedBody(LyricLine out, String body, long lineStart) {
         Matcher m = INLINE_TS.matcher(body);
         long cursorMs = lineStart;
         int cursorIdx = 0;
-        // First text run uses the line-prefix time as its start.
-        boolean opened = false;
-        String pendingText = null;
         while (m.find()) {
             String segment = body.substring(cursorIdx, m.start());
             long tagMs = parseTime(m.group(1), m.group(2), m.group(3));
-            if (opened && pendingText != null) {
-                // Close the previous syllable: duration = tagMs - cursorMs.
-                long dur = Math.max(0L, tagMs - cursorMs);
-                out.syllables.add(new Syllable(pendingText, cursorMs, dur));
-            } else if (!opened && !segment.isEmpty()) {
-                // Text before the first inline tag — attribute to lineStart.
+            if (!segment.isEmpty()) {
                 long dur = Math.max(0L, tagMs - cursorMs);
                 out.syllables.add(new Syllable(segment, cursorMs, dur));
             }
             cursorMs = tagMs;
             cursorIdx = m.end();
-            pendingText = null;
-            opened = true;
-            // Buffer text up to the next tag (or end of line).
-            int nextSearchFrom = cursorIdx;
-            int nextTag = findNextTagStart(body, nextSearchFrom);
-            String run = nextTag < 0 ? body.substring(nextSearchFrom) : body.substring(nextSearchFrom, nextTag);
-            if (!run.isEmpty()) pendingText = run;
         }
-        if (opened && pendingText != null) {
-            // Last syllable has no closing tag — leave duration 0 so the
-            // post-pass clamp fills it from the next line's gap.
-            out.syllables.add(new Syllable(pendingText, cursorMs, 0L));
+        if (cursorIdx < body.length()) {
+            String tail = body.substring(cursorIdx);
+            if (!tail.isEmpty()) {
+                out.syllables.add(new Syllable(tail, cursorMs, 0L));
+            }
         }
-        // Body had only tags, no text — fall back to a single empty syllable
-        // so the line still occupies a slot in the timeline.
         if (out.syllables.isEmpty()) {
-            out.syllables.add(new Syllable(body.replaceAll("<[^>]*>", ""), lineStart, 0L));
+            out.syllables.add(new Syllable("", lineStart, 0L));
         }
-    }
-
-    private static int findNextTagStart(String s, int from) {
-        return s.indexOf('<', from);
     }
 
     private static long parseTime(String minStr, String secStr, String fracStr) {

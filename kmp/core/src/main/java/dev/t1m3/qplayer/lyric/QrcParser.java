@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 public final class QrcParser {
 
     private static final Pattern LINE_HEADER = Pattern.compile("^\\[(\\d+),(\\d+)]");
-    private static final Pattern SYLLABLE = Pattern.compile("([^()]*?)\\((\\d+),(\\d+)\\)");
+    private static final Pattern SYLLABLE = Pattern.compile("\\((\\d+),(\\d+)\\)");
 
     private QrcParser() {}
 
@@ -29,20 +29,34 @@ public final class QrcParser {
         List<LyricLine> out = new ArrayList<>();
         if (content == null) return out;
         for (String raw : content.split("\\r?\\n")) {
-            String line = raw.trim();
+            String line = LrcParser.trimLine(raw);
             if (line.isEmpty()) continue;
             // QRC files often have a leading metadata header block — skip
             // anything that doesn't start with [digits,digits].
             Matcher header = LINE_HEADER.matcher(line);
             if (!header.find()) continue;
+            long lineStart = 0L;
+            try {
+                lineStart = Long.parseLong(header.group(1));
+            } catch (NumberFormatException ignored) {
+                // Keep 0 fallback if header start timestamp overflows.
+            }
 
             LyricLine ll = new LyricLine();
             Matcher m = SYLLABLE.matcher(line);
-            m.region(header.end(), line.length());
+            int cursor = header.end();
+            m.region(cursor, line.length());
             while (m.find()) {
-                String text = m.group(1);
-                long start = Long.parseLong(m.group(2));
-                long dur = Long.parseLong(m.group(3));
+                String text = line.substring(cursor, m.start());
+                cursor = m.end();
+                long start;
+                long dur;
+                try {
+                    start = Long.parseLong(m.group(1));
+                    dur = Long.parseLong(m.group(2));
+                } catch (NumberFormatException ignored) {
+                    continue;
+                }
                 if (text == null) text = "";
                 // QRC encodes word separators (spaces) as " (0,0)" tuples.
                 // Keep them as their own syllables so they take up real
@@ -59,10 +73,14 @@ public final class QrcParser {
                 // line look permanently active). dur stays 0 so the
                 // fade-in alpha curve treats them as already-visible
                 // alongside the preceding word.
-                if (start == 0L && dur == 0L && !ll.syllables.isEmpty()) {
-                    Syllable prev = ll.syllables.get(ll.syllables.size() - 1);
-                    ll.syllables.add(new Syllable(text, prev.endMs(), 0L));
-                    continue;
+                if (start == 0L && dur == 0L) {
+                    if (!ll.syllables.isEmpty()) {
+                        Syllable prev = ll.syllables.get(ll.syllables.size() - 1);
+                        ll.syllables.add(new Syllable(text, prev.endMs(), 0L));
+                        continue;
+                    }
+                    if (text.trim().isEmpty()) continue;
+                    start = lineStart;
                 }
                 ll.syllables.add(new Syllable(text, start, dur));
             }

@@ -18,17 +18,35 @@ import java.util.regex.Pattern;
  */
 public final class WordTimeLrcParser {
 
-    private static final Pattern TOKEN = Pattern.compile("(.*?)\\[(\\d+):(\\d+(?:\\.\\d+)?)]");
+    private static final Pattern TS = Pattern.compile("\\[(\\d+):(\\d+(?:\\.\\d+)?)]");
 
     private WordTimeLrcParser() {}
 
-    /** An inline timestamp has actual lyric text between it and the previous timestamp. */
+    /** Word-time LRC contains multiple inline timestamps separating lyric tokens. */
     public static boolean looksLikeWordTimeLrc(String content) {
-        if (content == null) return false;
-        Matcher m = TOKEN.matcher(content);
-        while (m.find()) {
-            if (m.start() > 0 && content.charAt(m.start() - 1) == ']'
-                    && !LrcParser.trimLine(m.group(1)).isEmpty()) return true;
+        if (content == null || content.indexOf('[') < 0) return false;
+        int multiTokenLines = 0;
+        for (String raw : content.split("\\r\\n|\\r|\\n")) {
+            String line = LrcParser.trimLine(raw);
+            if (line.isEmpty() || line.indexOf('[') < 0) continue;
+            Matcher m = TS.matcher(line);
+            int prevEnd = -1;
+            int segmentsBetween = 0;
+            while (m.find()) {
+                if (prevEnd >= 0 && m.start() > prevEnd
+                        && !LrcParser.trimLine(line.substring(prevEnd, m.start())).isEmpty()) {
+                    segmentsBetween++;
+                }
+                prevEnd = m.end();
+            }
+            if (segmentsBetween >= 2) return true;
+            if (segmentsBetween == 1) {
+                boolean hasTailText = prevEnd >= 0 && prevEnd < line.length()
+                        && !LrcParser.trimLine(line.substring(prevEnd)).isEmpty();
+                if (hasTailText) return true;
+                multiTokenLines++;
+                if (multiTokenLines >= 2) return true;
+            }
         }
         return false;
     }
@@ -38,36 +56,69 @@ public final class WordTimeLrcParser {
         if (content == null) return out;
         for (String raw : content.split("\\r\\n|\\r|\\n")) {
             String line = LrcParser.trimLine(raw);
-            if (line.isEmpty()) continue;
-            List<String> texts = new ArrayList<>();
-            List<Long> times = new ArrayList<>();
-            Matcher m = TOKEN.matcher(line);
-            while (m.find()) {
-                String text = m.group(1);
-                long mins = Long.parseLong(m.group(2));
-                double secs = Double.parseDouble(m.group(3));
-                texts.add(text != null ? text : "");
-                times.add(mins * 60_000L + Math.round(secs * 1000.0));
-            }
-            // texts/times are offset by one relative to what you'd naively expect:
-            // for "[T0]A[T1]B[T2]", the regex above pairs A with T1 (the bracket
-            // immediately AFTER it), not T0. But per the format's own semantics A
-            // is sung from T0 to T1 — its start is the PRECEDING bracket, and its
-            // own trailing bracket (T1) is its end, not its start. So texts[i]'s
-            // real start/end is (times[i-1], times[i]); texts[0] is always the
-            // empty run before the line's first bracket and carries no syllable.
+            if (line.isEmpty() || line.indexOf('[') < 0) continue;
+            // Each syllable runs from the preceding bracket to its trailing bracket:
+            // for "[T0]A[T1]B[T2]", A is sung from T0 to T1 and B from T1 to T2.
             LyricLine ll = new LyricLine();
-            int n = texts.size();
-            for (int i = 1; i < n; i++) {
-                String text = texts.get(i);
-                if (text.isEmpty()) continue;
-                long start = times.get(i - 1);
-                long dur = Math.max(0L, times.get(i) - start);
-                ll.syllables.add(new Syllable(text, start, dur));
+            Matcher m = TS.matcher(line);
+            boolean hasPrev = false;
+            long prevTime = 0L;
+            int prevEnd = 0;
+            while (m.find()) {
+                long time;
+                try {
+                    long mins = Long.parseLong(m.group(1));
+                    double secs = Double.parseDouble(m.group(2));
+                    if (!Double.isFinite(secs)) {
+                        hasPrev = false;
+                        prevEnd = m.end();
+                        continue;
+                    }
+                    time = mins * 60_000L + Math.round(secs * 1000.0);
+                } catch (NumberFormatException ignored) {
+                    hasPrev = false;
+                    prevEnd = m.end();
+                    continue;
+                }
+                if (hasPrev && m.start() > prevEnd) {
+                    String text = line.substring(prevEnd, m.start());
+                    if (!text.isEmpty()) {
+                        long dur = Math.max(0L, time - prevTime);
+                        ll.syllables.add(new Syllable(text, prevTime, dur));
+                    }
+                }
+                hasPrev = true;
+                prevTime = time;
+                prevEnd = m.end();
+            }
+            if (hasPrev && prevEnd < line.length()) {
+                String tail = line.substring(prevEnd);
+                if (!tail.isEmpty()) {
+                    ll.syllables.add(new Syllable(tail, prevTime, 0L));
+                }
             }
             if (!ll.syllables.isEmpty()) out.add(ll);
         }
         out.sort((a, b) -> Long.compare(a.startMs(), b.startMs()));
+        for (int i = 0; i < out.size(); i++) {
+            LyricLine ll = out.get(i);
+            long start = ll.startMs();
+            long next = i + 1 < out.size() ? out.get(i + 1).startMs() : start + 5000L;
+            boolean multiSyllable = ll.syllables.size() > 1;
+            for (int j = 0; j < ll.syllables.size(); j++) {
+                Syllable s = ll.syllables.get(j);
+                if (s.durationMs == 0L) {
+                    long endBoundary = (j + 1 < ll.syllables.size())
+                            ? ll.syllables.get(j + 1).startMs
+                            : next;
+                    long span = endBoundary - s.startMs;
+                    long dur = multiSyllable
+                            ? Math.min(8000L, Math.max(1L, span))
+                            : Math.min(8000L, Math.max(500L, next - start));
+                    ll.syllables.set(j, new Syllable(s.text, s.startMs, dur));
+                }
+            }
+        }
         return out;
     }
 }

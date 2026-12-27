@@ -11,6 +11,7 @@ import org.jetbrains.skia.TextBlob;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Compact, fixed three-row lyric renderer for a transparent desktop overlay.
@@ -54,6 +55,7 @@ public final class DesktopLyricRenderer implements AutoCloseable {
     private int cachedFontSize = -1;
     private Fonts.Weight cachedWeight;
     private String cachedFamily = "";
+    private long cachedFontsGeneration = -1L;
 
     public void render(Canvas canvas, float left, float top, float width, float height,
                        LyricTimeline.Frame frame, String fallbackText,
@@ -64,11 +66,14 @@ public final class DesktopLyricRenderer implements AutoCloseable {
         int safeSize = Math.max(18, Math.min(38, fontSize));
         Fonts.Weight weight = toWeight(fontWeight);
         String family = fontFamily == null ? "" : fontFamily;
-        if (safeSize != cachedFontSize || weight != cachedWeight || !family.equals(cachedFamily)) {
+        long fontsGen = Fonts.generation();
+        if (safeSize != cachedFontSize || weight != cachedWeight
+                || !family.equals(cachedFamily) || fontsGen != cachedFontsGeneration) {
             closeVisuals();
             cachedFontSize = safeSize;
             cachedWeight = weight;
             cachedFamily = family;
+            cachedFontsGeneration = fontsGen;
         }
 
         LyricTimeline.Frame safeFrame = frame;
@@ -130,12 +135,7 @@ public final class DesktopLyricRenderer implements AutoCloseable {
         LyricTextShaper.configureForAnimation(sideFont);
         LyricTextShaper.configureForAnimation(translationFont);
 
-        List<Syllable> syllables = frame != null ? frame.currentSyllables : null;
-        if (syllables == null || syllables.isEmpty() || frame.current.isEmpty()) {
-            syllables = currentText.isEmpty()
-                    ? Collections.<Syllable>emptyList()
-                    : Collections.singletonList(new Syllable(currentText, 0L, 0L));
-        }
+        List<Syllable> syllables = effectiveSyllables(frame, currentText);
         LyricTextShaper.ShapedRow main = shaper.shapeMainRow(
                 syllables, 0, syllables.size(), currentFont);
         return new Visual(
@@ -320,6 +320,16 @@ public final class DesktopLyricRenderer implements AutoCloseable {
         return Math.max(0f, Math.min(1f, value));
     }
 
+    private static List<Syllable> effectiveSyllables(LyricTimeline.Frame frame, String currentText) {
+        List<Syllable> syllables = frame != null ? frame.currentSyllables : null;
+        if (syllables == null || syllables.isEmpty() || safe(frame.current).isEmpty()) {
+            return currentText.isEmpty()
+                    ? Collections.<Syllable>emptyList()
+                    : Collections.singletonList(new Syllable(currentText, 0L, 0L));
+        }
+        return syllables;
+    }
+
     private static String safe(String value) {
         return value == null ? "" : value;
     }
@@ -412,11 +422,34 @@ public final class DesktopLyricRenderer implements AutoCloseable {
         boolean matches(LyricTimeline.Frame frame, String fallback) {
             String frameCurrent = frame != null ? safe(frame.current) : "";
             if (frameCurrent.isEmpty()) frameCurrent = fallback;
+            boolean frameAnimatable = frame != null && frame.animatablePerToken;
+            List<Syllable> frameSyllables = effectiveSyllables(frame, frameCurrent);
             return groupIndex == (frame != null ? frame.groupIndex : -1)
                     && previousText.equals(frame != null ? safe(frame.previous) : "")
                     && currentText.equals(frameCurrent)
                     && translationText.equals(frame != null ? safe(frame.translation) : "")
-                    && nextText.equals(frame != null ? safe(frame.next) : "");
+                    && nextText.equals(frame != null ? safe(frame.next) : "")
+                    && animatablePerToken == frameAnimatable
+                    && sameSyllables(syllables, frameSyllables);
+        }
+
+        private static boolean sameSyllables(List<Syllable> a, List<Syllable> b) {
+            if (a == b) return true;
+            if (a == null) a = Collections.emptyList();
+            if (b == null) b = Collections.emptyList();
+            int size = a.size();
+            if (size != b.size()) return false;
+            for (int i = 0; i < size; i++) {
+                Syllable sa = a.get(i);
+                Syllable sb = b.get(i);
+                if (sa == sb) continue;
+                if (sa == null || sb == null) return false;
+                if (sa.startMs != sb.startMs || sa.durationMs != sb.durationMs
+                        || !Objects.equals(sa.text, sb.text)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         void update(LyricTimeline.Frame frame, long positionMs) {
