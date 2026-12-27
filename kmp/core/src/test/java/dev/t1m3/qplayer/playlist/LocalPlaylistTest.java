@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -335,6 +336,38 @@ public class LocalPlaylistTest {
         assertEquals("netease:song:1", restored.tracks.get(0).toTrack().canonicalId());
         assertEquals("netease:song:2", restored.tracks.get(1).toTrack().canonicalId());
         assertEquals("qq:song:1", restored.tracks.get(2).toTrack().canonicalId());
+    }
+
+    @Test
+    public void aCustomCoverTravelsWithTheExport() throws Exception {
+        java.nio.file.Path cover = java.nio.file.Files.createTempFile("qpl-cover", ".png");
+        try {
+            byte[] image = {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3};
+            java.nio.file.Files.write(cover, image);
+            LocalPlaylist playlist = LocalPlaylist.create("covered", 1L);
+            playlist.add(song("netease", "1", "a"));
+            playlist.coverPath = cover.toString();
+
+            String json = PlaylistTransfer.export(playlist, "1.0.0", provider -> provider);
+
+            assertArrayEquals(image, PlaylistTransfer.coverBytes(json));
+            assertEquals("png", PlaylistTransfer.coverExtension(json));
+            // The receiving machine never inherits the sender's file path.
+            assertEquals("", PlaylistTransfer.parse(json).coverPath);
+        } finally {
+            java.nio.file.Files.deleteIfExists(cover);
+        }
+    }
+
+    @Test
+    public void aFileWithoutACoverStillImports() throws Exception {
+        LocalPlaylist playlist = LocalPlaylist.create("plain", 1L);
+        playlist.add(song("netease", "1", "a"));
+        String json = PlaylistTransfer.export(playlist, "1.0.0", provider -> provider);
+        assertNull(PlaylistTransfer.coverBytes(json));
+        assertEquals(1, PlaylistTransfer.parse(json).tracks.size());
+        assertNull(PlaylistTransfer.coverBytes("{\"coverImage\":\"%%not base64%%\"}"));
+        assertEquals("jpg", PlaylistTransfer.coverExtension("{\"coverFormat\":\"exe\"}"));
     }
 
     @Test

@@ -6103,6 +6103,16 @@ public final class PlayerController {
         }
     }
 
+    /** Imports a playlist file the host already has a path for (a file dropped
+     *  onto the window), skipping the open dialog. */
+    public void importLocalPlaylistFile(String path) {
+        synchronized (ControllerLock.MONITOR) {
+            if (path == null || path.isEmpty()) return;
+            final java.nio.file.Path file = java.nio.file.Paths.get(path);
+            worker.submit(() -> importPlaylistFrom(() -> StorageFiles.readUtf8(file)));
+        }
+    }
+
     public void requestLocalPlaylistImport() {
         synchronized (ControllerLock.MONITOR) {
             PlaylistFileBridge bridge = playlistFiles;
@@ -6111,29 +6121,38 @@ public final class PlayerController {
                 return;
             }
             onHost(() -> bridge.open().thenAcceptAsync(reader -> {
-                if (reader == null) return;
-                LocalPlaylist inserted;
-                try {
-                    LocalPlaylist parsed = PlaylistTransfer.parse(reader.read());
-                    inserted = localPlaylistStore.insertImported(parsed);
-                    if (!localPlaylistStore.save()) throw new java.io.IOException("local playlist save failed");
-                } catch (PlaylistTransfer.UnsupportedFormat error) {
-                    post(() -> showToast(I18n.tr("toast.localPlaylist.importUnsupported")));
-                    return;
-                } catch (java.io.IOException error) {
-                    throw new java.io.UncheckedIOException(error);
-                }
-                post(() -> {
-                    publishLocalPlaylists();
-                    showToast(I18n.tr("toast.localPlaylist.imported", inserted.name, inserted.size()));
-                    // Refresh the transferred subscription snapshots on this device.
-                    if (!inserted.subscriptions.isEmpty()) syncLocalPlaylist(inserted.id, true);
-                });
+                if (reader != null) importPlaylistFrom(reader);
             }, worker).exceptionally(error -> {
                 Logger.warn("playlist import failed: {}", safeMessage(error));
                 post(() -> showToast(I18n.tr("toast.localPlaylist.importFailed")));
                 return null;
             }));
+        }
+    }
+
+    /** Worker thread: parse, insert and announce one playlist document. */
+    private void importPlaylistFrom(PlaylistFileBridge.Reader reader) {
+        try {
+            String json = reader.read();
+            LocalPlaylist parsed = PlaylistTransfer.parse(json);
+            byte[] cover = PlaylistTransfer.coverBytes(json);
+            LocalPlaylist inserted = localPlaylistStore.insertImported(parsed);
+            if (!localPlaylistStore.save()) throw new java.io.IOException("local playlist save failed");
+            if (cover != null) {
+                // Same path as picking a cover by hand: copied into the covers dir.
+                storeLocalPlaylistCover(inserted.id, cover, "cover." + PlaylistTransfer.coverExtension(json));
+            }
+            post(() -> {
+                publishLocalPlaylists();
+                showToast(I18n.tr("toast.localPlaylist.imported", inserted.name, inserted.size()));
+                // Refresh the transferred subscription snapshots on this device.
+                if (!inserted.subscriptions.isEmpty()) syncLocalPlaylist(inserted.id, true);
+            });
+        } catch (PlaylistTransfer.UnsupportedFormat error) {
+            post(() -> showToast(I18n.tr("toast.localPlaylist.importUnsupported")));
+        } catch (Throwable error) {
+            Logger.warn("playlist import failed: {}", safeMessage(error));
+            post(() -> showToast(I18n.tr("toast.localPlaylist.importFailed")));
         }
     }
 

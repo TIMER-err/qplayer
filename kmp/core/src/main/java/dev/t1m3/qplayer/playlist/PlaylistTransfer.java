@@ -49,7 +49,15 @@ public final class PlaylistTransfer {
         public List<SourceSummary> sources = new ArrayList<>();
         public List<PlaylistSubscription> subscriptions = new ArrayList<>();
         public List<PlaylistTrack> tracks = new ArrayList<>();
+        /** The playlist's custom cover image, base64; absent when it has none.
+         *  Optional, so version-1 readers that predate it simply ignore it. */
+        public String coverImage;
+        /** File extension of {@link #coverImage} (jpg, png, webp...). */
+        public String coverFormat;
     }
+
+    /** Covers bigger than this are left out rather than bloating the file. */
+    static final int MAX_COVER_BYTES = 8 * 1024 * 1024;
 
     public static final class SourceSummary {
         public String provider = "";
@@ -101,7 +109,57 @@ public final class PlaylistTransfer {
             copy.lastError = "";
             document.subscriptions.add(copy);
         }
+        if (playlist.hasCustomCover()) {
+            try {
+                java.nio.file.Path cover = java.nio.file.Paths.get(playlist.coverPath);
+                if (java.nio.file.Files.isRegularFile(cover)
+                        && java.nio.file.Files.size(cover) <= MAX_COVER_BYTES) {
+                    document.coverImage = java.util.Base64.getEncoder()
+                            .encodeToString(java.nio.file.Files.readAllBytes(cover));
+                    document.coverFormat = extensionOf(cover.getFileName().toString());
+                }
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // the songs are the point; export without the cover
+            }
+        }
         return GSON.toJson(document);
+    }
+
+    /** The embedded custom cover of an exported file, or null when it has none
+     *  (or it is unreadable / oversized — a bad cover never fails an import). */
+    public static byte[] coverBytes(String json) {
+        try {
+            com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            com.google.gson.JsonElement image = root.get("coverImage");
+            if (image == null || !image.isJsonPrimitive()) return null;
+            byte[] bytes = java.util.Base64.getDecoder().decode(image.getAsString());
+            return bytes.length == 0 || bytes.length > MAX_COVER_BYTES ? null : bytes;
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** Extension for the embedded cover, restricted to image types; jpg otherwise. */
+    public static String coverExtension(String json) {
+        try {
+            com.google.gson.JsonElement format = com.google.gson.JsonParser.parseString(json)
+                    .getAsJsonObject().get("coverFormat");
+            String value = format != null && format.isJsonPrimitive()
+                    ? format.getAsString().toLowerCase(java.util.Locale.ROOT) : "";
+            switch (value) {
+                case "png": case "webp": case "gif": case "bmp": case "jpeg": case "jpg":
+                    return value;
+                default:
+                    return "jpg";
+            }
+        } catch (RuntimeException error) {
+            return "jpg";
+        }
+    }
+
+    private static String extensionOf(String fileName) {
+        int dot = fileName.lastIndexOf('.');
+        return dot >= 0 ? fileName.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "jpg";
     }
 
     /** Thrown for a file that is not one of ours, or is too new to read. */

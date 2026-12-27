@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.desktop.kmp
 
+import dev.t1m3.qplayer.desktop.kmp.files.windowFileDrop
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -529,7 +530,7 @@ fun main(args: Array<String>) {
                     // While the bar is hidden over the content (lyric page, Tempera, startup splash),
                     // the shell keeps its strip so nothing beneath jumps; fullscreen has no strip at all.
                     val topInset = if (showTitleBar || system.hostWindow.fullscreen) 0.dp else TitleBarHeight
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().windowFileDrop(controller)) {
                         val splashBlur = startupSplash.blurDp
                         Box(
                             Modifier.fillMaxSize()
