@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages.root
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -200,6 +201,7 @@ internal fun PageTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .textInputFocus()
             .fillMaxWidth()
             .then(
                 if (outlined && !focused) Modifier.border(1.dp, scheme.outline, RoundedCornerShape(cornerRadius))

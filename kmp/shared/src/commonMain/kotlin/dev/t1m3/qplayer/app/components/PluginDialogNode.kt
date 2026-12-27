@@ -182,6 +182,7 @@ fun PluginDialogNode(
                 value = text,
                 onValueChange = { inputs.values[node.id] = it },
                 modifier = modifier
+                    .textInputFocus()
                     .fillMaxWidth()
                     .then(if (!focused) Modifier.border(1.dp, scheme.outline, RoundedCornerShape(16.dp)) else Modifier),
                 label = node.placeholder,

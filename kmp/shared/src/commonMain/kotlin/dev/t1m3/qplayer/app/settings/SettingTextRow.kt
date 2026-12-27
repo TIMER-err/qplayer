@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.settings
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -63,6 +64,7 @@ fun SettingTextRow(
                 value = text,
                 onValueChange = { text = it },
                 modifier = Modifier
+                    .textInputFocus()
                     .weight(1f)
                     .then(
                         if (!focused) Modifier.border(1.dp, MiuixTheme.colorScheme.outline, RoundedCornerShape(16.dp))

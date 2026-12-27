@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -463,7 +464,7 @@ internal fun ClaudePlaylistDetailPage(
                                             singleLine = true,
                                             textStyle = uiText(12.5.sp, color = fgPrimary),
                                             cursorBrush = SolidColor(fgPrimary),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.textInputFocus().fillMaxWidth(),
                                         )
                                     }
                                     Box(

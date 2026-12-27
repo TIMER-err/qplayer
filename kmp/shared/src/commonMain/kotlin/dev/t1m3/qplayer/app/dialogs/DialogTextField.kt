@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.dialogs
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -99,6 +100,7 @@ fun DialogTextField(
                 onValueChange(it)
             },
             modifier = Modifier
+                .textInputFocus()
                 .fillMaxWidth()
                 .then(border)
                 .onPreviewKeyEvent { ev ->

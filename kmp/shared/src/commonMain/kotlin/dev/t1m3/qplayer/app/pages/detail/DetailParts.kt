@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app.pages.detail
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -107,7 +108,7 @@ internal fun FilterField(
     TextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = modifier.width(width),
+        modifier = modifier.textInputFocus().width(width),
         colors = TextFieldDefaults.textFieldColors(backgroundColor = colors.surfaceRaised, labelColor = colors.textSecondary),
         cornerRadius = Ui.radiusXl,
         label = label,

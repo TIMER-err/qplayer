@@ -695,6 +695,8 @@ private class WindowKeys(
                 true
             }
             Key.Spacebar -> {
+                // Text fields don't consume the Space KeyDown, so it reaches here while typing.
+                if (dev.t1m3.qplayer.app.components.TextInputFocus.active) return false
                 if (down) bridge.playback.toggle()
                 down
             }

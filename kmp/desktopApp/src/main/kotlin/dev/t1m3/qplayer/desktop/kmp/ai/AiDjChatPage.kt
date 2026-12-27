@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.desktop.kmp.ai
 
+import dev.t1m3.qplayer.app.components.textInputFocus
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -725,6 +726,7 @@ private fun ClaudeCapsuleComposer(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (value.text.isNotBlank()) onSendOrAction() }),
                 modifier = Modifier
+                    .textInputFocus()
                     .fillMaxWidth()
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
