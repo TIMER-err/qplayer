@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.app
 
+import dev.t1m3.qplayer.app.bridge.LyricAttribution
 import dev.t1m3.qplayer.app.bridge.LyricsBridge
 import dev.t1m3.qplayer.app.bridge.LyricRow
 import dev.t1m3.qplayer.app.bridge.LyricSyllable
@@ -125,6 +126,11 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     fun publish() {
         val open = c.lyricsOpen.peek() == true
         val raw = c.lyrics.peek()
+        val attribution = c.lyricAttribution.peek()?.let { credit ->
+            val previous = mutable.value.attribution
+            if (previous != null && previous.name == credit.name() && previous.url == credit.url()) previous
+            else LyricAttribution(credit.name(), credit.url())
+        }
         val temperaOpen = c.temperaOpen.peek() == true
         if (temperaOpen) mutableTemperaFrame.value = TemperaFrame.capture(c)
         publishRenderState(raw, open)
@@ -147,6 +153,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             songCommentsTotal = c.songCommentsTotal.peek() ?: -1L,
             songCommentsHasMore = c.songCommentsHasMore.peek() == true,
             songComments = comments.map(c.songComments.peek()),
+            attribution = attribution,
         )
     }
 
@@ -202,6 +209,12 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override fun setCoverMode(on: Boolean) = core.act { c.setCoverMode(on) }
     override fun openPlayingArtist() = core.act { c.openPlayingArtist() }
     override fun openPlayingAlbum() = core.act { c.openPlayingAlbum() }
+    override fun openAttribution(attribution: LyricAttribution) = core.act {
+        val current = c.lyricAttribution.peek()
+        if (current != null && current.name() == attribution.name && current.url() == attribution.url) {
+            c.openExternalUrl(attribution.url)
+        }
+    }
     override fun setSongCommentsPanelOpen(open: Boolean) = core.act { c.setSongCommentsPanelOpen(open) }
     override fun setSongCommentsSort(sort: String) = core.act { c.setSongCommentsSort(sort) }
     override fun reloadSongComments() = core.act { c.reloadSongComments() }

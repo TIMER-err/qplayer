@@ -109,7 +109,7 @@ final class LyriconBridge {
         Snapshot(PlayerController c) {
             synchronized (ControllerLock.MONITOR) {
                 track = c.currentTrack();
-                lyrics = c.lyrics.peek();
+                lyrics = c.lyricsForUncreditedDisplay();
                 playing = c.isPlaying();
                 position = lyricPosition(c);
                 durationMs = c.duration();

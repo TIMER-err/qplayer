@@ -65,7 +65,7 @@ internal fun DesktopLyricText(
         val positionMs: Long
         synchronized(ControllerLock.MONITOR) {
             val config = LyricConfig.instance
-            val prepared = timeline.prepared(controller.lyrics.peek(), config.linearAnimForPlainLrc.value == true)
+            val prepared = timeline.prepared(controller.lyricsForUncreditedDisplay(), config.linearAnimForPlainLrc.value == true)
             val playback = controller.playbackSnapshot()
             val title = playback.track()?.title().orEmpty()
             val artist = playback.track()?.artist().orEmpty()

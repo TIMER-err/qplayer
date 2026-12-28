@@ -55,6 +55,19 @@ fun TemperaLayer(host: PageHost, motion: LyricMotion, modifier: Modifier = Modif
     Box(
         modifier.fillMaxSize().blockPointerInputBelow(),
     ) {
+        lyrics.attribution?.let { credit ->
+            LyricCredit(
+                name = credit.name,
+                color = Ui.colors.textPrimary,
+                enabled = lyrics.temperaOpen,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = insets.top.dp + 18.dp, end = insets.right.dp + 18.dp)
+                    .graphicsLayer { alpha = motion.temperaOpacity }
+                    .background(Ui.colors.surfaceRaised.copy(alpha = 0.72f), RoundedCornerShape(14.dp)),
+                onClick = { bridge.lyrics.openAttribution(credit) },
+            )
+        }
         val shape = RoundedCornerShape(30.dp)
         Row(
             Modifier

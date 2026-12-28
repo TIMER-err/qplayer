@@ -55,6 +55,7 @@ import dev.t1m3.qplayer.app.design.LocalClaudeSerif
 import dev.t1m3.qplayer.app.design.uiText
 import dev.t1m3.qplayer.app.lyrics.LyricFluidBackdrop
 import dev.t1m3.qplayer.app.player.LocalMotionArtwork
+import dev.t1m3.qplayer.app.player.LyricCreditBand
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricScene
 import dev.t1m3.qplayer.app.player.lyricBackdropTransition
@@ -298,7 +299,8 @@ private fun ClaudeStage(
         // 所有动效严格收束在屏幕中央安全框内（宽屏居中 75% 宽，避开顶栏与底部居中悬浮胶囊）。
         val horizontalPad = if (wide) maxWidth * 0.125f else maxOf(20.dp, maxWidth * 0.08f)
         val topPad = if (wide) maxOf(56.dp, maxHeight * 0.13f) else 116.dp
-        val bottomPad = if (wide) maxOf(88.dp, maxHeight * 0.12f) else 96.dp
+        val creditBand = if (lyrics.attribution == null) 0.dp else LyricCreditBand
+        val bottomPad = (if (wide) maxOf(88.dp, maxHeight * 0.12f) else 96.dp) + creditBand
         val bounds = Modifier
             .fillMaxSize()
             .padding(start = horizontalPad, end = horizontalPad, top = topPad, bottom = bottomPad)

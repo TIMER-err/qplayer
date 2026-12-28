@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class LyricParserSidecarTest {
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
@@ -36,6 +37,15 @@ public class LyricParserSidecarTest {
         Files.write(translated, "[1000,1000](1000,1000,0)translation".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         List<LyricLine> lines = LyricParser.parse(main.toString(), translated.toString(), null);
         assertEquals("translation", lines.get(0).translation);
+    }
+
+    @Test public void ttmlReadsNamespacedLyricsButRejectsDtds() {
+        String ttml = "<tt xmlns='http://www.w3.org/ns/ttml'><body><div>"
+                + "<p begin='00:01.000' end='00:02.000'>"
+                + "<span begin='00:01.000' end='00:02.000'>a &amp; b</span></p>"
+                + "</div></body></tt>";
+        assertEquals("a & b", TtmlParser.parse("\uFEFF" + ttml).get(0).text());
+        assertTrue(TtmlParser.parse("<!DOCTYPE tt [<!ELEMENT tt ANY>]>" + ttml).isEmpty());
     }
 
     private static LyricsPayload.Asset asset(String role, String format, String text) {

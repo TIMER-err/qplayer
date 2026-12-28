@@ -1,6 +1,7 @@
 package dev.t1m3.qplayer.bridge;
 
 import dev.t1m3.qplayer.audio.AudioBackend;
+import dev.t1m3.qplayer.media.LyricsPayload;
 import dev.t1m3.qplayer.model.Track;
 import dev.t1m3.qplayer.netease.NeteaseClient;
 import dev.t1m3.qplayer.netease.dto.NeteaseSong;
@@ -18,6 +19,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
@@ -1359,9 +1361,22 @@ public class PlayerControllerPlaybackTest {
             incoming.lyricFilePath = lyricFile.toString();
             setQueue(controller, 0, localTrack("a.mp3", "a"), incoming);
             // The page is in lyric layout for the outgoing track (cover at the side).
-            controller.lyrics.set(dev.t1m3.qplayer.lyric.LrcParser.parse(
-                    "[00:01.00]line one\n[00:04.00]line two\n[00:09.00]line three"));
-            controller.lyricsCoverOnly.set(false);
+            var primary = dev.t1m3.qplayer.lyric.LrcParser.parse(
+                    "[00:01.00]line one\n[00:04.00]line two\n[00:09.00]line three");
+            var fallback = dev.t1m3.qplayer.lyric.LrcParser.parse("[00:01.00]fallback");
+            var credit = new LyricsPayload.Attribution("Fixture Lyrics", "https://example.com/");
+            var applyLyrics = PlayerController.class.getDeclaredMethod(
+                    "applyLyrics", List.class, LyricsPayload.Attribution.class, List.class);
+            applyLyrics.setAccessible(true);
+            synchronized (ControllerLock.MONITOR) {
+                applyLyrics.invoke(controller, primary, credit, List.of());
+                assertTrue("credited lyrics must not leak without a fallback",
+                        controller.lyricsForUncreditedDisplay().isEmpty());
+
+                applyLyrics.invoke(controller, primary, credit, fallback);
+                assertSame(primary, controller.lyrics.peek());
+                assertSame(fallback, controller.lyricsForUncreditedDisplay());
+            }
 
             // Park the lyric loader to observe the loading state.
             java.lang.reflect.Field ioField = PlayerController.class.getDeclaredField("ioWorker");
@@ -1379,6 +1394,9 @@ public class PlayerControllerPlaybackTest {
             controller.playQueueIndex(1);
             assertTrue("the outgoing track's lyrics must be cleared",
                     controller.lyrics.peek().isEmpty());
+            assertNull("the outgoing credit must not survive the switch", controller.lyricAttribution.peek());
+            assertTrue("the outgoing fallback must not survive the switch",
+                    controller.lyricsForUncreditedDisplay().isEmpty());
             assertTrue("show the cover while the next track's lyrics load",
                     controller.lyricsCoverOnly.peek());
 
@@ -1390,6 +1408,7 @@ public class PlayerControllerPlaybackTest {
             assertFalse("return to the lyric layout once the new lyrics arrive",
                     controller.lyricsCoverOnly.peek());
             assertEquals("incoming line one", controller.lyrics.peek().get(0).text());
+            assertEquals("incoming line one", controller.lyricsForUncreditedDisplay().get(0).text());
         } finally {
             release.countDown();
             if (controller != null) lifecycle.close(controller);

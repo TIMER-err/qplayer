@@ -1,5 +1,6 @@
 package dev.t1m3.qplayer.plugin;
 
+import dev.t1m3.qplayer.media.LyricsPayload;
 import dev.t1m3.qplayer.media.MediaId;
 import dev.t1m3.qplayer.media.Page;
 import dev.t1m3.qplayer.media.Playlist;
@@ -210,6 +211,51 @@ public final class PluginProviderServiceTest {
                 "netease", Collections.singletonList("other:song:42")));
         assertThrows(IllegalArgumentException.class, () -> service.artistSongs(
                 MediaId.parse("qqmusic:album:9"), "", 50));
+    }
+
+    @Test public void attributedLyricsRequireOptInAndGrantedHttpsWithoutUserinfo() throws Exception {
+        PluginManifest manifest = new PluginManifest();
+        manifest.schemaVersion = PluginManifest.CURRENT_SCHEMA;
+        manifest.id = "lyric-fixture";
+        manifest.name = "Lyric fixture";
+        manifest.version = "1.0.0";
+        manifest.apiVersion = "1.0";
+        manifest.permissions = List.of("network", "clearTextNetwork", "localNetwork");
+        manifest.networkDomains = List.of("127.0.0.1");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("assets", List.of(Map.of("format", "lrc", "text", "[00:01]Synthetic line")));
+        Method parser = PluginProviderService.class.getDeclaredMethod(
+                "parseLyrics", String.class, boolean.class, Object.class);
+        parser.setAccessible(true);
+
+        try (CorePluginHostApi api = new CorePluginHostApi()) {
+            api.register(manifest);
+            PluginProviderService service = new PluginProviderService(null, api);
+            assertNull(((LyricsPayload) parser.invoke(service, manifest.id, false, result)).attribution);
+
+            String grantedUrl = "https://127.0.0.1/credits";
+            result.put("attribution", Map.of("name", "Fixture Lyrics", "url", grantedUrl));
+            result.put("fallbackAssets", List.of(Map.of("format", "lrc", "text", "[00:01]Fallback line")));
+            LyricsPayload parsed = (LyricsPayload) parser.invoke(service, manifest.id, true, result);
+            assertEquals(new LyricsPayload.Attribution("Fixture Lyrics", grantedUrl), parsed.attribution);
+            assertEquals("[00:01]Synthetic line", parsed.assets.get(0).text);
+            assertEquals("[00:01]Fallback line", parsed.fallbackAssets.get(0).text);
+            assertEquals(PluginExecutionException.class, assertThrows(InvocationTargetException.class,
+                    () -> parser.invoke(service, manifest.id, false, result)).getCause().getClass());
+
+            for (String url : List.of("http://127.0.0.1/credits",
+                    "https://user@127.0.0.1/credits", "https://127.0.0.2/credits")) {
+                result.put("attribution", Map.of("name", "Fixture Lyrics", "url", url));
+                assertEquals(PluginExecutionException.class, assertThrows(InvocationTargetException.class,
+                        () -> parser.invoke(service, manifest.id, true, result)).getCause().getClass());
+            }
+            result.put("attribution", null);
+            assertEquals(PluginExecutionException.class, assertThrows(InvocationTargetException.class,
+                    () -> parser.invoke(service, manifest.id, true, result)).getCause().getClass());
+            result.remove("attribution");
+            assertEquals(PluginExecutionException.class, assertThrows(InvocationTargetException.class,
+                    () -> parser.invoke(service, manifest.id, true, result)).getCause().getClass());
+        }
     }
 
     @Test public void artistSongsCapabilityAndSongPageParseRoundTrip() throws Exception {

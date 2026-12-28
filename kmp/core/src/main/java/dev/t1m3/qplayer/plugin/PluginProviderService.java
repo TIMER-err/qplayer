@@ -16,6 +16,7 @@ import dev.t1m3.qplayer.media.StreamDescriptor;
 import dev.t1m3.qplayer.media.Artist;
 import dev.t1m3.qplayer.util.Logger;
 
+import java.net.URI;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -434,11 +435,13 @@ public final class PluginProviderService {
                 .thenApply(raw -> requiredString(raw, "share URL"));
     }
 
-    public CompletableFuture<LyricsPayload> lyrics(MediaId id) {
+    public CompletableFuture<LyricsPayload> lyrics(MediaId id, boolean attributionSupported) {
         id.requireKind(MediaKind.SONG);
-        return manager.invoke(id.provider(), ProviderCapability.LYRICS.wireName(),
-                Collections.<String, Object>singletonMap("id", id.nativeId()))
-                .thenApply(this::parseLyrics);
+        Map<String, Object> arguments = new LinkedHashMap<>();
+        arguments.put("id", id.nativeId());
+        if (attributionSupported) arguments.put("attributionSupported", true);
+        return manager.invoke(id.provider(), ProviderCapability.LYRICS.wireName(), arguments)
+                .thenApply(raw -> parseLyrics(id.provider(), attributionSupported, raw));
     }
 
     private Page<Song> parseSongPage(String provider, Object raw) {
@@ -782,12 +785,28 @@ public final class PluginProviderService {
         return descriptor;
     }
 
-    private LyricsPayload parseLyrics(Object raw) {
+    private LyricsPayload parseLyrics(String provider, boolean attributionSupported, Object raw) {
         Map<String, Object> object = map(raw, "lyrics response");
-        List<Object> assets = list(object.get("assets"), "lyrics.assets");
-        if (assets.size() > 12) throw new PluginExecutionException("plugin returned too many lyric assets");
         LyricsPayload payload = new LyricsPayload();
-        for (Object rawAsset : assets) {
+        if (object.containsKey("attribution")) {
+            if (!attributionSupported) {
+                throw new PluginExecutionException("lyrics attribution cannot be displayed for this request");
+            }
+            payload.attribution = parseLyricAttribution(provider, object.get("attribution"));
+        }
+        parseLyricAssets(object.get("assets"), "lyrics.assets", payload.assets);
+        if (object.containsKey("fallbackAssets")) {
+            if (payload.attribution == null) {
+                throw new PluginExecutionException("lyrics.fallbackAssets requires attribution");
+            }
+            payload.fallbackAssets = new ArrayList<>();
+            parseLyricAssets(object.get("fallbackAssets"), "lyrics.fallbackAssets", payload.fallbackAssets);
+        }
+        return payload;
+    }
+
+    private static void parseLyricAssets(Object raw, String label, List<LyricsPayload.Asset> out) {
+        for (Object rawAsset : boundedList(raw, label, 12)) {
             Map<String, Object> value = map(rawAsset, "lyric asset");
             LyricsPayload.Asset asset = new LyricsPayload.Asset();
             asset.format = requiredString(value.get("format"), "lyric format").toLowerCase();
@@ -805,9 +824,42 @@ public final class PluginProviderService {
             if (asset.text.length() > 4 * 1024 * 1024) {
                 throw new PluginExecutionException("lyric text is too large");
             }
-            payload.assets.add(asset);
+            out.add(asset);
         }
-        return payload;
+    }
+
+    private LyricsPayload.Attribution parseLyricAttribution(String provider, Object raw) {
+        Map<String, Object> value = map(raw, "lyrics.attribution");
+        if (!(value.get("name") instanceof String) || !(value.get("url") instanceof String)) {
+            throw new PluginExecutionException("lyrics attribution requires a name and URL");
+        }
+        String name = (String) value.get("name");
+        if (name.length() > 128
+                || name.codePoints().allMatch(ch -> Character.isWhitespace(ch) || Character.isSpaceChar(ch))
+                || name.codePoints().anyMatch(ch -> Character.isISOControl(ch)
+                        || Character.getType(ch) == Character.FORMAT
+                        || Character.getType(ch) == Character.LINE_SEPARATOR
+                        || Character.getType(ch) == Character.PARAGRAPH_SEPARATOR)) {
+            throw new PluginExecutionException("invalid lyrics attribution name");
+        }
+        String url = (String) value.get("url");
+        if (url.length() > 2048) {
+            throw new PluginExecutionException("lyrics attribution URL is too long");
+        }
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            throw new PluginExecutionException("invalid lyrics attribution URL");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
+                || uri.getRawUserInfo() != null || uri.getPort() == 0 || uri.getPort() > 65535
+                || !hostApi.allowsReturnedUrl(provider, url)) {
+            throw new PluginExecutionException(
+                    "lyrics attribution requires an HTTPS URL inside the plugin network grant, without userinfo");
+        }
+        if (!"https".equals(uri.getScheme())) url = "https" + url.substring(5);
+        return new LyricsPayload.Attribution(name.trim(), url);
     }
 
     private SongCommentPage parseCommentPage(String provider, Object raw) {

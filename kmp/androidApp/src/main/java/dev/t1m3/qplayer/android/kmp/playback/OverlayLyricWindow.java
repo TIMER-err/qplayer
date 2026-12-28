@@ -665,7 +665,7 @@ public final class OverlayLyricWindow {
             mediaId = c.currentMediaId.peek();
             title = c.title.peek();
             artist = c.artist.peek();
-            lines = c.lyrics.peek();
+            lines = c.lyricsForUncreditedDisplay();
             linear = Boolean.TRUE.equals(LyricConfig.instance.linearAnimForPlainLrc.getValue());
             offset = LyricConfig.instance.offsetMs.getValue();
         }

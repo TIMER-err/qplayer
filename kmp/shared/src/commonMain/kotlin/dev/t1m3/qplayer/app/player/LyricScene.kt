@@ -117,7 +117,8 @@ private fun ComposeLyricBody(playback: PlaybackState, lyrics: LyricsState, bridg
 
         val landscape = maxWidth > maxHeight
         val top = if (landscape) topPad + 48.dp else topPad + PortraitTitleBand
-        val bottom = if (landscape) 24.dp else insets.bottom.dp + PortraitTransportBand
+        val creditBand = if (!coverOnly && lyrics.attribution != null) LyricCreditBand else 0.dp
+        val bottom = (if (landscape) 24.dp else insets.bottom.dp + PortraitTransportBand) + creditBand
         val left = if (landscape) insets.left.dp + (maxWidth - insets.left.dp - insets.right.dp) / 2 else insets.left.dp
         val width = maxWidth - left - insets.right.dp
         val columnHeight = (maxHeight - top - bottom).coerceAtLeast(0.dp)

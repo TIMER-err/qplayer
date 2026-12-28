@@ -19,6 +19,7 @@ import dev.t1m3.qplayer.app.ControllerBridge
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.app.lyrics.LyricFluidBackdrop
+import dev.t1m3.qplayer.app.player.LyricCreditBand
 import dev.t1m3.qplayer.app.player.LyricMotion
 import dev.t1m3.qplayer.app.player.LyricScene
 import dev.t1m3.qplayer.app.player.lyricBackdropTransition
@@ -112,7 +113,8 @@ private fun JvmLyricBody(
         }
         val topInset = if (inWindow) 0.dp else insets.top.dp
         val top = topInset + if (landscape) 24.dp else 144.dp
-        val bottom = insets.bottom.dp + if (landscape) {
+        val creditBand = if (!coverOnly && lyrics.attribution != null) LyricCreditBand else 0.dp
+        val bottom = insets.bottom.dp + creditBand + if (landscape) {
             if (centered) 152.dp else 24.dp
         } else 136.dp
         val landscapeHalf = ((maxWidth - insets.left.dp - insets.right.dp) / 2).coerceAtLeast(0.dp)

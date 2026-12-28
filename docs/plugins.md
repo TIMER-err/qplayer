@@ -159,7 +159,7 @@ native IDs, not canonical IDs.
 | `albumSubscription` | `{id, operation}` → boolean. `status` reports whether the current account saved the album. `unsubscribe` removes it and returns true on success. |
 | `albumSubscribe` | `{id}` → boolean. Saves the album to the current account. Declare with `albumSubscription` to support toggling the saved state. |
 | `resolveStream` | `{id,quality}` → StreamDescriptor |
-| `lyrics` | `{id}` → `{assets:[...]}` |
+| `lyrics` | `{id,attributionSupported?}` → `{assets:[...],attribution?,fallbackAssets?}` |
 | `account` | `{}` → AccountProfile |
 | `login` | `{operation,...}` → methods, challenge or logout result; see below |
 | `like` | `{operation:"list"}` → native song ID array; `{operation:"set",id,liked}` → success |
@@ -319,6 +319,25 @@ return { assets: [
 Only include nonempty assets. `assets:[]` means no lyrics. There can be at most
 12 assets, each with nonempty `text` of at most 4 Mi characters.
 
+For playback, hosts that support a visible, clickable credit pass
+`attributionSupported: true`. A plugin can then return
+`attribution: {name: "Provider Name", url: "https://example.com/"}` alongside
+the assets. The name is limited to 128 characters and must be nonblank, with no
+control, format, or line-separator characters. The HTTPS URL is limited to 2,048
+characters, must not contain userinfo, and must pass the plugin's network
+grant. An explicitly invalid attribution rejects the response.
+
+Downloads and older hosts omit `attributionSupported`. Unless it is exactly
+`true`, do not return attribution or lyrics that require it. Return another
+source's lyrics or `assets:[]` instead. The host rejects credited responses
+when it cannot display the credit.
+
+An attributed response can also include `fallbackAssets` with a separate,
+uncredited lyric source, in the same format and with the same limits as
+`assets`. Views without a clickable credit, such as floating lyrics, use
+`fallbackAssets` instead of the attributed `assets`. Without fallback assets
+they do not display lyric text. Do not send `fallbackAssets` without attribution.
+
 | Field | Accepted plugin values |
 |---|---|
 | `format` | `lrc`, `yrc`, `ttml` (normalized to lowercase) |
@@ -335,7 +354,7 @@ Translation and romanization assets are parsed using their own `format`, then
 attached to the closest original line by start time. For TTML, the parser can
 also read translation/romanization embedded in the document; separate sidecars
 can replace those line fields. Supply timed sidecars, not an unstructured
-translation string.
+translation string. TTML must not include a document type declaration (`DOCTYPE`).
 
 Local-file support is not the plugin wire contract: `.lys` is parsed by the
 local-file path, but `format:"lys"` is rejected in plugin assets. `toml` and

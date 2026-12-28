@@ -368,9 +368,19 @@ public final class PlayerController {
     private final AtomicLong pluginSearchGeneration = new AtomicLong();
     private volatile boolean pluginSearchPageInFlight;
     private boolean pluginPlaylistSearchPageFailed;
-    private final Map<String, List<LyricLine>> pluginLyricMem = Collections.synchronizedMap(
-            new LinkedHashMap<String, List<LyricLine>>(16, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<String, List<LyricLine>> e) {
+    private record PluginLyrics(List<LyricLine> lines, LyricsPayload.Attribution attribution,
+                                List<LyricLine> fallback) {
+        private static PluginLyrics parse(LyricsPayload payload) {
+            List<LyricLine> lines = LyricParser.fromPluginAssets(payload);
+            List<LyricLine> fallback = LyricParser.fromPluginAssetList(payload.fallbackAssets);
+            if (lines.isEmpty()) return new PluginLyrics(fallback, null, Collections.emptyList());
+            return new PluginLyrics(lines, payload.attribution, fallback);
+        }
+    }
+
+    private final Map<String, PluginLyrics> pluginLyricMem = Collections.synchronizedMap(
+            new LinkedHashMap<String, PluginLyrics>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, PluginLyrics> e) {
                     return size() > LYRIC_MEM_MAX;
                 }
             });
@@ -504,6 +514,8 @@ public final class PlayerController {
     // 0 = list loop (default, current behaviour), 1 = shuffle, 2 = repeat one.
     public final Property<Integer> playMode = new Property<>(0);
     public final Property<List<LyricLine>> lyrics = new Property<>(Collections.<LyricLine>emptyList());
+    public final Property<LyricsPayload.Attribution> lyricAttribution = new Property<>(null);
+    private List<LyricLine> lyricFallback = Collections.emptyList();
     /** Cover-centered layout flag for the lyric page: true when there are no lyrics, or
      *  it's an instrumental ("纯音乐") track with fewer than 3 lines. Both the QML chrome
      *  (centers the cover) and the host compositor (drops the side lyric column in
@@ -2401,7 +2413,7 @@ public final class PlayerController {
     private LyricsPayload loadLyricsForDownload(MediaId id) {
         if (!pluginHasCapability(id.provider(), ProviderCapability.LYRICS)) return null;
         try {
-            return pluginProviders.lyrics(id)
+            return pluginProviders.lyrics(id, false)
                     .get(12, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
@@ -3880,23 +3892,42 @@ public final class PlayerController {
         pushDebugRoute("detail", id);
     }
 
-    private void applyLyricsIfCurrent(Track t, List<LyricLine> ly) {
+    public List<LyricLine> lyricsForUncreditedDisplay() {
+        synchronized (ControllerLock.MONITOR) {
+            return lyricAttribution.peek() == null ? lyrics.peek() : lyricFallback;
+        }
+    }
+
+    private void applyLyricsIfCurrent(Track t, List<LyricLine> ly, LyricsPayload.Attribution attribution,
+                                      List<LyricLine> fallback) {
         onMain(
                 () -> {
-                    if (isCurrentTrack(t)) applyLyrics(ly);
+                    Track current = currentTrack();
+                    if (current != null && current.source == t.source
+                            && current.canonicalId().equals(t.canonicalId())) {
+                        applyLyrics(ly, attribution, fallback);
+                    }
                 });
     }
 
     /** Show the cover as soon as the outgoing track's lyrics stop applying. */
     void clearLyricsPending() {
+        lyricAttribution.set(null);
+        lyricFallback = Collections.emptyList();
         lyrics.set(Collections.emptyList());
         lyricIndex.set(-1);
         lyricsCoverOnly.set(true);
         wakeRenderer();
     }
 
-    /** Publish a new lyric list and derive {@link #lyricsCoverOnly}. */
     private void applyLyrics(List<LyricLine> ly) {
+        applyLyrics(ly, null, Collections.emptyList());
+    }
+
+    /** Publish a new lyric list and derive {@link #lyricsCoverOnly}. */
+    private void applyLyrics(List<LyricLine> ly, LyricsPayload.Attribution attribution, List<LyricLine> fallback) {
+        lyricAttribution.set(attribution);
+        lyricFallback = fallback;
         lyrics.set(ly);
         lyricsCoverOnly.set(computeCoverOnly(ly));
         // Sync the highlighted line to wherever the transport already sits. Normally
@@ -6643,6 +6674,7 @@ public final class PlayerController {
         coverPath.set("");
         boolean keepLyrics =
                 outgoing != null
+                        && outgoing.source == track.source
                         && outgoing.canonicalId().equals(track.canonicalId())
                         && lyrics.peek() != null
                         && !lyrics.peek().isEmpty();
@@ -7310,15 +7342,18 @@ public final class PlayerController {
         ioWorker.submit(
                 () -> {
                     try {
-                        List<LyricLine> cached = pluginLyricMem.get(canonical);
-                        if (cached == null && "netease".equals(id.provider())) {
+                        PluginLyrics cached = pluginLyricMem.get(canonical);
+                        if (cached != null) {
+                            applyLyricsIfCurrent(track, cached.lines(), cached.attribution(), cached.fallback());
+                        } else if ("netease".equals(id.provider())) {
                             try {
-                                cached = fetchNeteaseLyrics(Long.parseLong(id.nativeId()));
+                                List<LyricLine> fallback = fetchNeteaseLyrics(Long.parseLong(id.nativeId()));
+                                if (!fallback.isEmpty()) {
+                                    applyLyricsIfCurrent(track, fallback, null, Collections.emptyList());
+                                }
                             } catch (NumberFormatException ignored) {
-                                cached = Collections.emptyList();
                             }
                         }
-                        if (cached != null && !cached.isEmpty()) applyLyricsIfCurrent(track, cached);
                         // A source without lyrics leaves the cover fallback in place;
                         // preserve any lyrics already published from its cache.
                         if (!pluginHasCapability(id.provider(), ProviderCapability.LYRICS)) {
@@ -7326,7 +7361,7 @@ public final class PlayerController {
                             return;
                         }
                         pluginProviders
-                                .lyrics(id)
+                                .lyrics(id, true)
                                 .whenCompleteAsync(
                                         (payload, error) -> {
                                             if (error != null) {
@@ -7338,11 +7373,14 @@ public final class PlayerController {
                                                 return;
                                             }
                                             try {
-                                                List<LyricLine> lines =
-                                                        LyricParser.fromPluginAssets(payload);
-                                                if (!lines.isEmpty())
-                                                    pluginLyricMem.put(canonical, lines);
-                                                applyLyricsIfCurrent(track, lines);
+                                                PluginLyrics result = PluginLyrics.parse(payload);
+                                                if (result.lines().isEmpty()) {
+                                                    pluginLyricMem.remove(canonical);
+                                                } else {
+                                                    pluginLyricMem.put(canonical, result);
+                                                }
+                                                applyLyricsIfCurrent(track, result.lines(), result.attribution(),
+                                                        result.fallback());
                                             } catch (RuntimeException parseError) {
                                                 Logger.warn(
                                                         "plugin {} lyric parse failed: {}",
@@ -7803,7 +7841,7 @@ public final class PlayerController {
                 Logger.warn("lyric parse failed: {}", e.getMessage());
             }
         }
-        applyLyricsIfCurrent(t, lines);
+        applyLyricsIfCurrent(t, lines, null, Collections.emptyList());
     }
 
     private static Track toTrack(NeteaseSong s) {
@@ -8024,7 +8062,8 @@ public final class PlayerController {
                     loadPluginLyrics(cur);
                 } else if (cur.source == Track.Source.NETEASE && cur.neteaseId != 0L) {
                     ioWorker.submit(
-                            () -> applyLyricsIfCurrent(cur, fetchNeteaseLyrics(cur.neteaseId)));
+                            () -> applyLyricsIfCurrent(cur, fetchNeteaseLyrics(cur.neteaseId),
+                                    null, Collections.emptyList()));
                 }
             }
         } catch (Throwable e) {

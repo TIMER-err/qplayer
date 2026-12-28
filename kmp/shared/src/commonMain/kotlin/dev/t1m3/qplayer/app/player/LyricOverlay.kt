@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,7 @@ private val LightChromeFgTertiary = Color(0x80262420)
 private val LightChromeActiveFill = Color(0x1F262420)
 
 private const val FullWidthKey = "lyricFullWidth"
+internal val LyricCreditBand = 48.dp
 
 /** Lyric-page progress style: `lyricProgressStyle == 0` is the wave. */
 private fun wavyProgress(values: Map<String, SettingValue>): Boolean =
@@ -125,6 +128,8 @@ fun LyricOverlay(
     val wavy = wavyProgress(settings.values)
     val vinyl = vinylCover(settings.values)
     val bottomInset = system.insets.bottom.dp
+    val credit = lyrics.attribution?.takeIf { captionStage || !coverOnly }
+    val creditBand = if (credit == null) 0.dp else LyricCreditBand
     val interactive = LocalLyricInteractive.current
     val shown by remember(motion) { derivedStateOf { motion.slide > 0.001f } }
 
@@ -378,7 +383,7 @@ fun LyricOverlay(
                 onSeek = if (interactive) ::seekRatio else null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = bottomInset + 18.dp),
+                    .padding(bottom = bottomInset + 18.dp + creditBand),
             )
         } else if (!landscape) {
             // ---- portrait title / artist ----------------------------------------------
@@ -401,7 +406,7 @@ fun LyricOverlay(
                 onSeek = if (interactive) ::seekRatio else null,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 28.dp, end = 28.dp, bottom = bottomInset + 12.dp)
+                    .padding(start = 28.dp, end = 28.dp, bottom = bottomInset + 12.dp + creditBand)
                     .fillMaxWidth()
                     .height(120.dp),
             )
@@ -426,9 +431,22 @@ fun LyricOverlay(
                     wavy = wavy,
                     pageWidth = w,
                     onSeek = if (interactive) ::seekRatio else null,
-                    modifier = Modifier.offset(0.dp, h - 152.dp * fullWidthK),
+                    modifier = Modifier.offset(0.dp, h - (152.dp + creditBand) * fullWidthK),
                 )
             }
+        }
+
+        if (credit != null) {
+            LyricCredit(
+                name = credit.name,
+                color = fgSecondary,
+                enabled = interactive,
+                modifier = Modifier
+                    .align(if (landscape && !captionStage) Alignment.BottomEnd else Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = bottomInset)
+                    .lyricChrome(motion),
+                onClick = { bridge.lyrics.openAttribution(credit) },
+            )
         }
 
         // ---- offset panel ------------------------------------------------------------
@@ -468,6 +486,30 @@ fun LyricOverlay(
         }
 
         NoticeStack(toasts, Modifier.fillMaxSize().lyricChrome(motion), bottomInset = 24.dp)
+    }
+}
+
+@Composable
+internal fun LyricCredit(
+    name: String,
+    color: Color,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier.heightIn(min = LyricCreditBand).widthIn(min = LyricCreditBand)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = name,
+            style = uiText(Ui.textCaption, color = color).copy(textDecoration = TextDecoration.Underline),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

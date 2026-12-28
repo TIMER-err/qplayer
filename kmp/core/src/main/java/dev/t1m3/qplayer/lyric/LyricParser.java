@@ -57,13 +57,17 @@ public final class LyricParser {
      * supplies text and format metadata; parsing, timing objects and rendering stay
      * entirely host-owned. */
     public static List<LyricLine> fromPluginAssets(LyricsPayload payload) {
-        if (payload == null || payload.assets == null || payload.assets.isEmpty()) {
+        return payload == null ? Collections.emptyList() : fromPluginAssetList(payload.assets);
+    }
+
+    public static List<LyricLine> fromPluginAssetList(List<LyricsPayload.Asset> assets) {
+        if (assets == null || assets.isEmpty()) {
             return Collections.emptyList();
         }
         LyricsPayload.Asset original = null;
         LyricsPayload.Asset translation = null;
         LyricsPayload.Asset romanization = null;
-        for (LyricsPayload.Asset asset : payload.assets) {
+        for (LyricsPayload.Asset asset : assets) {
             if (asset == null || asset.text == null || asset.text.isEmpty()) continue;
             String role = asset.role != null ? asset.role.toLowerCase(Locale.ROOT) : "original";
             if (("translation".equals(role) || "translated".equals(role)) && translation == null) {

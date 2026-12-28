@@ -5,11 +5,11 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -39,12 +39,14 @@ public final class TtmlParser {
 
     public static List<LyricLine> parse(String content) {
         List<LyricLine> out = new ArrayList<>();
-        if (content == null) return out;
+        if (content == null || content.contains("<!DOCTYPE")) return out;
         try {
             DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
             dbf.setNamespaceAware(false); // we look up local names + prefixed attrs by string
             DocumentBuilder db = dbf.newDocumentBuilder();
-            Document doc = db.parse(new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)));
+            StringReader reader = new StringReader(content);
+            if (content.startsWith("\uFEFF")) reader.skip(1);
+            Document doc = db.parse(new InputSource(reader));
 
             Map<String, LyricLine.VocalChannel> agents = readAgents(doc);
             Map<String, String> romajiByLineKey = readTransliterations(doc);

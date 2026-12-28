@@ -17,6 +17,8 @@ data class LyricRow(
 
 data class LyricSyllable(val text: String, val startMs: Long, val durationMs: Long)
 
+data class LyricAttribution(val name: String, val url: String)
+
 enum class LyricVocalChannel {
     MAIN, BACKGROUND, DUET_LEFT, DUET_RIGHT, BACKGROUND_LEFT, BACKGROUND_RIGHT;
 
@@ -73,6 +75,7 @@ data class LyricsState(
     val songCommentsTotal: Long = -1L,
     val songCommentsHasMore: Boolean = false,
     val songComments: List<SongCommentItem> = emptyList(),
+    val attribution: LyricAttribution? = null,
 )
 
 interface LyricsBridge {
@@ -92,6 +95,8 @@ interface LyricsBridge {
 
     /** Opens the current track's album (the lyric page title link). */
     fun openPlayingAlbum()
+
+    fun openAttribution(attribution: LyricAttribution)
 
     fun setSongCommentsPanelOpen(open: Boolean)
     fun setSongCommentsSort(sort: String)
