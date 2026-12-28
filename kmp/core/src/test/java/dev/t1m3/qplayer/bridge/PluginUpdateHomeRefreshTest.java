@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import dev.t1m3.qplayer.audio.AudioBackend;
 import dev.t1m3.qplayer.media.Playlist;
 import dev.t1m3.qplayer.netease.NeteaseClient;
+import dev.t1m3.qplayer.plugin.PluginCatalogService;
 import dev.t1m3.qplayer.plugin.PluginManifest;
 import dev.t1m3.qplayer.plugin.PluginPackageVerifier;
 import dev.t1m3.qplayer.store.AppDirs;
@@ -65,6 +66,74 @@ public class PluginUpdateHomeRefreshTest {
             AppDirs.setBase(oldBase);
             AppDirs.setCacheBase(oldCacheBase);
         }
+    }
+
+    @Test
+    public void offersAllInstalledUpdatesAndContinuesTheBatchAfterDownloadFailure() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCacheBase = AppDirs.cacheBase();
+        PlayerController controller = null;
+        try {
+            Path base = temporaryFolder.newFolder("plugin-update-batch").toPath();
+            AppDirs.setBase(base.toString());
+            AppDirs.setCacheBase(base.resolve("cache").toString());
+            Map<String, String> versions = new java.util.concurrent.ConcurrentHashMap<>(Map.of(
+                    "fixture", "1.0.1", "second", "1.0.1", "uninstalled", "1.0.1"));
+            List<PluginCatalogService.Source> sources = versions.keySet().stream().sorted()
+                    .map(id -> new PluginCatalogService.Source(id, id, "Fixture", "fixture/" + id, "invalid"))
+                    .toList();
+            PluginCatalogService catalog = new PluginCatalogService(new PluginPackageVerifier(), sources,
+                    (url, limit) -> {
+                        String id = url.split("/fixture/")[1].split("/")[0];
+                        return new Gson().toJson(Map.of(
+                                "tag_name", "v" + versions.get(id),
+                                "assets", List.of(Map.of("name", id + ".qplug",
+                                        "browser_download_url", "https://example.invalid/" + id + ".qplug"))))
+                                .getBytes(StandardCharsets.UTF_8);
+                    });
+            PlayerController active = new PlayerController(
+                    new SilentAudioBackend(), track -> { }, NeteaseClient.INSTANCE, catalog);
+            controller = active;
+            install(active, packageFile("first-batch.qplug", "1.0.0", "First"), "1.0.0");
+            install(active, packageFile("second-batch.qplug", "1.0.0", "Second", manifest -> {
+                manifest.id = "second";
+                manifest.name = "Second";
+            }, "", ""), "1.0.0");
+
+            refreshCatalog(active);
+            assertEquals(List.of("fixture", "second"), active.pluginUpdateOffers.peek().stream()
+                    .map(PlayerController.PluginUpdateOffer::id).toList());
+            active.respondToPluginUpdates(Map.of("fixture", "1.0.1", "second", "1.0.1"), false);
+            refreshCatalog(active);
+            assertTrue(active.pluginUpdateOffers.peek().isEmpty());
+
+            versions.put("fixture", "1.0.2");
+            versions.put("second", "1.0.2");
+            refreshCatalog(active);
+            active.respondToPluginUpdates(Map.of("fixture", "1.0.1", "second", "1.0.1"), true);
+            assertEquals(2, active.pluginUpdateOffers.peek().size());
+
+            synchronized (ControllerLock.MONITOR) { active.updatePromptPending.set(true); }
+            active.respondToPluginUpdates(Map.of("fixture", "1.0.2", "second", "1.0.2"), true);
+            assertFalse(active.pluginInstallBusy.peek());
+            assertTrue(active.pendingPluginId.peek().isEmpty());
+            active.appUpdatePromptClosed();
+            assertTrue(active.pluginInstallBusy.peek());
+            awaitUi(active, () -> !active.pluginInstallBusy.peek()
+                    && active.toast.peek().contains("second:"));
+            assertTrue(active.pendingPluginId.peek().isEmpty());
+            assertTrue(active.pluginUpdateOffers.peek().isEmpty());
+            assertEquals(2, active.pluginCatalogEntries.peek().stream().filter(entry -> entry.updateAvailable).count());
+        } finally {
+            if (controller != null) lifecycle.close(controller);
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCacheBase);
+        }
+    }
+
+    private static void refreshCatalog(PlayerController controller) throws Exception {
+        controller.refreshPluginCatalog();
+        awaitUi(controller, () -> !controller.pluginCatalogLoading.peek());
     }
 
     @Test

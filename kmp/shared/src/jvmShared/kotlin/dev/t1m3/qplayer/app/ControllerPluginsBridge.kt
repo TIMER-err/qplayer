@@ -9,6 +9,7 @@ import dev.t1m3.qplayer.app.bridge.PluginsState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import dev.t1m3.qplayer.bridge.PlayerController.PluginUpdateOffer
 import dev.t1m3.qplayer.plugin.PluginCatalogEntry as CorePluginCatalogEntry
 import dev.t1m3.qplayer.plugin.PluginRow as CorePluginRow
 import dev.t1m3.qplayer.plugin.PluginUiContributionRow as CorePluginUiContributionRow
@@ -21,6 +22,9 @@ internal class ControllerPluginsBridge(private val core: ControllerBridge) : Plu
     private val plugins = ListMapper(CorePluginRow::toItem)
     private val catalog = ListMapper(CorePluginCatalogEntry::toItem)
     private val contributions = ListMapper(CorePluginUiContributionRow::toItem)
+    private val updateOffers = ListMapper { offer: PluginUpdateOffer ->
+        PluginUpdate(offer.id(), offer.name(), offer.installedVersion(), offer.version())
+    }
 
     /** Owner thread, under the controller lock. */
     fun publish() {
@@ -46,13 +50,7 @@ internal class ControllerPluginsBridge(private val core: ControllerBridge) : Plu
             sourceSetupPending = c.sourceSetupPending.peek() == true,
             sourceSetupRevision = c.sourceSetupRevision.peek() ?: 0L,
             legacySourceMigrationAvailable = c.legacySourceMigrationAvailable.peek() == true,
-            update = PluginUpdate(
-                available = c.pluginUpdateAvailable.peek() == true,
-                id = c.pluginUpdateId.peek().orEmpty(),
-                name = c.pluginUpdateName.peek().orEmpty(),
-                version = c.pluginUpdateVersion.peek().orEmpty(),
-                installedVersion = c.pluginUpdateInstalledVersion.peek().orEmpty(),
-            ),
+            updateOffers = updateOffers.map(c.pluginUpdateOffers.peek()),
             dialog = PluginDialogState(
                 open = c.pluginDialogOpen.peek() == true,
                 busy = c.pluginDialogBusy.peek() == true,
@@ -85,6 +83,6 @@ internal class ControllerPluginsBridge(private val core: ControllerBridge) : Plu
     override fun setSourcePluginEnabled(pluginId: String, enabled: Boolean) =
         core.act { c.setSourcePluginEnabled(pluginId, enabled) }
     override fun setPrimarySourcePlugin(pluginId: String) = core.act { c.setPrimarySourcePlugin(pluginId) }
-    override fun deferPluginUpdate() = core.act { c.deferPluginUpdate() }
-    override fun acknowledgePluginUpdate() = core.act { c.acknowledgePluginUpdate() }
+    override fun respondToPluginUpdates(versions: Map<String, String>, install: Boolean) =
+        core.act { c.respondToPluginUpdates(versions, install) }
 }

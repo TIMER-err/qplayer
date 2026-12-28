@@ -21,13 +21,11 @@ data class PendingPluginRemoval(
     val promptRevision: Long = 0L,
 )
 
-/** A catalog update for an installed plugin (`pluginUpdate*`). */
 data class PluginUpdate(
-    val available: Boolean = false,
-    val id: String = "",
-    val name: String = "",
-    val version: String = "",
-    val installedVersion: String = "",
+    val id: String,
+    val name: String,
+    val installedVersion: String,
+    val version: String,
 )
 
 /**
@@ -71,7 +69,7 @@ data class PluginsState(
     val sourceSetupPending: Boolean = false,
     val sourceSetupRevision: Long = 0L,
     val legacySourceMigrationAvailable: Boolean = false,
-    val update: PluginUpdate = PluginUpdate(),
+    val updateOffers: List<PluginUpdate> = emptyList(),
     val dialog: PluginDialogState = PluginDialogState(),
 )
 
@@ -100,6 +98,5 @@ interface PluginsBridge {
     fun cancelSourcePluginRemoval()
     fun setSourcePluginEnabled(pluginId: String, enabled: Boolean)
     fun setPrimarySourcePlugin(pluginId: String)
-    fun deferPluginUpdate()
-    fun acknowledgePluginUpdate()
+    fun respondToPluginUpdates(versions: Map<String, String>, install: Boolean)
 }

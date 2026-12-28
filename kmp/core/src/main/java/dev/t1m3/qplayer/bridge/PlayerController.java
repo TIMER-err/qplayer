@@ -200,13 +200,13 @@ public final class PlayerController {
             new PluginAccountService(pluginManager, pluginHostApi);
     private final PluginInstaller pluginInstaller = new PluginInstaller(pluginRegistry);
     private final PluginPackageVerifier pluginVerifier = new PluginPackageVerifier();
-    private final PluginCatalogService pluginCatalog = new PluginCatalogService(pluginVerifier);
+    private final PluginCatalogService pluginCatalog;
     private final PluginSetupState pluginSetupState = new PluginSetupState();
     private volatile PluginPicker pluginPicker;
     private volatile FileSavePicker fileSavePicker;
     private java.util.function.Supplier<CompletableFuture<SongDownload.Session>> songSave;
-    private volatile VerifiedPluginPackage pendingPluginPackage;
-    private volatile boolean pendingPluginPackageTemporary;
+    private VerifiedPluginPackage pendingPluginPackage;
+    private boolean pendingPluginPackageTemporary;
 
     private final List<Track> library = new CopyOnWriteArrayList<>();
     private final PlaybackSession playbackSession = new PlaybackSession();
@@ -953,9 +953,15 @@ public final class PlayerController {
 
     public PlayerController(
             AudioBackend backend, MetadataReader metadataReader, NeteaseClient netease) {
+        this(backend, metadataReader, netease, null);
+    }
+
+    PlayerController(AudioBackend backend, MetadataReader metadataReader, NeteaseClient netease,
+                     PluginCatalogService catalog) {
         this.backend = backend;
         this.metadataReader = metadataReader;
         this.netease = netease;
+        this.pluginCatalog = catalog != null ? catalog : new PluginCatalogService(pluginVerifier);
         this.audioCacheCoordinator =
                 new AudioCacheCoordinator(
                         diskCache,
@@ -1113,7 +1119,7 @@ public final class PlayerController {
     public void requestSourcePluginRemoval(String pluginId) {
         synchronized (ControllerLock.MONITOR) {
             PluginRegistry.Entry entry = pluginRegistry.get(pluginId);
-            if (entry == null || Boolean.TRUE.equals(pluginInstallBusy.peek())) return;
+            if (entry == null || pluginInstallUnavailable()) return;
             pendingPluginRemovalId.set(entry.id);
             pendingPluginRemovalName.set(entry.name);
             pluginRemovalPromptRevision.set(pluginRemovalPromptRevision.peek() + 1L);
@@ -1122,31 +1128,35 @@ public final class PlayerController {
 
     public void cancelSourcePluginRemoval() {
         synchronized (ControllerLock.MONITOR) {
-            pendingPluginRemovalId.set("");
-            pendingPluginRemovalName.set("");
+            clearPendingPluginRemoval();
+            startNextPluginUpdate();
         }
+    }
+
+    private void clearPendingPluginRemoval() {
+        pendingPluginRemovalId.set("");
+        pendingPluginRemovalName.set("");
     }
 
     public void confirmSourcePluginRemoval() {
         synchronized (ControllerLock.MONITOR) {
             final String pluginId = pendingPluginRemovalId.peek();
-            if (pluginId == null
-                    || pluginId.isEmpty()
-                    || Boolean.TRUE.equals(pluginInstallBusy.peek())) return;
+            if (pluginId == null || pluginId.isEmpty()
+                    || pendingPluginPackage != null || Boolean.TRUE.equals(pluginInstallBusy.peek())) return;
             pluginInstallBusy.set(true);
+            clearPendingPluginRemoval();
             worker.submit(
                     () -> {
                         try {
                             pluginManager.remove(pluginId);
                             post(
                                     () -> {
-                                        cancelSourcePluginRemoval();
-                                        pluginInstallBusy.set(false);
                                         publishPlugins();
+                                        finishPluginOperation();
                                     });
                             showToast(I18n.tr("toast.plugin.removed"));
                         } catch (Throwable error) {
-                            post(() -> pluginInstallBusy.set(false));
+                            post(this::finishPluginOperation);
                             showToast(I18n.tr("toast.plugin.removeFailed", safeMessage(error)));
                         }
                     });
@@ -2525,74 +2535,64 @@ public final class PlayerController {
         }
     }
 
-    // --- Plugin update prompt ----------------------------------------------
-    // A newer plugin release is announced with a dialog, but never on top of the
-    // app's own update dialog: a QPlayer release can change what a plugin needs
-    // (minHostVersion), so updating the app first is the order that cannot get
-    // stuck, and two stacked update dialogs on startup is the collision this
-    // exists to avoid. QML re-checks on the app dialog's close, so whichever
-    // check finishes first, the plugin prompt still gets its turn.
+    public record PluginUpdateOffer(String id, String name, String installedVersion, String version) {
+        private String key() { return id + "@" + version; }
+    }
 
-    /** True while a plugin update prompt is waiting to be shown or is showing. */
-    public final Property<Boolean> pluginUpdateAvailable = new Property<>(false);
-    public final Property<String> pluginUpdateId = new Property<>("");
-    public final Property<String> pluginUpdateName = new Property<>("");
-    public final Property<String> pluginUpdateVersion = new Property<>("");
-    public final Property<String> pluginUpdateInstalledVersion = new Property<>("");
+    public final Property<List<PluginUpdateOffer>> pluginUpdateOffers = new Property<>(List.of());
+    private final Set<String> dismissedPluginUpdates = new HashSet<>();
+    private final Queue<PluginUpdateOffer> queuedPluginUpdates = new ArrayDeque<>();
 
-    /** id@version already offered in this session, so a periodic catalog refresh
-     *  does not re-prompt for something the user dismissed. */
-    private final java.util.Set<String> promptedPluginUpdates =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
-
-    /** QML calls this once the prompt has been accepted or dismissed. */
-    public void acknowledgePluginUpdate() {
+    public void respondToPluginUpdates(Map<String, String> versions, boolean install) {
         synchronized (ControllerLock.MONITOR) {
-            pluginUpdateAvailable.set(false);
-            pluginUpdateId.set("");
-            pluginUpdateName.set("");
-            pluginUpdateVersion.set("");
-            pluginUpdateInstalledVersion.set("");
-            // Another installed plugin may also be out of date; offer the next one.
+            for (PluginUpdateOffer offer : pluginUpdateOffers.peek()) {
+                if (!offer.version().equals(versions.get(offer.id()))) continue;
+                dismissedPluginUpdates.add(offer.key());
+                if (install) queuedPluginUpdates.add(offer);
+            }
             publishPluginUpdatePrompt();
+            startNextPluginUpdate();
         }
     }
 
-    /**
-     * QML calls this when the app updater pre-empts a plugin prompt that was already on screen.
-     * Unlike {@link #acknowledgePluginUpdate()} this does not consume the offer: the key is
-     * released so the same plugin is proposed again once the app dialog is gone.
-     */
-    public void deferPluginUpdate() {
-        synchronized (ControllerLock.MONITOR) {
-            promptedPluginUpdates.remove(pluginUpdateId.peek() + "@" + pluginUpdateVersion.peek());
-            pluginUpdateAvailable.set(false);
-        }
-    }
-
-    /** QML calls this when the app-update dialog closes, releasing the hold. */
     public void appUpdatePromptClosed() {
         synchronized (ControllerLock.MONITOR) {
             updatePromptPending.set(false);
-            publishPluginUpdatePrompt();
+            startNextPluginUpdate();
         }
     }
 
     private void publishPluginUpdatePrompt() {
-        if (Boolean.TRUE.equals(pluginUpdateAvailable.peek())) return;
-        if (Boolean.TRUE.equals(updatePromptPending.peek())) return;
-        List<PluginCatalogEntry> entries = pluginCatalogEntries.peek();
-        if (entries == null) return;
-        for (PluginCatalogEntry entry : entries) {
+        List<PluginUpdateOffer> offers = new ArrayList<>();
+        for (PluginCatalogEntry entry : pluginCatalogEntries.peek()) {
             if (!entry.updateAvailable) continue;
-            if (!promptedPluginUpdates.add(entry.id + "@" + entry.version)) continue;
-            pluginUpdateId.set(entry.id);
-            pluginUpdateName.set(entry.name);
-            pluginUpdateVersion.set(entry.version);
-            pluginUpdateInstalledVersion.set(entry.installedVersion);
-            pluginUpdateAvailable.set(true);
-            return;
+            PluginUpdateOffer offer = new PluginUpdateOffer(
+                    entry.id, entry.name, entry.installedVersion, entry.version);
+            if (!dismissedPluginUpdates.contains(offer.key())) offers.add(offer);
         }
+        pluginUpdateOffers.set(List.copyOf(offers));
+    }
+
+    private boolean pluginInstallUnavailable() {
+        return appShuttingDown || Boolean.TRUE.equals(pluginInstallBusy.peek())
+                || pendingPluginPackage != null || !pendingPluginRemovalId.peek().isEmpty();
+    }
+
+    private void startNextPluginUpdate() {
+        if (pluginInstallUnavailable() || Boolean.TRUE.equals(updatePromptPending.peek())) return;
+        PluginUpdateOffer offer;
+        while ((offer = queuedPluginUpdates.poll()) != null) {
+            PluginCatalogEntry entry = findCatalogEntry(offer.id());
+            if (entry != null && entry.updateAvailable && offer.version().equals(entry.version)) {
+                downloadCatalogPlugin(entry);
+                return;
+            }
+        }
+    }
+
+    private void finishPluginOperation() {
+        pluginInstallBusy.set(false);
+        startNextPluginUpdate();
     }
 
     public void refreshPluginCatalog() {
@@ -2604,11 +2604,10 @@ public final class PlayerController {
                         try {
                             List<PluginCatalogEntry> entries =
                                     pluginCatalog.loadLatest(updateMirror);
-                            markCatalogInstalledState(entries);
-                            final List<PluginCatalogEntry> publishedEntries = entries;
                             post(
                                     () -> {
-                                        pluginCatalogEntries.set(publishedEntries);
+                                        markCatalogInstalledState(entries);
+                                        pluginCatalogEntries.set(entries);
                                         pluginCatalogLoading.set(false);
                                         publishPluginUpdatePrompt();
                                     });
@@ -2621,56 +2620,37 @@ public final class PlayerController {
         }
     }
 
+    private PluginCatalogEntry findCatalogEntry(String id) {
+        for (PluginCatalogEntry entry : pluginCatalogEntries.peek()) {
+            if (id.equals(entry.id)) return entry;
+        }
+        return null;
+    }
+
     public void installCatalogPlugin(String pluginId) {
         synchronized (ControllerLock.MONITOR) {
-            if (pluginId == null
-                    || pluginId.isEmpty()
-                    || Boolean.TRUE.equals(pluginInstallBusy.peek())) return;
-            PluginCatalogEntry selected = null;
-            for (PluginCatalogEntry entry : pluginCatalogEntries.peek()) {
-                if (pluginId.equals(entry.id)) {
-                    selected = entry;
-                    break;
-                }
-            }
-            if (selected == null) {
+            if (pluginId == null || pluginId.isEmpty() || pluginInstallUnavailable()) return;
+            PluginCatalogEntry entry = findCatalogEntry(pluginId);
+            if (entry == null) {
                 showToast(I18n.tr("toast.plugin.unknownEntry"));
                 return;
             }
-            final PluginCatalogEntry entry = selected;
-            pluginInstallBusy.set(true);
-            worker.submit(
-                    () -> {
-                        try {
-                            VerifiedPluginPackage verified =
-                                    pluginCatalog.downloadAndVerify(
-                                            entry,
-                                            GitHubDownloadUrls.candidates(
-                                                    entry.downloadUrl, updateMirror));
-                            pendingPluginPackage = verified;
-                            pendingPluginPackageTemporary = true;
-                            post(
-                                    () -> {
-                                        pendingPluginName.set(verified.manifest().name);
-                                        pendingPluginId.set(verified.manifest().id);
-                                        pendingPluginVersion.set(verified.manifest().version);
-                                        pendingPluginPermissions.set(
-                                                verified.manifest().permissions.isEmpty()
-                                                        ? I18n.tr("plugin.entry.noPermissions")
-                                                        : String.join(
-                                                                I18n.tr("common.listSeparator"),
-                                                                verified.manifest().permissions));
-                                        pendingPluginTrusted.set(true);
-                                        pluginInstallBusy.set(false);
-                                        pluginInstallPromptRevision.set(
-                                                pluginInstallPromptRevision.peek() + 1L);
-                                    });
-                        } catch (Throwable error) {
-                            post(() -> pluginInstallBusy.set(false));
-                            showToast(I18n.tr("toast.plugin.downloadFailed", safeMessage(error)));
-                        }
-                    });
+            downloadCatalogPlugin(entry);
         }
+    }
+
+    private void downloadCatalogPlugin(PluginCatalogEntry entry) {
+        pluginInstallBusy.set(true);
+        worker.submit(() -> {
+            try {
+                VerifiedPluginPackage verified = pluginCatalog.downloadAndVerify(
+                        entry, GitHubDownloadUrls.candidates(entry.downloadUrl, updateMirror));
+                post(() -> publishPendingPluginInstall(verified, true));
+            } catch (Exception error) {
+                showToast(I18n.tr("toast.plugin.downloadFailed", entry.name + ": " + safeMessage(error)));
+                post(this::finishPluginOperation);
+            }
+        });
     }
 
     /**
@@ -3095,6 +3075,7 @@ public final class PlayerController {
 
     public void requestPluginImport() {
         synchronized (ControllerLock.MONITOR) {
+            if (pluginInstallUnavailable()) return;
             PluginPicker picker = pluginPicker;
             if (picker == null) {
                 showToast(I18n.tr("toast.plugin.pickUnsupported"));
@@ -3120,91 +3101,95 @@ public final class PlayerController {
 
     private void inspectPluginPackage(String path, boolean deleteAfterInspection) {
         if (path == null || path.trim().isEmpty()) return;
-        post(() -> pluginInstallBusy.set(true));
+        java.nio.file.Path archive = java.nio.file.Paths.get(path);
+        if (pluginInstallUnavailable()) {
+            if (deleteAfterInspection) deletePluginArchive(archive);
+            return;
+        }
+        pluginInstallBusy.set(true);
         worker.submit(() -> {
             try {
-                VerifiedPluginPackage verified = pluginVerifier.verify(
-                        java.nio.file.Paths.get(path), null, true);
-                pendingPluginPackage = verified;
-                pendingPluginPackageTemporary = deleteAfterInspection;
-                String permissions = verified.manifest().permissions.isEmpty()
-                        ? I18n.tr("plugin.entry.noPermissions")
-                        : String.join(I18n.tr("common.listSeparator"),
-                                verified.manifest().permissions);
-                post(() -> {
-                    pendingPluginName.set(verified.manifest().name);
-                    pendingPluginId.set(verified.manifest().id);
-                    pendingPluginVersion.set(verified.manifest().version);
-                    pendingPluginPermissions.set(permissions);
-                    pendingPluginTrusted.set(verified.signed());
-                    pluginInstallBusy.set(false);
-                    pluginInstallPromptRevision.set(pluginInstallPromptRevision.peek() + 1L);
-                });
-            } catch (Throwable error) {
-                pendingPluginPackage = null;
-                post(() -> pluginInstallBusy.set(false));
-                showToast(I18n.tr("toast.plugin.invalidPackage", error.getMessage()));
-            } finally {
-                if (deleteAfterInspection && pendingPluginPackage == null) {
-                    try { java.nio.file.Files.deleteIfExists(java.nio.file.Paths.get(path)); }
-                    catch (java.io.IOException ignored) {}
-                }
+                VerifiedPluginPackage verified = pluginVerifier.verify(archive, null, true);
+                post(() -> publishPendingPluginInstall(verified, deleteAfterInspection));
+            } catch (Exception error) {
+                if (deleteAfterInspection) deletePluginArchive(archive);
+                showToast(I18n.tr("toast.plugin.invalidPackage", safeMessage(error)));
+                post(this::finishPluginOperation);
             }
         });
     }
 
-    /** Called only after the user accepts the non-dismissable warning dialog. */
+    private void publishPendingPluginInstall(VerifiedPluginPackage verified, boolean temporary) {
+        if (appShuttingDown) {
+            if (temporary) deletePluginArchive(verified.file());
+            return;
+        }
+        pendingPluginPackage = verified;
+        pendingPluginPackageTemporary = temporary;
+        PluginManifest manifest = verified.manifest();
+        pendingPluginName.set(manifest.name);
+        pendingPluginId.set(manifest.id);
+        pendingPluginVersion.set(manifest.version);
+        pendingPluginPermissions.set(manifest.permissions.isEmpty()
+                ? I18n.tr("plugin.entry.noPermissions")
+                : String.join(I18n.tr("common.listSeparator"), manifest.permissions));
+        pendingPluginTrusted.set(verified.signed());
+        pluginInstallBusy.set(false);
+        pluginInstallPromptRevision.set(pluginInstallPromptRevision.peek() + 1L);
+    }
+
     public void confirmPendingPluginInstall() {
         synchronized (ControllerLock.MONITOR) {
-            final VerifiedPluginPackage verified = pendingPluginPackage;
-            if (verified == null || Boolean.TRUE.equals(pluginInstallBusy.peek())) return;
+            VerifiedPluginPackage verified = pendingPluginPackage;
+            if (verified == null || appShuttingDown) return;
+            boolean temporary = pendingPluginPackageTemporary;
             pluginInstallBusy.set(true);
-            worker.submit(
-                    () -> {
-                        try {
-                            Set<PluginPermission> grants = verified.manifest().permissionSet();
-                            pluginManager.installAndEnable(pluginInstaller, verified, grants);
-                            pendingPluginPackage = null;
-                            post(
-                                    () -> {
-                                        pluginInstallBusy.set(false);
-                                        publishPlugins();
-                                    });
-                            showToast(I18n.tr("toast.plugin.installed", verified.manifest().name));
-                        } catch (Throwable error) {
-                            pendingPluginPackage = null;
-                            post(() -> pluginInstallBusy.set(false));
-                            showToast(I18n.tr("toast.plugin.installFailed", error.getMessage()));
-                        } finally {
-                            if (pendingPluginPackageTemporary) {
-                                try {
-                                    java.nio.file.Files.deleteIfExists(verified.file());
-                                } catch (java.io.IOException ignored) {
-                                }
-                                pendingPluginPackageTemporary = false;
-                            }
-                        }
+            clearPendingPluginInstall();
+            worker.submit(() -> {
+                boolean installed = false;
+                try {
+                    pluginManager.installAndEnable(
+                            pluginInstaller, verified, verified.manifest().permissionSet());
+                    installed = true;
+                    showToast(I18n.tr("toast.plugin.installed", verified.manifest().name));
+                } catch (Exception error) {
+                    showToast(I18n.tr("toast.plugin.installFailed",
+                            verified.manifest().name + ": " + safeMessage(error)));
+                } finally {
+                    if (temporary) deletePluginArchive(verified.file());
+                    boolean publish = installed;
+                    post(() -> {
+                        if (publish) publishPlugins();
+                        finishPluginOperation();
                     });
+                }
+            });
         }
     }
 
     public void cancelPendingPluginInstall() {
         synchronized (ControllerLock.MONITOR) {
-            VerifiedPluginPackage previous = pendingPluginPackage;
-            pendingPluginPackage = null;
-            if (pendingPluginPackageTemporary && previous != null) {
-                try {
-                    java.nio.file.Files.deleteIfExists(previous.file());
-                } catch (java.io.IOException ignored) {
-                }
+            if (pendingPluginPackageTemporary && pendingPluginPackage != null) {
+                deletePluginArchive(pendingPluginPackage.file());
             }
-            pendingPluginPackageTemporary = false;
-            pendingPluginName.set("");
-            pendingPluginId.set("");
-            pendingPluginVersion.set("");
-            pendingPluginPermissions.set("");
-            pendingPluginTrusted.set(false);
+            clearPendingPluginInstall();
+            startNextPluginUpdate();
         }
+    }
+
+    private void clearPendingPluginInstall() {
+        pendingPluginPackage = null;
+        pendingPluginPackageTemporary = false;
+        pendingPluginName.set("");
+        pendingPluginId.set("");
+        pendingPluginVersion.set("");
+        pendingPluginPermissions.set("");
+        pendingPluginTrusted.set(false);
+    }
+
+    private static void deletePluginArchive(java.nio.file.Path archive) {
+        try { Files.deleteIfExists(archive); }
+        catch (java.io.IOException ignored) {}
     }
 
     private void showCredentialNotice(NeteaseClient.CredentialEvent event) {
@@ -3770,10 +3755,7 @@ public final class PlayerController {
             credentialReloginRevision.set(0L);
             webLoginSuccessRevision.set(0L);
             debugRouteRevision.set(0L);
-            // The install prompt is the only one of these holding work in progress.
-            // With its event channel zeroed nothing can ever confirm it again, and
-            // the host may already have swept the package out of the cache, so let
-            // it go rather than leaving a reference to a file that is gone.
+            queuedPluginUpdates.clear();
             cancelPendingPluginInstall();
         }
     }
@@ -11487,6 +11469,8 @@ public final class PlayerController {
             CompletableFuture<Void> saved = CompletableFuture.allOf(
                     saveSessionStateAsync(), playbackHistoryStore.pendingWrites());
             appShuttingDown = true;
+            queuedPluginUpdates.clear();
+            cancelPendingPluginInstall();
             ++sleepTimerGeneration;
             if (sleepTimerTask != null) sleepTimerTask.cancel(false);
             sleepTimerTask = null;

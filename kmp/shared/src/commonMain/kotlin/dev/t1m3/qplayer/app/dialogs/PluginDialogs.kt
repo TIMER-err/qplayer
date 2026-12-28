@@ -24,10 +24,11 @@ internal fun PluginDialogs(host: PageHost) {
     val removal by bridge.plugins.state.collectDerived { it.pendingRemoval }
     val installBusy by bridge.plugins.state.collectDerived { it.installBusy }
     val setupRevision by bridge.plugins.state.collectDerived { it.sourceSetupRevision }
+    val appPromptPending by bridge.system.state.collectDerived { it.update.promptPending }
 
     var setupShown by remember { mutableStateOf(false) }
-    var warningShown by remember { mutableStateOf(false) }
-    var removalShown by remember { mutableStateOf(false) }
+    var installDecision by remember(pending.promptRevision) { mutableStateOf<Boolean?>(null) }
+    var removalDecision by remember(removal.promptRevision) { mutableStateOf<Boolean?>(null) }
     var setupRequests by remember { mutableIntStateOf(0) }
 
     // The QML opened the setup dialog 1 ms later (a restarted Timer), at startup too when pending.
@@ -38,18 +39,12 @@ internal fun PluginDialogs(host: PageHost) {
     }
     LaunchedEffect(Unit) { if (bridge.plugins.state.value.sourceSetupPending) setupRequests++ }
     OnEvent(setupRevision) { if (bridge.plugins.state.value.sourceSetupRevision > 0) setupRequests++ }
-    OnEvent(pending.promptRevision) {
-        if (bridge.plugins.state.value.pendingInstall.promptRevision > 0) warningShown = true
-    }
-    OnEvent(removal.promptRevision) {
-        if (bridge.plugins.state.value.pendingRemoval.promptRevision > 0) removalShown = true
-    }
 
     SourceSetupDialog(host, show = setupShown, onDismiss = { setupShown = false })
 
     MiuixDialog(
-        show = warningShown,
-        onDismissRequest = { warningShown = false },
+        show = pending.id.isNotEmpty() && !appPromptPending && installDecision == null,
+        onDismissRequest = {},
         title = bridge.text(if (pending.trusted) "plugin.install.trusted.title" else "plugin.install.untrusted.title"),
         icon = if (pending.trusted) "verified_user" else "warning",
         text = bridge.text("plugin.install.body", pending.name, pending.version, pending.id, pending.permissions) +
@@ -65,13 +60,20 @@ internal fun PluginDialogs(host: PageHost) {
         closeOnScrim = false,
         closeOnEscape = false,
         backPriority = BackPriority.Dialog,
-        onAccept = { bridge.plugins.confirmPendingPluginInstall() },
-        onReject = { bridge.plugins.cancelPendingPluginInstall() },
+        onAccept = { if (installDecision == null) installDecision = true },
+        onReject = { if (installDecision == null) installDecision = false },
+        onClosed = {
+            when (installDecision) {
+                true -> bridge.plugins.confirmPendingPluginInstall()
+                false -> bridge.plugins.cancelPendingPluginInstall()
+                null -> Unit
+            }
+        },
     )
 
     MiuixDialog(
-        show = removalShown,
-        onDismissRequest = { removalShown = false },
+        show = removal.name.isNotEmpty() && removalDecision == null,
+        onDismissRequest = {},
         title = bridge.text("plugin.remove.title"),
         icon = "delete",
         text = bridge.text("plugin.remove.body", removal.name),
@@ -80,7 +82,14 @@ internal fun PluginDialogs(host: PageHost) {
         closeOnScrim = false,
         closeOnEscape = false,
         backPriority = BackPriority.Dialog,
-        onAccept = { bridge.plugins.confirmSourcePluginRemoval() },
-        onReject = { bridge.plugins.cancelSourcePluginRemoval() },
+        onAccept = { if (removalDecision == null) removalDecision = true },
+        onReject = { if (removalDecision == null) removalDecision = false },
+        onClosed = {
+            when (removalDecision) {
+                true -> bridge.plugins.confirmSourcePluginRemoval()
+                false -> bridge.plugins.cancelSourcePluginRemoval()
+                null -> Unit
+            }
+        },
     )
 }
