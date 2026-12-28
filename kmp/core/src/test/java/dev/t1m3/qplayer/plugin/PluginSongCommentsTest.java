@@ -73,6 +73,9 @@ public final class PluginSongCommentsTest {
         assertEquals("songComments", ProviderCapability.SONG_COMMENTS.wireName());
         assertEquals(ProviderCapability.SONG_COMMENTS,
                 ProviderCapability.fromWireName("songComments"));
+        assertEquals("songCommentReplies", ProviderCapability.SONG_COMMENT_REPLIES.wireName());
+        assertEquals(ProviderCapability.SONG_COMMENT_REPLIES,
+                ProviderCapability.fromWireName("songCommentReplies"));
     }
 
     @Test
@@ -188,5 +191,31 @@ public final class PluginSongCommentsTest {
         assertEquals("http://127.0.0.1/5.jpg", root.images.get(4));
         assertEquals("http://127.0.0.1/9.jpg", root.images.get(8));
         assertFalse(root.images.contains("https://evil.example.com/blocked.jpg"));
+    }
+
+    @Test
+    public void parsesInlineRepliesAtDepthOneAndFiltersReplyAvatars() throws Exception {
+        Map<String, Object> grandChild = commentItem("r2", "Dave", "Nested too deep");
+        Map<String, Object> child = commentItem("r1", "Bob", "Inline reply");
+        child.put("avatarUrl", "https://evil.example.com/bad-avatar.jpg");
+        child.put("replies", Collections.singletonList(grandChild));
+
+        Map<String, Object> childAllowed = commentItem("r3", "Carol", "Allowed avatar reply");
+        childAllowed.put("avatarUrl", "http://127.0.0.1/carol.jpg");
+
+        Map<String, Object> parent = commentItem("c1", "Alice", "Root comment");
+        parent.put("replyCount", 5);
+        parent.put("replies", List.of(child, childAllowed));
+
+        SongCommentPage page = parseCommentPage(
+                Collections.singletonMap("items", Collections.singletonList(parent)),
+                Collections.singletonList("127.0.0.1"));
+
+        SongComment root = page.items.get(0);
+        assertEquals(5L, root.replyCount);
+        assertEquals(2, root.replies.size());
+        assertEquals("", root.replies.get(0).avatarUrl);
+        assertTrue(root.replies.get(0).replies.isEmpty());
+        assertEquals("http://127.0.0.1/carol.jpg", root.replies.get(1).avatarUrl);
     }
 }

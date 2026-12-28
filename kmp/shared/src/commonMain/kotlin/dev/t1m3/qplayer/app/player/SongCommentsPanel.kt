@@ -28,8 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +50,7 @@ import coil3.compose.AsyncImagePainter
 import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlayerBridge
 import dev.t1m3.qplayer.app.bridge.SongCommentItem
+import dev.t1m3.qplayer.app.bridge.SongCommentRepliesState
 import dev.t1m3.qplayer.app.components.ButtonType
 import dev.t1m3.qplayer.app.components.CoverImage
 import dev.t1m3.qplayer.app.components.GlyphIconButton
@@ -86,6 +90,7 @@ fun SongCommentsPanel(
 
     val listState = rememberLazyListState()
     val mediaId by bridge.playback.state.collectDerived { it.currentMediaId }
+    val expandedReplies = remember(mediaId, lyrics.songCommentsSort) { mutableStateMapOf<String, Boolean>() }
     var lightboxImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var lightboxIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(open, mediaId, lyrics.songCommentsSort) {
@@ -246,13 +251,19 @@ fun SongCommentsPanel(
                             itemsIndexed(
                                 lyrics.songComments,
                                 key = { idx, item -> "${idx}_${item.id}" },
-                            ) { _, item ->
+                            ) { idx, item ->
+                                val commentKey = item.id.ifEmpty { "idx_$idx" }
                                 SongCommentCard(
                                     bridge = bridge,
+                                    mediaId = mediaId,
                                     item = item,
-                                    onImageClick = { imgs, idx ->
+                                    commentKey = commentKey,
+                                    repliesSupported = lyrics.songCommentRepliesSupported,
+                                    repliesState = if (item.id.isNotEmpty()) lyrics.songCommentReplies[item.id] else null,
+                                    repliesExpandedMap = expandedReplies,
+                                    onImageClick = { imgs, imgIdx ->
                                         lightboxImages = imgs
-                                        lightboxIndex = idx
+                                        lightboxIndex = imgIdx
                                     },
                                 )
                             }
@@ -319,7 +330,12 @@ private fun SortPill(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SongCommentCard(
     bridge: PlayerBridge,
+    mediaId: String,
     item: SongCommentItem,
+    commentKey: String,
+    repliesSupported: Boolean,
+    repliesState: SongCommentRepliesState?,
+    repliesExpandedMap: MutableMap<String, Boolean>,
     onImageClick: (List<String>, Int) -> Unit,
 ) {
     val cardColor = MiuixTheme.colorScheme.surfaceContainer
@@ -419,7 +435,188 @@ private fun SongCommentCard(
                 )
             }
         }
+        val effectiveReplyCount = maxOf(
+            item.replyCount,
+            item.replies.size.toLong(),
+            repliesState?.totalCount ?: 0L,
+            repliesState?.items?.size?.toLong() ?: 0L,
+        )
+        val canShowReplies = effectiveReplyCount > 0L || (repliesState != null && (repliesState.loading || repliesState.error.isNotEmpty()))
+        if (canShowReplies) {
+            val expanded = repliesExpandedMap[commentKey] == true
+            val needsRemoteLoad = repliesSupported && item.id.isNotEmpty() && repliesState == null && (
+                item.replies.isEmpty() ||
+                    item.replyCount > item.replies.size ||
+                    item.replies.any { it.avatarUrl.isEmpty() }
+                )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Ui.radiusFull))
+                    .clickable {
+                        val next = !expanded
+                        repliesExpandedMap[commentKey] = next
+                        if (next && needsRemoteLoad) {
+                            bridge.lyrics.loadSongCommentReplies(item.id, append = false)
+                        }
+                    }
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BasicText(
+                    text = if (expanded) {
+                        bridge.text("lyric.comments.hideReplies")
+                    } else {
+                        bridge.text("lyric.comments.viewReplies", effectiveReplyCount.coerceAtLeast(1L))
+                    },
+                    style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                    maxLines = 1,
+                )
+                Glyph(
+                    name = if (expanded) "expand_less" else "expand_more",
+                    size = 16.dp,
+                    color = Ui.colors.accent,
+                )
+            }
+            if (expanded) {
+                val displayReplies = when {
+                    repliesState != null && repliesState.items.isNotEmpty() -> repliesState.items
+                    else -> item.replies
+                }
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(quoteColor, RoundedCornerShape(Ui.radiusSm))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    displayReplies.forEachIndexed { idx, reply ->
+                        val replyKey = reply.id.ifEmpty { "${commentKey}_r_$idx" }
+                        key(replyKey) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ProviderBoundAvatar(
+                                        bridge = bridge,
+                                        mediaId = mediaId,
+                                        avatarUrl = reply.avatarUrl,
+                                        size = 24.dp,
+                                        iconSize = 14.dp,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    BasicText(
+                                        text = if (reply.replyToAuthor.isNotEmpty()) {
+                                            "${reply.author} ${bridge.text("lyric.comments.replyPrefix")}${reply.replyToAuthor}"
+                                        } else {
+                                            reply.author
+                                        },
+                                        style = uiText(Ui.textCaption, bold = true, color = Ui.colors.textPrimary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                BasicText(
+                                    text = reply.content,
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textPrimary),
+                                )
+                            }
+                        }
+                    }
+                    when {
+                        repliesState?.loading == true -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                LoadingIndicator()
+                                BasicText(
+                                    text = bridge.text("lyric.comments.loading"),
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        repliesState?.error?.isNotEmpty() == true -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                BasicText(
+                                    text = repliesState.error.ifBlank { bridge.text("lyric.comments.repliesFailed") },
+                                    modifier = Modifier.weight(1f),
+                                    style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (item.id.isNotEmpty()) {
+                                    BasicText(
+                                        text = bridge.text("lyric.comments.retry"),
+                                        modifier = Modifier
+                                            .clickable {
+                                                bridge.lyrics.loadSongCommentReplies(item.id, append = repliesState.hasMore)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        displayReplies.isEmpty() -> {
+                            BasicText(
+                                text = bridge.text("lyric.comments.noReplies"),
+                                style = uiText(Ui.textCaption, color = Ui.colors.textSecondary),
+                                maxLines = 1,
+                            )
+                        }
+                        repliesState?.hasMore == true && item.id.isNotEmpty() -> {
+                            BasicText(
+                                text = bridge.text("lyric.comments.loadMoreReplies"),
+                                modifier = Modifier
+                                    .clickable {
+                                        bridge.lyrics.loadSongCommentReplies(item.id, append = true)
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                style = uiText(Ui.textCaption, bold = true, color = Ui.colors.accent),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+/**
+ * Resolves a reply avatar strictly through the owning song provider's host resource boundary
+ * so Coil only reads local cached files rather than issuing unrestricted network requests.
+ */
+@Composable
+private fun ProviderBoundAvatar(
+    bridge: PlayerBridge,
+    mediaId: String,
+    avatarUrl: String,
+    size: Dp,
+    iconSize: Dp,
+) {
+    val resolvedPath by produceState(initialValue = "", bridge, mediaId, avatarUrl) {
+        value = if (mediaId.isNotEmpty() && avatarUrl.isNotEmpty()) {
+            bridge.lyrics.resolveCommentAvatar(mediaId, avatarUrl)
+        } else {
+            ""
+        }
+    }
+    CoverImage(
+        source = resolvedPath.ifEmpty { null },
+        modifier = Modifier.size(size),
+        radius = size / 2,
+        icon = "person",
+        iconSize = iconSize,
+        crop = true,
+    )
 }
 
 @Composable

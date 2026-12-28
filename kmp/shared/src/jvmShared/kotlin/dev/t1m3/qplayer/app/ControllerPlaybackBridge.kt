@@ -8,6 +8,8 @@ import dev.t1m3.qplayer.app.bridge.LyricsState
 import dev.t1m3.qplayer.app.bridge.PlaybackBridge
 import dev.t1m3.qplayer.app.bridge.PlaybackState
 import dev.t1m3.qplayer.app.bridge.SongCommentItem
+import dev.t1m3.qplayer.app.bridge.SongCommentRepliesState
+import dev.t1m3.qplayer.bridge.PlayerController
 import dev.t1m3.qplayer.lyric.LyricLine
 import dev.t1m3.qplayer.lyric.LyricConfig
 import dev.t1m3.qplayer.lyric.LyricMotion
@@ -16,9 +18,11 @@ import dev.t1m3.qplayer.lyric.LyricTimeline
 import dev.t1m3.qplayer.media.SongComment
 import dev.t1m3.qplayer.model.Track
 import dev.t1m3.qplayer.lyric.tempera.TemperaFrame
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.future.await
 
 /** [PlaybackBridge] over the controller's now-playing, transport, queue and volume state. */
 internal class ControllerPlaybackBridge(private val core: ControllerBridge) : PlaybackBridge {
@@ -110,6 +114,8 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override val state: StateFlow<LyricsState> = mutable.asStateFlow()
     private val lines = ListMapper(LyricLine::toRow)
     private val comments = ListMapper(SongComment::toItem)
+    private var lastRepliesSource: Map<String, PlayerController.SongCommentRepliesBucket>? = null
+    private var lastRepliesMapped: Map<String, SongCommentRepliesState> = emptyMap()
     private val mutableTimeline = MutableStateFlow<LyricRenderTimeline?>(null)
     val renderTimeline: StateFlow<LyricRenderTimeline?> = mutableTimeline.asStateFlow()
     private val mutableClock = MutableStateFlow(LyricRenderClock())
@@ -137,6 +143,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             lyricOffsetPanelOpen = c.lyricOffsetPanelOpen.peek() == true,
             temperaOpen = temperaOpen,
             songCommentsSupported = c.songCommentsSupported.peek() == true,
+            songCommentRepliesSupported = c.songCommentRepliesSupported.peek() == true,
             songCommentsPanelOpen = c.songCommentsPanelOpen.peek() == true,
             songCommentsLoading = c.songCommentsLoading.peek() == true,
             songCommentsLoadingMore = c.songCommentsLoadingMore.peek() == true,
@@ -146,7 +153,34 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             songCommentsTotal = c.songCommentsTotal.peek() ?: -1L,
             songCommentsHasMore = c.songCommentsHasMore.peek() == true,
             songComments = comments.map(c.songComments.peek()),
+            songCommentReplies = mapReplies(c.songCommentReplies.peek()),
         )
+    }
+
+    private fun mapReplies(
+        source: Map<String, PlayerController.SongCommentRepliesBucket>?,
+    ): Map<String, SongCommentRepliesState> {
+        if (source === lastRepliesSource) return lastRepliesMapped
+        lastRepliesSource = source
+        lastRepliesMapped = if (source.isNullOrEmpty()) {
+            emptyMap()
+        } else {
+            buildMap(source.size) {
+                for ((commentId, bucket) in source) {
+                    put(
+                        commentId,
+                        SongCommentRepliesState(
+                            items = bucket.items.map { it.toItem() },
+                            totalCount = bucket.totalCount,
+                            hasMore = bucket.hasMore,
+                            loading = bucket.loading,
+                            error = bucket.error.orEmpty(),
+                        ),
+                    )
+                }
+            }
+        }
+        return lastRepliesMapped
     }
 
     private fun publishRenderState(raw: List<LyricLine>?, open: Boolean) {
@@ -205,4 +239,17 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
     override fun setSongCommentsSort(sort: String) = core.act { c.setSongCommentsSort(sort) }
     override fun reloadSongComments() = core.act { c.reloadSongComments() }
     override fun loadMoreSongComments() = core.act { c.loadMoreSongComments() }
+    override fun loadSongCommentReplies(commentId: String, append: Boolean) =
+        core.act { c.loadSongCommentReplies(commentId, append) }
+
+    override suspend fun resolveCommentAvatar(mediaId: String, avatarUrl: String): String {
+        if (mediaId.isBlank() || avatarUrl.isBlank()) return ""
+        return try {
+            c.fetchSongCommentAvatar(mediaId, avatarUrl).await().orEmpty()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            ""
+        }
+    }
 }

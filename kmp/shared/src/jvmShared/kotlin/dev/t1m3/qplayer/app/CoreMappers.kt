@@ -325,6 +325,8 @@ internal fun SongComment.toItem(): SongCommentItem = SongCommentItem(
     ipLocation = ipLocation.orEmpty(),
     replyToAuthor = replyToAuthor.orEmpty(),
     replyToContent = replyToContent.orEmpty(),
+    replyCount = replyCount,
+    replies = replies.map { it.toItem() },
     images = images.toList(),
 )
 
