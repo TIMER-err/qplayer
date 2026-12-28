@@ -29,6 +29,7 @@ private const val HIDDEN_COVER_WARMUP_MS = 300L
 @Composable
 internal fun LyricFluidBackdrop(
     cover: ByteArray?,
+    coverLoading: Boolean,
     trackKey: String,
     style: Int,
     staticMode: Boolean,
@@ -44,7 +45,8 @@ internal fun LyricFluidBackdrop(
     val visible by rememberUpdatedState(active)
     val animate by rememberUpdatedState(active && !staticMode)
     val decoder = remember { Dispatchers.Default.limitedParallelism(1) }
-    LaunchedEffect(cover, trackKey) {
+    LaunchedEffect(cover, coverLoading, trackKey) {
+        if (coverLoading) return@LaunchedEffect
         val art = cover?.takeIf { it.isNotEmpty() }?.let { encoded ->
             // Warm the settled track, not every intermediate track while the page is closed.
             // Opening the page wakes the same request immediately.

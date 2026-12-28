@@ -41,6 +41,7 @@ internal fun LyricFluidRuntime(
     saturation: Float,
     modifier: Modifier,
     active: Boolean,
+    nativeResolutionMesh: Boolean = false,
 ) {
     val painter = remember(style) { FluidRuntimePainter(style) }
     DisposableEffect(painter) { onDispose { painter.close() } }
@@ -53,10 +54,9 @@ internal fun LyricFluidRuntime(
     if (!active) return
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val layer = if (staticMode) null else rememberGraphicsLayer().apply {
-        compositingStrategy = CompositingStrategy.Offscreen
-    }
-    val frameCache = remember { FluidFrameCache() }
+    val layer = if (staticMode || nativeResolutionMesh && style == FLUID_MESH) null
+    else rememberGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
+    val frameCache = if (layer == null) null else remember { FluidFrameCache() }
     Box(modifier.graphicsLayer().drawWithCache {
         val filter = if (saturation == 1f) null else ColorFilter.colorMatrix(ColorMatrix().apply {
             setToSaturation(saturation)
@@ -73,7 +73,7 @@ internal fun LyricFluidRuntime(
                 val fraction = if (staticMode) 1f else artwork.fraction(style, now)
                 val previous = artwork.previous.takeIf { !staticMode && (style == FLUID_MESH || fraction < 1f) }
                 val time = now / 1_000_000_000f
-                if (layer == null) {
+                if (layer == null || frameCache == null) {
                     drawIntoCanvas {
                         painter.draw(it, size.width, size.height, artwork.current, previous,
                             time, state.bend, fraction, filter)
@@ -171,9 +171,10 @@ private class FluidRuntimePainter(private val style: Int) {
         val ready = textures
         val next = ready.find(cover)
         val old = ready.find(oldCover)
-        if (cover != null && next == null && old != null) {
-            if (style == FLUID_MESH) solid(canvas, w, h, 1f)
-            shaderLayer(program, canvas, w, h, old, null, time, bend, 1f, filter)
+        if (cover != null && next == null) {
+            val lastReady = old ?: ready.current ?: ready.previous
+            if (style == FLUID_MESH || lastReady == null) solid(canvas, w, h, 1f)
+            if (lastReady != null) shaderLayer(program, canvas, w, h, lastReady, null, time, bend, 1f, filter)
         } else if (next == null) {
             if (old != null) {
                 if (style == FLUID_MESH) solid(canvas, w, h, 1f)

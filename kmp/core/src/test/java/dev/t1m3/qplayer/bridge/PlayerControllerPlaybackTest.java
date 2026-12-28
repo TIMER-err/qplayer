@@ -83,9 +83,13 @@ public class PlayerControllerPlaybackTest {
             java.util.concurrent.ExecutorService io =
                     (java.util.concurrent.ExecutorService) field.get(controller);
             for (int i = 0; i < tracks.length; i++) {
-                controller.playQueueIndex(i);
+                synchronized (ControllerLock.MONITOR) {
+                    controller.playQueueIndex(i);
+                    assertTrue(controller.coverLoading.peek());
+                }
                 io.submit(() -> { }).get(3, java.util.concurrent.TimeUnit.SECONDS);
                 controller.pump();
+                assertFalse(controller.coverLoading.peek());
                 assertEquals(i + 1, controller.coverBytes.peek()[0]);
                 assertEquals("system media controls still receive current artwork", i + 1,
                         controller.playbackSnapshot().track().artwork().openStream().read());
@@ -94,6 +98,16 @@ public class PlayerControllerPlaybackTest {
                             track.coverBytes);
                 }
             }
+            Track withoutCover = localTrack(base.resolve("no-cover.wav").toString(), "No cover");
+            setQueue(controller, 0, withoutCover);
+            synchronized (ControllerLock.MONITOR) {
+                controller.playQueueIndex(0);
+                assertTrue(controller.coverLoading.peek());
+            }
+            io.submit(() -> { }).get(3, java.util.concurrent.TimeUnit.SECONDS);
+            controller.pump();
+            assertFalse(controller.coverLoading.peek());
+            org.junit.Assert.assertNull(controller.coverBytes.peek());
         } finally {
             if (controller != null) lifecycle.close(controller);
             AppDirs.setBase(oldBase);

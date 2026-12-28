@@ -471,6 +471,7 @@ public final class PlayerController {
     /** Cover image bytes of the current track (local embedded or downloaded),
      *  for the host-drawn fluid lyric backdrop. Null until available. */
     public final Property<byte[]> coverBytes = new Property<>(null);
+    public final Property<Boolean> coverLoading = new Property<>(false);
     /** Material You seed color ("#rrggbb") derived from the current cover, or ""
      *  when none. The theme uses it as the seed while Monet is enabled. */
     public final Property<String> coverSeed = new Property<>("");
@@ -6696,6 +6697,7 @@ public final class PlayerController {
      * cannot do that job).
      */
     private void updateCover(Track t, long revision) {
+        coverLoading.set(true);
         ioWorker.submit(() -> updateCoverOnIo(t, revision));
     }
 
@@ -6711,9 +6713,11 @@ public final class PlayerController {
             Logger.warn("cached cover read failed: {}", safeMessage(error));
         }
         scheduleFastMonet(track, revision);
-        if (track.source != Track.Source.PLUGIN) return;
-        String url = trackCoverUrl(track, "1024");
-        if (url.isEmpty()) return;
+        String url = track.source == Track.Source.PLUGIN ? trackCoverUrl(track, "1024") : "";
+        if (url.isEmpty()) {
+            finishCoverLoad(track, revision);
+            return;
+        }
         String provider = providerOf(track);
         pluginHostApi
                 .fetchReturnedBytes(
@@ -6725,6 +6729,7 @@ public final class PlayerController {
                                         "plugin {} cover fetch failed: {}",
                                         provider,
                                         error != null ? safeMessage(error) : "empty response");
+                                finishCoverLoad(track, revision);
                                 return;
                             }
                             String path = diskCache.imagePath(url);
@@ -6732,6 +6737,14 @@ public final class PlayerController {
                             publishArtwork(track, data, path, revision);
                         },
                         ioWorker);
+    }
+
+    private void finishCoverLoad(Track track, long revision) {
+        onMain(() -> {
+            if (coverRevision.get() != revision || !isCurrentTrack(track)) return;
+            coverLoading.set(false);
+            notifyPlayback();
+        });
     }
 
     private void publishArtwork(Track track, byte[] data, String path, long revision) {
@@ -6771,6 +6784,7 @@ public final class PlayerController {
     private void applyCover(byte[] data, long revision) {
         if (coverRevision.get() != revision) return;
         coverBytes.set(data);
+        coverLoading.set(false);
         // No cover yet (a netease track's art is still downloading): keep the previous
         // seed so the theme doesn't flash back to the default purple between songs. The
         // new cover's seed replaces it directly once extracted.

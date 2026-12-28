@@ -20,6 +20,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ val ClaudeLyricScene = LyricScene(
                     }
                     LyricFluidBackdrop(
                         cover = playback.cover,
+                        coverLoading = playback.coverLoading,
                         trackKey = trackKey,
                         style = settings.int(SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_STYLE_MESH_GRADIENT),
                         staticMode = settings.int(SettingsCatalog.BG_MODE_KEY) == 1,
@@ -262,16 +264,16 @@ private fun ClaudeStage(
         planClaudeTimeline(rows, playback.durationMs, track.hashCode(), breakLabel)
     }
     val cues = captionTimeline.main
-    val ms = remember { mutableLongStateOf(bridge.lyricRenderClock.value.positionAt(System.nanoTime())) }
-    val offset = lyrics.lyricOffsetMs
-    LaunchedEffect(bridge, offset, captionTimeline) {
+    val playbackMs = remember(bridge) {
+        mutableLongStateOf(bridge.lyricRenderClock.value.positionAt(System.nanoTime()))
+    }
+    val ms = rememberCaptionPosition(playbackMs, lyrics.lyricOffsetMs)
+    LaunchedEffect(bridge, captionTimeline) {
         bridge.lyricRenderClock.collectLatest { clock ->
-            ms.longValue = clock.positionAt(System.nanoTime()) - offset
+            playbackMs.longValue = clock.positionAt(System.nanoTime())
             if (!clock.running || (cues.isEmpty() && captionTimeline.backing.isEmpty())) return@collectLatest
             while (true) {
-                withFrameNanos { now ->
-                    ms.longValue = clock.positionAt(now) - offset
-                }
+                withFrameNanos { now -> playbackMs.longValue = clock.positionAt(now) }
             }
         }
     }
@@ -330,6 +332,16 @@ private fun ClaudeStage(
                         .padding(top = sideTopInset, end = sideHorizInset),
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun rememberCaptionPosition(playbackMs: LongState, offsetMs: Int): LongState {
+    val offset by rememberUpdatedState(offsetMs)
+    return remember(playbackMs) {
+        object : LongState {
+            override val longValue: Long get() = playbackMs.longValue - offset
         }
     }
 }

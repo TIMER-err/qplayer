@@ -76,7 +76,7 @@ internal class FluidGlesRenderer(window: Surface) {
         updateCovers(frame.artwork.current, previousCover)
         val next = current
         val old = previous
-        val scaled = !frame.staticMode && (next != null || old != null)
+        val scaled = frame.style != FLUID_MESH && !frame.staticMode && (next != null || old != null)
         val renderWidth = if (scaled) (width + 1) / 2 else width
         val renderHeight = if (scaled) (height + 1) / 2 else height
         if (scaled) bindTarget(renderWidth, renderHeight)

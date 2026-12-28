@@ -1,7 +1,9 @@
 package dev.t1m3.qplayer.app.player.lyrics
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
@@ -18,6 +20,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClaudeCaptionTest {
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    @Test
+    fun usesSavedOffsetOnTheFirstCaptionFrameAndUpdatesWhilePaused() {
+        val playback = mutableLongStateOf(2_000L)
+        val offset = mutableIntStateOf(500)
+        val row = LyricRow(1_900L, "The test light is on", "", endMs = 2_500L)
+        val timeline = planClaudeTimeline(listOf(row), 3_000L, seed = 1, breakLabel = "")
+        var shown: String? = null
+
+        val scene = ImageComposeScene(1, 1) {
+            val position = rememberCaptionPosition(playback, offset.intValue)
+            val caption = timeline.main.captionAt(position.longValue)?.text
+            SideEffect { shown = caption }
+        }
+        try {
+            scene.render(1L).close()
+            assertNull(shown)
+
+            offset.intValue = -100
+            scene.render(2L).close()
+            assertEquals(row.text, shown)
+
+            offset.intValue = 500
+            scene.render(3L).close()
+            assertNull(shown)
+        } finally {
+            scene.close()
+        }
+    }
 
     @Test
     fun detectsExtensiveIntroCreditsAndProducerLinesAsMontageLabel() {

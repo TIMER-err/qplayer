@@ -46,6 +46,7 @@ data class PlaybackState(
     val coverPath: String = "",
     val coverUrl: String = "",
     val cover: ByteArray? = null,
+    val coverLoading: Boolean = false,
     val volume: Float = 0.8f,
     val playMode: Int = PlayMode.LIST_LOOP,
     val currentLiked: Boolean = false,

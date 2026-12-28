@@ -40,6 +40,7 @@ private fun JvmLyricBackdrop(playback: PlaybackState, bridge: ControllerBridge, 
     val trackKey = remember(playback.title, playback.coverUrl) { "${playback.title}|${playback.coverUrl}" }
     LyricFluidBackdrop(
         cover = playback.cover,
+        coverLoading = playback.coverLoading,
         trackKey = trackKey,
         style = settings.int(SettingsCatalog.BG_STYLE_KEY, SettingsCatalog.BG_STYLE_MESH_GRADIENT),
         staticMode = settings.int(SettingsCatalog.BG_MODE_KEY) == 1,

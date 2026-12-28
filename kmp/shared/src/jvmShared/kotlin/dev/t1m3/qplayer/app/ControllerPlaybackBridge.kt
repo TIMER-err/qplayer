@@ -48,6 +48,7 @@ internal class ControllerPlaybackBridge(private val core: ControllerBridge) : Pl
             coverPath = c.coverPath.peek().orEmpty(),
             coverUrl = c.coverUrl.peek().orEmpty(),
             cover = c.coverBytes.peek(),
+            coverLoading = c.coverLoading.peek() == true,
             volume = c.volume.peek() ?: 0.8f,
             playMode = c.playMode.peek() ?: 0,
             currentLiked = c.currentLiked.peek() == true,

@@ -25,8 +25,11 @@ internal actual fun PlatformLyricFluidBackdrop(
     state: LyricFluidState, style: Int, staticMode: Boolean, saturation: Float, modifier: Modifier,
     active: Boolean,
 ) {
-    if (isRuntimeShaderSupported()) LyricFluidRuntime(state, style, staticMode, saturation, modifier, active)
-    else if (active) LegacyLyricFluidBackdrop(state, style, staticMode, saturation, modifier)
+    if (isRuntimeShaderSupported()) {
+        LyricFluidRuntime(state, style, staticMode, saturation, modifier, active, nativeResolutionMesh = true)
+    } else if (active) {
+        LegacyLyricFluidBackdrop(state, style, staticMode, saturation, modifier)
+    }
 }
 
 internal actual fun decodeFluidThumbnail(encoded: ByteArray): IntArray? {
