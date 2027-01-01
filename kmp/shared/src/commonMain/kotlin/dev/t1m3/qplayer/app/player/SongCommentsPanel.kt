@@ -1,10 +1,13 @@
 package dev.t1m3.qplayer.app.player
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,17 +34,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import dev.t1m3.qplayer.app.bridge.LyricsState
@@ -284,6 +303,7 @@ fun SongCommentsPanel(
             }
         }
         CommentImageLightboxHost(
+            bridge = bridge,
             images = lightboxImages,
             index = lightboxIndex,
             topPad = topPad,
@@ -483,6 +503,7 @@ private fun CommentImageGrid(
 
 @Composable
 private fun CommentImageLightboxHost(
+    bridge: PlayerBridge,
     images: List<String>,
     index: Int,
     topPad: Dp,
@@ -512,6 +533,7 @@ private fun CommentImageLightboxHost(
     if (activeImages.isEmpty() || (!open && !visible)) return
 
     CommentImageLightbox(
+        bridge = bridge,
         images = activeImages,
         index = activeIndex,
         progress = { kState.value },
@@ -522,8 +544,71 @@ private fun CommentImageLightboxHost(
     )
 }
 
+private const val LightboxMinScale = 1f
+private const val LightboxMaxScale = 5f
+private const val LightboxDoubleTapScale = 2.5f
+private const val LightboxZoomStep = 0.5f
+
+/**
+ * Clamp pan [offset] against the actual [ContentScale.Fit] rendered image bounds inside
+ * [containerSize], rather than the container itself, so narrow or short images cannot be
+ * dragged out of the viewport.
+ */
+internal fun clampLightboxOffset(
+    offset: Offset,
+    scale: Float,
+    containerSize: IntSize,
+    intrinsicSize: Size,
+): Offset {
+    if (scale <= LightboxMinScale + 0.001f || containerSize.width <= 0 || containerSize.height <= 0) {
+        return Offset.Zero
+    }
+    if (!intrinsicSize.isSpecified || intrinsicSize.width <= 0f || intrinsicSize.height <= 0f) {
+        return Offset.Zero
+    }
+    val cw = containerSize.width.toFloat()
+    val ch = containerSize.height.toFloat()
+    val fit = minOf(cw / intrinsicSize.width, ch / intrinsicSize.height)
+    val fittedW = intrinsicSize.width * fit
+    val fittedH = intrinsicSize.height * fit
+    val maxX = ((fittedW * scale - cw) / 2f).coerceAtLeast(0f)
+    val maxY = ((fittedH * scale - ch) / 2f).coerceAtLeast(0f)
+    return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY),
+    )
+}
+
+/** Target (scale, offset) when double-tapping [tapOffset] in [containerSize]. */
+internal fun computeLightboxDoubleTapTarget(
+    currentScale: Float,
+    tapOffset: Offset,
+    containerSize: IntSize,
+    intrinsicSize: Size,
+): Pair<Float, Offset> {
+    if (currentScale > LightboxMinScale + 0.01f) {
+        return LightboxMinScale to Offset.Zero
+    }
+    val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+    val rawOffset = (center - tapOffset) * (LightboxDoubleTapScale - LightboxMinScale)
+    val clamped = clampLightboxOffset(rawOffset, LightboxDoubleTapScale, containerSize, intrinsicSize)
+    return LightboxDoubleTapScale to clamped
+}
+
+private fun resolvedIntrinsicSize(state: AsyncImagePainter.State): Size {
+    val success = state as? AsyncImagePainter.State.Success ?: return Size.Unspecified
+    val painterSize = success.painter.intrinsicSize
+    if (painterSize.isSpecified && painterSize.width > 0f && painterSize.height > 0f) {
+        return painterSize
+    }
+    val w = success.result.image.width
+    val h = success.result.image.height
+    return if (w > 0 && h > 0) Size(w.toFloat(), h.toFloat()) else Size.Unspecified
+}
+
 @Composable
 private fun CommentImageLightbox(
+    bridge: PlayerBridge,
     images: List<String>,
     index: Int,
     progress: () -> Float,
@@ -535,6 +620,52 @@ private fun CommentImageLightbox(
     val safeIndex = index.coerceIn(0, (images.size - 1).coerceAtLeast(0))
     val currentUrl = images.getOrNull(safeIndex).orEmpty()
     var imageState by remember(currentUrl) { mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val intrinsicSize = remember(imageState) { resolvedIntrinsicSize(imageState) }
+    val imageLoaded = imageState is AsyncImagePainter.State.Success && intrinsicSize.isSpecified
+
+    val scaleAnim = remember(currentUrl) { Animatable(LightboxMinScale) }
+    val offsetXAnim = remember(currentUrl) { Animatable(0f) }
+    val offsetYAnim = remember(currentUrl) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var zoomAnimJob by remember(currentUrl) { mutableStateOf<Job?>(null) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+    fun animateZoomTo(targetScale: Float, targetOffset: Offset, durationMs: Int = Ui.motionBase) {
+        val currentIntrinsic = resolvedIntrinsicSize(imageState)
+        val clampedScale = targetScale.coerceIn(LightboxMinScale, LightboxMaxScale)
+        val clampedOffset = clampLightboxOffset(targetOffset, clampedScale, containerSize, currentIntrinsic)
+        zoomAnimJob?.cancel()
+        zoomAnimJob = scope.launch {
+            val spec = tween<Float>(durationMillis = durationMs, easing = Ui.easeEnter)
+            launch { scaleAnim.animateTo(clampedScale, spec) }
+            launch { offsetXAnim.animateTo(clampedOffset.x, spec) }
+            launch { offsetYAnim.animateTo(clampedOffset.y, spec) }
+        }
+    }
+
+    fun stepZoom(delta: Float) {
+        if (!imageLoaded) return
+        val curScale = scaleAnim.value
+        val nextScale = (curScale + delta).coerceIn(LightboxMinScale, LightboxMaxScale)
+        val ratio = if (curScale > 0f) nextScale / curScale else 1f
+        val scaledOffset = if (nextScale <= LightboxMinScale + 0.001f) {
+            Offset.Zero
+        } else {
+            Offset(offsetXAnim.value * ratio, offsetYAnim.value * ratio)
+        }
+        animateZoomTo(nextScale, scaledOffset, durationMs = Ui.motionFast)
+    }
+
+    // Re-clamp pan offset whenever the viewport or decoded image dimensions change.
+    LaunchedEffect(containerSize, intrinsicSize) {
+        val curOffset = Offset(offsetXAnim.value, offsetYAnim.value)
+        val clamped = clampLightboxOffset(curOffset, scaleAnim.value, containerSize, intrinsicSize)
+        if (clamped != curOffset) {
+            offsetXAnim.snapTo(clamped.x)
+            offsetYAnim.snapTo(clamped.y)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -563,14 +694,71 @@ private fun CommentImageLightbox(
                     start = 16.dp,
                     end = 16.dp,
                     top = topPad + 56.dp,
-                    bottom = bottomInset + 56.dp,
-                ),
+                    bottom = bottomInset + 64.dp,
+                )
+                .clipToBounds()
+                .onSizeChanged { containerSize = it }
+                .pointerInput(currentUrl) {
+                    detectTapGestures(
+                        onTap = {
+                            if (scaleAnim.value <= LightboxMinScale + 0.01f) latestOnDismiss()
+                        },
+                        onDoubleTap = { tapOffset ->
+                            val sizeNow = resolvedIntrinsicSize(imageState)
+                            if (imageState !is AsyncImagePainter.State.Success || !sizeNow.isSpecified) {
+                                return@detectTapGestures
+                            }
+                            val (nextScale, nextOffset) = computeLightboxDoubleTapTarget(
+                                currentScale = scaleAnim.value,
+                                tapOffset = tapOffset,
+                                containerSize = containerSize,
+                                intrinsicSize = sizeNow,
+                            )
+                            animateZoomTo(nextScale, nextOffset, durationMs = Ui.motionBase)
+                        },
+                    )
+                }
+                .pointerInput(currentUrl) {
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val sizeNow = resolvedIntrinsicSize(imageState)
+                        if (imageState !is AsyncImagePainter.State.Success || !sizeNow.isSpecified) {
+                            return@detectTransformGestures
+                        }
+                        val oldScale = scaleAnim.value
+                        val nextScale = (oldScale * zoom).coerceIn(LightboxMinScale, LightboxMaxScale)
+                        if (nextScale > LightboxMinScale + 0.001f || oldScale > LightboxMinScale + 0.001f) {
+                            zoomAnimJob?.cancel()
+                            val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
+                            val ratio = if (oldScale > 0f) nextScale / oldScale else 1f
+                            val focal = centroid - center
+                            val rawOffset = if (nextScale <= LightboxMinScale + 0.001f) {
+                                Offset.Zero
+                            } else {
+                                Offset(offsetXAnim.value, offsetYAnim.value) * ratio +
+                                    focal * (1f - ratio) + pan
+                            }
+                            val clamped = clampLightboxOffset(rawOffset, nextScale, containerSize, sizeNow)
+                            scope.launch {
+                                scaleAnim.snapTo(nextScale)
+                                offsetXAnim.snapTo(clamped.x)
+                                offsetYAnim.snapTo(clamped.y)
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(
                 model = currentUrl,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scaleAnim.value
+                        scaleY = scaleAnim.value
+                        translationX = offsetXAnim.value
+                        translationY = offsetYAnim.value
+                    },
                 contentScale = ContentScale.Fit,
                 onState = { imageState = it },
             )
@@ -649,6 +837,66 @@ private fun CommentImageLightbox(
                     contentColor = Color.White,
                 )
             }
+        }
+
+        val currentScale = scaleAnim.value
+        val canZoomOut = imageLoaded && currentScale > LightboxMinScale + 0.01f
+        val canZoomIn = imageLoaded && currentScale < LightboxMaxScale - 0.01f
+        val zoomOutLabel = bridge.text("lyric.comments.zoomOut")
+        val zoomInLabel = bridge.text("lyric.comments.zoomIn")
+        val zoomResetLabel = bridge.text("lyric.comments.zoomReset")
+        val zoomPercent = "${(currentScale * 100f).roundToInt()}%"
+        val zoomPillShape = RoundedCornerShape(Ui.radiusFull)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomInset + 16.dp)
+                .background(Color.Black.copy(alpha = 0.55f), zoomPillShape)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            GlyphIconButton(
+                icon = "remove",
+                onClick = { stepZoom(-LightboxZoomStep) },
+                modifier = Modifier.semantics { contentDescription = zoomOutLabel },
+                enabled = canZoomOut,
+                width = 32.dp,
+                height = 32.dp,
+                iconSize = 18.dp,
+                containerColor = Color.Transparent,
+                contentColor = if (canZoomOut) Color.White else Color.White.copy(alpha = 0.4f),
+            )
+            Box(
+                modifier = Modifier
+                    .clip(zoomPillShape)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "$zoomResetLabel ($zoomPercent)"
+                    }
+                    .clickable(enabled = canZoomOut) {
+                        animateZoomTo(LightboxMinScale, Offset.Zero, durationMs = Ui.motionFast)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = zoomPercent,
+                    style = uiText(Ui.textCaption, bold = true, color = Color.White),
+                    maxLines = 1,
+                )
+            }
+            GlyphIconButton(
+                icon = "add",
+                onClick = { stepZoom(LightboxZoomStep) },
+                modifier = Modifier.semantics { contentDescription = zoomInLabel },
+                enabled = canZoomIn,
+                width = 32.dp,
+                height = 32.dp,
+                iconSize = 18.dp,
+                containerColor = Color.Transparent,
+                contentColor = if (canZoomIn) Color.White else Color.White.copy(alpha = 0.4f),
+            )
         }
     }
 }
