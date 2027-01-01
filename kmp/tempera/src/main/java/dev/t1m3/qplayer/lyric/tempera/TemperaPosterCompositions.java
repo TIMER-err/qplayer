@@ -98,15 +98,19 @@ public final class TemperaPosterCompositions {
         float bleed = ctx.bleed;
         float apex = (float) (height * (0.24 + TemperaRandom.hash01(ctx.seed, 3, 71) * 0.14));
         float thickness = height * 0.2f;
-        // 注意：顶点两侧各有一段跑到画框外，所以数组里出现了重复的角点。
-        float[] chevron = {
+        // 排线裁剪器只接受凸多边形，所以把 V 形折带拆成左右两条凸三角臂。
+        float[] leftArm = {
                 -bleed, height + bleed,
                 width * 0.5f, apex,
-                width + bleed, height + bleed,
+                width * 0.5f, apex + thickness,
+        };
+        float[] rightArm = {
+                width * 0.5f, apex,
                 width + bleed, height + bleed,
                 width * 0.5f, apex + thickness,
-                -bleed, height + bleed,
         };
+        TemperaHatch.HatchSpec hatchSpec = TemperaHatch.buildHatchSpec(ctx.seed, 73)
+                .withAngle((float) (-Math.PI / 4));
         ctx.add(TemperaShapes.drawPolygonFill(
                 TemperaHatch.rectPolygon(-bleed, -bleed, width + bleed * 2, height + bleed * 2),
                 palette.tone1, 0.9f, ctx.gradient),
@@ -115,9 +119,9 @@ public final class TemperaPosterCompositions {
                 new float[]{-bleed, height + bleed, width * 0.5f, apex, width + bleed, height + bleed},
                 palette.tone4, 0.94f, ctx.gradient),
                 TemperaBlocks.BlockOptions.of().delay(0.05f).span(0.55f).enterDY(height * 0.3f));
-        ctx.add(TemperaShapes.drawHatchFill(chevron,
-                TemperaHatch.buildHatchSpec(ctx.seed, 73).withAngle((float) (-Math.PI / 4)),
-                palette.paper, 0.35f),
+        ctx.add(TemperaShapes.drawHatchFill(leftArm, hatchSpec, palette.paper, 0.35f),
+                TemperaBlocks.BlockOptions.of().delay(0.1f).span(0.55f).grow());
+        ctx.add(TemperaShapes.drawHatchFill(rightArm, hatchSpec, palette.paper, 0.35f),
                 TemperaBlocks.BlockOptions.of().delay(0.1f).span(0.55f).grow());
         ctx.add(TemperaShapes.drawPolyline(
                 new float[]{-bleed, height * 0.9f, width * 0.5f, apex - thickness * 0.4f, width + bleed, height * 0.9f},

@@ -74,8 +74,7 @@ public final class TemperaPageRenderer {
 
     public void setTuning(TemperaTuning tuning) {
         if (tuning == null || tuning == this.tuning) return;
-        boolean rebuild = (this.tuning.colorMode != null
-                    && !this.tuning.colorMode.equals(tuning.colorMode))
+        boolean rebuild = !java.util.Objects.equals(this.tuning.colorMode, tuning.colorMode)
                 || this.tuning.textureResolution != tuning.textureResolution
                 || this.tuning.glyphSettleStretch != tuning.glyphSettleStretch
                 || this.tuning.showBlocks != tuning.showBlocks
@@ -83,7 +82,9 @@ public final class TemperaPageRenderer {
                 || this.tuning.textInversion != tuning.textInversion
                 || this.tuning.enableTransitions != tuning.enableTransitions
                 || this.tuning.wholeLineLyrics != tuning.wholeLineLyrics
-                || this.tuning.layerImagesEnabled != tuning.layerImagesEnabled;
+                || this.tuning.layerImagesEnabled != tuning.layerImagesEnabled
+                || this.tuning.layerImageFrequency != tuning.layerImageFrequency
+                || this.tuning.layerImageDepth != tuning.layerImageDepth;
         this.tuning = tuning;
         if (theme != null) {
             this.palette = TemperaPalette.resolve(theme, tuning.colorMode, coverColors);
@@ -198,13 +199,16 @@ public final class TemperaPageRenderer {
         }
 
         TemperaTypes.Shot first = firstShot();
+        TemperaTypes.Shot last = lastShot();
         float introAlpha = first == null ? 1f : TemperaMotionEasing.easeInOut(
                 TemperaMotionEasing.clamp01((time - first.startTime) / shotHandoff(first)));
+        float outroAlpha = last == null ? 1f : 1f - TemperaMotionEasing.easeInOut(
+                TemperaMotionEasing.clamp01((time - last.endTime) / shotHandoff(last)));
+        float bookendAlpha = introAlpha * outroAlpha;
         if (showIdleCard(time)) {
-            float cardAlpha = first != null && time < first.startTime + shotHandoff(first)
-                    ? 1f - introAlpha : 1f;
-            // Sparse scenes do not cover the whole title card. Fade it out too,
-            // so its text cannot disappear abruptly at the end of the handoff.
+            float cardAlpha = 1f - bookendAlpha;
+            // Sparse scenes do not cover the whole title card. Fade it in/out
+            // smoothly at both ends so neither text nor scene pops abruptly.
             int cardSave = cardAlpha >= 0.999f ? canvas.save() : canvas.saveAlpha(0f, 0f, w, h, cardAlpha);
             idle.paint(canvas, palette, w, h, time, title, artist, tuning.textInversion);
             canvas.restoreToCount(cardSave);
@@ -229,6 +233,10 @@ public final class TemperaPageRenderer {
         TemperaTypes.Transition outgoing = program.paragraphs.get(paragraphIndex).transitionOut;
         boolean preRoll = transitionsEnabled && outgoing != null
                 && !"block-wipe".equals(outgoing.kind) && time >= outgoing.startTime;
+        if (preRoll && paragraphIndex + 1 < program.paragraphs.size()
+                && !sceneCache.containsKey(paragraphIndex + 1)) {
+            ensureScene(paragraphIndex + 1);
+        }
         float motion = tuning.glyphMotion * animationScale();
 
         for (Map.Entry<Integer, TemperaScene> entry : sceneCache.entrySet()) {
@@ -238,8 +246,9 @@ public final class TemperaPageRenderer {
             boolean isIncoming = preRoll && index == paragraphIndex + 1;
             // The paragraph lookup returns index 0 even before the song's first
             // lyric. Keep its frozen opening pose off the animated title card,
-            // then fade the whole scene in during the first shot's handoff.
-            boolean visible = (isActive || isIncoming) && introAlpha > 0f;
+            // then fade the whole scene in during the first shot's handoff (and
+            // symmetrically out during the outro handoff).
+            boolean visible = (isActive || isIncoming) && bookendAlpha > 0.001f;
             scene.visible = visible;
             // 到达的场景必须叠在它替换的那个之上；缓存的插入顺序说明不了段落顺序。
             scene.zIndex = index;
@@ -301,7 +310,7 @@ public final class TemperaPageRenderer {
             scene.sceneY = h / 2f + transition.y * h;
             scene.sceneScale = transition.scale;
             scene.sceneRotation = transition.rotation;
-            scene.sceneAlpha = transition.alpha * introAlpha;
+            scene.sceneAlpha = transition.alpha * bookendAlpha;
             scene.paint(canvas, time, tuning, tuning.textInversion);
 
             if (transition.wipe > 0.001f && transition.wipe < 1.999f) {
