@@ -86,9 +86,16 @@ public final class StorageFiles {
         if (parent != null) Files.createDirectories(parent);
         Path pending = pendingPath(target);
         try {
-            Files.write(pending, content);
-            // Credential writes must never expose their complete pending file with
-            // default umask permissions, even for the brief interval before rename.
+            // Credential writes must never expose their pending file with default umask
+            // permissions, even while bytes are being written before rename.
+            if (ownerOnly) {
+                Files.deleteIfExists(pending);
+                Files.createFile(pending);
+                restrictToOwner(pending);
+            }
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(pending.toFile())) {
+                out.write(content);
+            }
             if (ownerOnly) restrictToOwner(pending);
             replace(pending, target);
             if (ownerOnly) restrictToOwner(target);

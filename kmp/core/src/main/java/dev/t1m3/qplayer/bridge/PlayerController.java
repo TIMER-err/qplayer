@@ -4691,6 +4691,7 @@ public final class PlayerController {
                 pendingResumeIndex = -1;
                 pendingResumeMs = 0L;
                 needsReplay = false;
+                sleepTimerWaitingTrackEnd.set(false);
                 beginLyricClockLoad(0L);
                 applyLyrics(Collections.emptyList());
                 saveQueue();
@@ -4709,6 +4710,7 @@ public final class PlayerController {
                 index.set(playbackSession.index);
             } else if (position == current) {
                 playbackSession.invalidate();
+                sleepTimerWaitingTrackEnd.set(false);
                 playAt(Math.min(current, playbackSession.queue.size() - 1));
             }
             saveQueue();
@@ -4777,6 +4779,7 @@ public final class PlayerController {
             pendingResumeIndex = -1;
             pendingResumeMs = 0L;
             needsReplay = false;
+            sleepTimerWaitingTrackEnd.set(false);
             beginLyricClockLoad(0L);
             applyLyrics(Collections.emptyList());
             queueTracks.set(new ArrayList<>());
@@ -4852,7 +4855,8 @@ public final class PlayerController {
         }
         List<List<Song>> visibleLists = java.util.Arrays.asList(
                 sourceRecommendations.peek(), sourcePlaylistTracks.peek(),
-                sourceArtistSongs.peek(), sourceAlbumTracks.peek());
+                sourceArtistSongs.peek(), sourceArtistAllSongs.peek(),
+                sourceAlbumTracks.peek());
         for (List<Song> values : visibleLists) {
             if (values == null) continue;
             for (Song song : values) if (mediaId.equals(song.id)) return song;
@@ -6658,6 +6662,7 @@ public final class PlayerController {
         if (newSelection) {
             historyRecordedForSelection = false;
             scrobbledForSelection = false;
+            sleepTimerWaitingTrackEnd.set(false);
         }
         needsReplay = false;
         long revision = coverRevision.incrementAndGet();

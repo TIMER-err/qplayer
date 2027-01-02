@@ -42,4 +42,29 @@ public final class MediaPlaylistCacheIndexTest {
             AppDirs.setCacheBase(oldCache);
         }
     }
+
+    @Test public void failedLoadDoesNotOverwriteExistingIndexOnSave() throws Exception {
+        String oldBase = AppDirs.base();
+        String oldCache = AppDirs.cacheBase();
+        try {
+            Path root = temporary.newFolder("playlist-index-corrupt").toPath();
+            AppDirs.setBase(root.toString());
+            Path file = AppDirs.indexFile("playlists-v2.json");
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, "{not-valid-json");
+
+            MediaPlaylistCacheIndex index = new MediaPlaylistCacheIndex();
+            index.load();
+            Playlist playlist = new Playlist();
+            playlist.id = "fixture:playlist:new";
+            playlist.name = "New";
+            index.upsert(playlist);
+            index.save();
+
+            assertEquals("{not-valid-json", java.nio.file.Files.readString(file));
+        } finally {
+            AppDirs.setBase(oldBase);
+            AppDirs.setCacheBase(oldCache);
+        }
+    }
 }
