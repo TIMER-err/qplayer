@@ -83,13 +83,13 @@ private fun JvmLyricBody(
             }
             // The first warm batch must start at this track's position, not zero
             // (or the position where the previous visit left the viewport).
-            visual.warmPositionMs = bridge.lyricRenderClock.value.positionAt(System.nanoTime()) / 1_000L * 1_000L
+            visual.warmPositionMs = bridge.lyricRenderClock.value.positionAt(dev.t1m3.qplayer.app.FrameClock.nanoTime()) / 1_000L * 1_000L
             var previous = 0L
             while (true) {
                 withFrameNanos {
                     // The frame clock's epoch is platform-specific. Use the same
                     // monotonic source as the controller's playback baseline.
-                    val now = System.nanoTime()
+                    val now = dev.t1m3.qplayer.app.FrameClock.nanoTime()
                     val dt = if (previous == 0L) 0f else ((now - previous) / 1_000_000_000f).coerceIn(0f, .05f)
                     val wide = if (latestWide) 1f else 0f
                     motion.fullWidth = if (motion.slide < .99f || previous == 0L) wide

@@ -106,9 +106,9 @@ internal fun LyricColumn(
     val current = prepared ?: return
     if (!visible || current.timeline !== timeline || current.width != textWidth || height <= 0.dp) return
     LaunchedEffect(reveal, current.timeline) {
-        reveal.step(current.timeline, System.nanoTime(), motion.slide)
+        reveal.step(current.timeline, dev.t1m3.qplayer.app.FrameClock.nanoTime(), motion.slide)
         while (reveal.opacity < 1f) {
-            withFrameNanos { reveal.step(current.timeline, System.nanoTime(), motion.slide) }
+            withFrameNanos { reveal.step(current.timeline, dev.t1m3.qplayer.app.FrameClock.nanoTime(), motion.slide) }
         }
     }
     val player = current.playback

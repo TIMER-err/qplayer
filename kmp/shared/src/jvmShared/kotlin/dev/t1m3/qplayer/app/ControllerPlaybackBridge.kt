@@ -182,7 +182,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             }
         }
         if (open) {
-            val now = System.nanoTime()
+            val now = dev.t1m3.qplayer.app.FrameClock.nanoTime()
             val playbackRevision = c.playbackRevision()
             val seekRevision = c.seekRevision()
             val previous = mutableClock.value
@@ -193,7 +193,7 @@ internal class ControllerLyricsBridge(private val core: ControllerBridge) : Lyri
             if (changed || running && now - previous.clock.sampledAtNanos() >= 75_000_000L) {
                 val position = c.lyricClockPosition()
                 if (changed || position != previous.observedMs) {
-                    val clock = previous.clock.sample(position, System.nanoTime(), running, reset)
+                    val clock = previous.clock.sample(position, FrameClock.nanoTime(), running, reset)
                     mutableClock.value = LyricRenderClock(clock, position, running, playbackRevision, seekRevision)
                 }
             }
