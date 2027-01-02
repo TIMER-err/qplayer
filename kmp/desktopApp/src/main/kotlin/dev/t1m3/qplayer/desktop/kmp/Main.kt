@@ -229,8 +229,7 @@ fun main(args: Array<String>) {
     lateinit var systemMedia: DesktopSystemMedia
     val quitting = AtomicBoolean()
     /** Releases playback, the OS integrations and the windows, then ends the process; on the UI thread. */
-    fun quit() {
-        if (!quitting.compareAndSet(false, true)) return
+    fun finishQuit() {
         armExitWatchdog()
         library.stop()
         systemMedia.shutdown()
@@ -241,6 +240,22 @@ fun main(args: Array<String>) {
             temperaScene.dispose()
             exitApplication?.invoke()
         }
+    }
+    /** Quits, installing a downloaded update first when the user enabled install on exit; on the UI thread. */
+    fun quit() {
+        if (!quitting.compareAndSet(false, true)) return
+        if (controller.shouldInstallUpdateOnExit()) {
+            // Install on exit: Setup may wait on a UAC prompt, and the silent handoff needs this
+            // process alive until Setup accepts it, so it runs before the exit watchdog is armed.
+            windowVisible = false
+            thread(name = "qplayer-update-on-exit") {
+                val started = DesktopUpdates.installOnExit(controller)
+                Logger.info("install on exit {}", if (started) "started" else "did not start")
+                uiScope.launch { finishQuit() }
+            }
+            return
+        }
+        finishQuit()
     }
     val requestQuit = { uiScope.launch { quit() }; Unit }
     val requestRestore = { uiScope.launch { restorePlayer() }; Unit }

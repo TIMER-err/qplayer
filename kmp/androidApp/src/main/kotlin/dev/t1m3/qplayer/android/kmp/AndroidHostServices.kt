@@ -127,6 +127,7 @@ class AndroidHostServices(context: Context, onLibraryChanged: () -> Unit) : Host
             }
         }
         controller.setInstaller(installer)
+        controller.setUpdateReadyNotifier(installer::notifyReady)
     }
 
     /**

@@ -19,6 +19,9 @@ import dev.t1m3.qplayer.app.shell.PageHost
 /**
  * The app's new-version prompt. A pending result survives Activity recreation,
  * while a new check can reopen a prompt the user already closed.
+ *
+ * Accepting only downloads the package in the background; installing is the
+ * separate "update now" button ([dev.t1m3.qplayer.app.shell.UpdateReadyButton]).
  */
 @Composable
 internal fun AppUpdateDialog(host: PageHost) {
@@ -27,20 +30,18 @@ internal fun AppUpdateDialog(host: PageHost) {
     var dismissRequested by remember(update.promptRevision) { mutableStateOf(false) }
 
     val notes = update.notes
-    val canInstallSilently = update.windowsSilentAvailable && update.progress < 0
     MiuixDialog(
         show = update.promptPending && !dismissRequested,
         onDismissRequest = { dismissRequested = true },
         title = bridge.text("update.app.title"),
         icon = "system_update",
-        text = bridge.text("update.app.body", update.version) +
-            if (canInstallSilently) "\n\n" + bridge.text("update.windows.silentConsent") else "",
-        acceptText = bridge.text("update.now"),
+        text = bridge.text("update.app.body", update.version) + "\n\n" + bridge.text("update.app.downloadHint"),
+        acceptText = bridge.text("update.download"),
         rejectText = bridge.text("update.later"),
-        neutralText = if (canInstallSilently) bridge.text("update.windows.silentInstall") else "",
-        showNeutralButton = canInstallSilently,
-        onAccept = { bridge.system.startUpdateDownload() },
-        onNeutral = { bridge.system.startWindowsSilentUpdate() },
+        onAccept = {
+            bridge.system.startUpdateDownload()
+            dismissRequested = true
+        },
         onClosed = { bridge.system.appUpdatePromptClosed() },
         content = if (notes.isEmpty()) null else {
             {

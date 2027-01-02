@@ -35,6 +35,7 @@ data class CredentialState(
  * @property promptPending show the prompt even when it was published before the UI was created.
  * @property promptRevision distinguishes a new prompt from one that is already closing.
  * @property progress -1 idle, 0..100 downloading, -2 failed (`updateProgress`).
+ * @property ready downloaded and waiting for "update now" (`updateReady`).
  */
 data class AppUpdateState(
     val available: Boolean = false,
@@ -43,7 +44,7 @@ data class AppUpdateState(
     val version: String = "",
     val notes: String = "",
     val progress: Int = -1,
-    val windowsSilentAvailable: Boolean = false,
+    val ready: Boolean = false,
 )
 
 /** Safe-area insets in dp (`SettingsCore.leftInset/topInset/rightInset/bottomInset`). */
@@ -107,8 +108,11 @@ interface SystemBridge {
     suspend fun fallbackCredentialsToOwnerOnly(): Boolean
     fun reenableSystemCredentialProtection()
 
+    /** Downloads the pending update; installing waits for [installStagedUpdate]. */
     fun startUpdateDownload()
-    fun startWindowsSilentUpdate()
+
+    /** The "update now" button: installs the downloaded package. */
+    fun installStagedUpdate()
     fun appUpdatePromptClosed()
 
     /** Acknowledges the graphics fallback dialog (`graphicsFallbackNotice = false`). */

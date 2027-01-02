@@ -150,7 +150,9 @@ begin
         Result := 'QPlayer did not exit in time. Run Setup manually to update it.';
         Exit;
       end;
-      RestartQPlayer := ExpectedApp;
+      { Install-on-exit: the user quit QPlayer, so don't reopen it afterwards. }
+      if ExpandConstant('{param:QPLAYERNORESTART|}') <> '1' then
+        RestartQPlayer := ExpectedApp;
       Result := '';
     finally
       CloseHandle(Ready);

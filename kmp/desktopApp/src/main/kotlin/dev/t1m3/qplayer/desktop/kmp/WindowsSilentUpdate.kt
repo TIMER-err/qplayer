@@ -76,12 +76,13 @@ internal object WindowsSilentUpdate {
         }
     }
 
-    internal fun command(setup: Path, parentPid: Long, ticket: UUID): List<String> = listOf(
+    /** @param restart reopen QPlayer after Setup; false when the user quit it (install on exit). */
+    internal fun command(setup: Path, parentPid: Long, ticket: UUID, restart: Boolean = true): List<String> = listOf(
         setup.toAbsolutePath().toString(),
         "/VERYSILENT", "/SUPPRESSMSGBOXES", "/SP-", "/NORESTART",
         "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/LOG",
         "/QPLAYERUPDATEPID=$parentPid", "/QPLAYERUPDATETICKET=${ticket.toString().replace("-", "")}",
-    )
+    ) + if (restart) emptyList() else listOf("/QPLAYERNORESTART=1")
 
     internal fun matchesDigest(input: InputStream, sha256: String): Boolean {
         if (sha256.length != 64) return false
@@ -102,7 +103,7 @@ internal object WindowsSilentUpdate {
 
     enum class Handoff { READY, BAD_DIGEST, FAILED }
 
-    fun handOff(setup: Path, sha256: String, app: Path): Handoff {
+    fun handOff(setup: Path, sha256: String, app: Path, restart: Boolean = true): Handoff {
         val kernel = Kernel32.INSTANCE
         val staged = setup.toAbsolutePath().normalize()
         val lockedDirs = lockedDirectories(staged.parent)
@@ -119,7 +120,7 @@ internal object WindowsSilentUpdate {
                     // Start Inno's non-elevated bootstrap. It owns the standard UAC prompt and
                     // retains the original user's token for an unelevated restart after Setup.
                     val parentPid = Integer.toUnsignedLong(kernel.GetCurrentProcessId())
-                    val process = ProcessBuilder(command(staged, parentPid, ticket))
+                    val process = ProcessBuilder(command(staged, parentPid, ticket, restart))
                         .directory(app.parent.toFile())
                         .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                         .redirectError(ProcessBuilder.Redirect.DISCARD)

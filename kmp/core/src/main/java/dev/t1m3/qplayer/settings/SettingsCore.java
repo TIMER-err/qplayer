@@ -601,6 +601,7 @@ public final class SettingsCore implements LyricSettings {
         if (controller == null) return;
         switch (key) {
             case "mirror": controller.setUpdateMirror(bool(key)); break;
+            case SettingsCatalog.AUTO_UPDATE_ON_EXIT_KEY: controller.setAutoUpdateOnExit(bool(key)); break;
             case "fade": controller.setFadeEnabled(bool(key)); break;
             case SettingsCatalog.FADE_DURATION_KEY:
                 switch (intOf(key)) {

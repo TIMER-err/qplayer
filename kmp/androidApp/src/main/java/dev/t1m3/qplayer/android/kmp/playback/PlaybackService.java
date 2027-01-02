@@ -371,6 +371,12 @@ public final class PlaybackService extends Service {
             // A later Activity attach explicitly installs the new bootstrap.
             c.setPlaybackListener(null);
             c.mediaPause();
+            // "Install updates on exit": the swipe is the exit.
+            try {
+                if (c.installStagedUpdateOnExit()) Logger.info("install on exit started from task removal");
+            } catch (Throwable e) {
+                Logger.warn("install on exit failed: {}", e.toString());
+            }
         }
         destroyLyricon();
         OverlayLyricWindow.detach();

@@ -4359,10 +4359,24 @@ public final class PlayerController {
         }
     }
 
-    /** Host hook to download an APK in-app and launch the system package installer.
-     *  Receives candidate urls (mirror-prefixed, then direct) to try in order. */
+    /**
+     * Host hook for in-app updates, in two steps: {@link #download} only stages the
+     * package (the host calls {@link #updateDownloaded} when it is on disk), and
+     * {@link #install} runs it later — from the "update now" button, or while the app
+     * exits when the user enabled {@code autoUpdateOnExit}.
+     */
     public interface Installer {
-        void downloadAndInstall(String[] urls);
+        /** Download to the host's staging area, trying {@code urls} in order.
+         *  {@code verified} is the checked Windows setup digest, or null. */
+        void download(String[] urls, ReleaseUpdateChecker.VerifiedWindowsInstaller verified);
+
+        /**
+         * Run the staged package.
+         *
+         * @param onExit true when the app is quitting anyway: install without reopening
+         *               the app afterwards, and without asking the app to quit again
+         */
+        void install(String stagedPath, boolean onExit);
     }
 
     private volatile Installer installer;
@@ -4373,85 +4387,177 @@ public final class PlayerController {
         }
     }
 
-    @FunctionalInterface
-    public interface WindowsSilentInstaller {
-        void install(ReleaseUpdateChecker.VerifiedWindowsInstaller asset, String[] candidates);
-    }
+    /** Whether the host can hand a verified Windows setup to the installed copy silently. */
+    private volatile boolean windowsSilentCapable;
 
-    private WindowsSilentInstaller windowsSilentInstaller;
-
-    public void setWindowsSilentInstaller(WindowsSilentInstaller installer) {
+    public void setWindowsSilentCapable(boolean capable) {
         synchronized (ControllerLock.MONITOR) {
-            windowsSilentInstaller = installer;
+            windowsSilentCapable = capable;
         }
     }
 
     public void windowsSilentUpdateFailed() {
-        setUpdateProgress(-1);
-        showToast(I18n.tr("update.windows.silentFailed"));
+        synchronized (ControllerLock.MONITOR) {
+            updateInstalling = false;
+            showToast(I18n.tr("update.windows.silentFailed"));
+        }
     }
 
-    /** In-app update download progress: -1 idle, 0..100 downloading, 100 handing off
-     *  to the installer, -2 failed. QML shows it and the host drives it. */
+    /** In-app update download progress: -1 idle, 0..100 downloading, -2 failed.
+     *  The host drives it; {@link #updateReady} takes over once the package is staged. */
     public final Property<Integer> updateProgress = new Property<>(-1);
-    private boolean windowsUpdateInFlight;
+    /** The package is downloaded and waiting for "update now" (or the app exiting). */
+    public final Property<Boolean> updateReady = new Property<>(false);
+    private boolean updateDownloading;
+    private boolean updateInstalling;
+    private volatile String updateStagedPath = "";
+    private volatile boolean autoUpdateOnExit;
 
     /** Push download progress from the host (any thread). */
     public void setUpdateProgress(int pct) {
         synchronized (ControllerLock.MONITOR) {
-            if (pct < 0) windowsUpdateInFlight = false;
+            if (pct < 0) updateDownloading = false;
             post(() -> updateProgress.set(pct));
+            if (pct == -2) showToast(I18n.tr("update.downloadFailed"));
         }
+    }
+
+    /** Host hook told when a download finishes, to notify outside the window
+     *  (Android notification, Windows toast). */
+    public interface UpdateReadyNotifier {
+        void notifyReady(String version);
+    }
+
+    private volatile UpdateReadyNotifier updateReadyNotifier;
+
+    public void setUpdateReadyNotifier(UpdateReadyNotifier notifier) {
+        synchronized (ControllerLock.MONITOR) {
+            updateReadyNotifier = notifier;
+        }
+    }
+
+    /** The host staged the package at {@code path}; nothing is installed yet. */
+    public void updateDownloaded(String path) {
+        synchronized (ControllerLock.MONITOR) {
+            updateDownloading = false;
+            if (path == null || path.isEmpty()) {
+                setUpdateProgress(-2);
+                return;
+            }
+            updateStagedPath = path;
+            final String version = updateVersion.peek();
+            final UpdateReadyNotifier notifier = updateReadyNotifier;
+            post(() -> {
+                updateProgress.set(-1);
+                updateReady.set(true);
+                // The prompt has done its job; the ready button replaces it.
+                updatePromptPending.set(false);
+            });
+            if (notifier != null) onHost(() -> notifier.notifyReady(version));
+        }
+    }
+
+    /** Settings toggle: install a downloaded update while the app quits. Off by default. */
+    public void setAutoUpdateOnExit(boolean enabled) {
+        synchronized (ControllerLock.MONITOR) {
+            autoUpdateOnExit = enabled;
+        }
+    }
+
+    /** True when the host's quit path should install the staged package instead of just exiting. */
+    public boolean shouldInstallUpdateOnExit() {
+        synchronized (ControllerLock.MONITOR) {
+            return autoUpdateOnExit && installer != null && !updateStagedPath.isEmpty()
+                    && Boolean.TRUE.equals(updateReady.peek()) && !updateInstalling;
+        }
+    }
+
+    /** The staged package, for a host quit path that already checked
+     *  {@link #shouldInstallUpdateOnExit()}. Empty when there is none. */
+    public String stagedUpdatePath() {
+        return updateStagedPath;
     }
 
     /**
-     * Start the in-app download + install of the pending update (QML "更新" button). Falls back to
-     * opening the url in a browser when there's no APK or no installer.
+     * Start downloading the pending update (the prompt's button). Only stages the package:
+     * installing waits for {@link #installStagedUpdate()}. Falls back to opening the release
+     * page when this build has no compatible package or no installer.
      */
     public void startUpdateDownload() {
         synchronized (ControllerLock.MONITOR) {
-            if (windowsUpdateInFlight) return;
+            if (updateDownloading || appShuttingDown) return;
             Installer in = installer;
-            String apk = updateApkRaw;
-            if (in == null || apk == null || apk.isEmpty()) {
+            String url = updateApkRaw;
+            if (in == null || url == null || url.isEmpty()) {
                 openUpdateUrl();
                 return;
             }
-            windowsUpdateInFlight = windowsSilentInstaller != null;
-            final String[] candidates = downloadCandidates(apk);
+            if (Boolean.TRUE.equals(updateReady.peek()) && !updateStagedPath.isEmpty()) {
+                // Already downloaded this session: go straight to the ready state.
+                post(() -> updatePromptPending.set(false));
+                return;
+            }
+            updateDownloading = true;
+            final String version = updateVersion.peek();
+            final String[] candidates = downloadCandidates(url);
+            final boolean silent = windowsSilentCapable
+                    && Boolean.TRUE.equals(windowsSilentUpdateAvailable.peek());
             post(() -> updateProgress.set(0));
-            onHost(() -> in.downloadAndInstall(candidates));
+            if (!silent) {
+                onHost(() -> in.download(candidates, null));
+                return;
+            }
+            worker.submit(() -> {
+                ReleaseUpdateChecker.VerifiedWindowsInstaller verified = null;
+                try {
+                    verified = releaseUpdateChecker.verifyWindowsInstaller(version, url).orElse(null);
+                    if (verified == null) Logger.warn("No verified Windows setup asset for {}", version);
+                } catch (Exception error) {
+                    if (appShuttingDown) return;
+                    // Still downloadable; it just installs through the normal Setup wizard.
+                    Logger.warn("Windows setup metadata verification failed: {}", error.toString());
+                }
+                final ReleaseUpdateChecker.VerifiedWindowsInstaller asset = verified;
+                onHost(() -> {
+                    if (!appShuttingDown) in.download(candidates, asset);
+                });
+            });
         }
     }
 
-    public void startWindowsSilentUpdate() {
+    /** The app is going away (Android task swiped): install now if the user opted in.
+     *  Calls the installer directly, not through the host queue, which may never run again. */
+    public boolean installStagedUpdateOnExit() {
+        Installer in;
+        String path;
         synchronized (ControllerLock.MONITOR) {
-            WindowsSilentInstaller in = windowsSilentInstaller;
-            if (in == null || appShuttingDown || windowsUpdateInFlight
-                    || !Boolean.TRUE.equals(windowsSilentUpdateAvailable.peek())) {
+            if (!shouldInstallUpdateOnExit()) return false;
+            in = installer;
+            path = updateStagedPath;
+            updateInstalling = true;
+        }
+        in.install(path, true);
+        return true;
+    }
+
+    /** "Update now": run the staged package. The host quits the app when the installer needs it. */
+    public void installStagedUpdate() {
+        synchronized (ControllerLock.MONITOR) {
+            Installer in = installer;
+            String path = updateStagedPath;
+            if (in == null || path.isEmpty() || updateInstalling
+                    || !Boolean.TRUE.equals(updateReady.peek())) {
                 return;
             }
-            String version = updateVersion.peek();
-            String url = updateApkRaw;
-            String[] candidates = downloadCandidates(url);
-            windowsUpdateInFlight = true;
-            post(() -> updateProgress.set(0));
-            worker.submit(() -> {
-                try {
-                    var asset = releaseUpdateChecker.verifyWindowsInstaller(version, url);
-                    if (asset.isPresent()) {
-                        onHost(() -> {
-                            if (!appShuttingDown) in.install(asset.get(), candidates);
-                        });
-                        return;
-                    }
-                    Logger.warn("No verified Windows setup asset for {}", version);
-                } catch (Exception error) {
-                    if (appShuttingDown) return;
-                    Logger.warn("Windows setup metadata verification failed: {}", error.toString());
-                }
-                setUpdateProgress(-2);
-            });
+            updateInstalling = true;
+            onHost(() -> in.install(path, false));
+        }
+    }
+
+    /** The installer did not start (or was dismissed): keep the ready button usable. */
+    public void updateInstallFinished() {
+        synchronized (ControllerLock.MONITOR) {
+            updateInstalling = false;
         }
     }
 
@@ -4516,11 +4622,23 @@ public final class PlayerController {
                             ReleaseUpdateChecker.Update release = update.get();
                             post(
                                     () -> {
+                                        boolean sameRelease = release.version().equals(updateVersion.peek());
+                                        if (sameRelease && Boolean.TRUE.equals(updateReady.peek())) {
+                                            // Already downloaded and waiting: the ready button
+                                            // covers it, don't prompt to download again.
+                                            if (manual) showToast(I18n.tr("update.ready.title"));
+                                            return;
+                                        }
+                                        if (!sameRelease) {
+                                            // A newer release than the one staged: that package is stale.
+                                            updateReady.set(false);
+                                            updateStagedPath = "";
+                                        }
                                         updateApkRaw = release.assetUrl();
                                         updateUrl = release.browserUrl();
                                         updateVersion.set(release.version());
                                         updateNotes.set(release.notes());
-                                        windowsSilentUpdateAvailable.set(windowsSilentInstaller != null
+                                        windowsSilentUpdateAvailable.set(windowsSilentCapable
                                                 && ReleaseUpdateChecker.offersWindowsSilentInstall(
                                                         release.version(), release.assetUrl()));
                                         updateAvailable.set(true);

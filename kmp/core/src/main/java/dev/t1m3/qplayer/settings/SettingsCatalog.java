@@ -46,6 +46,8 @@ public final class SettingsCatalog {
     public static final String LOCAL = "local";
     /** Embed the cover into downloaded songs. */
     public static final String DOWNLOAD_COVER_KEY = "downloadCover";
+    /** Install a downloaded app update when the app quits (tray quit / task swipe). */
+    public static final String AUTO_UPDATE_ON_EXIT_KEY = "autoUpdateOnExit";
     /** Save lyrics next to downloaded songs and embed them. */
     public static final String DOWNLOAD_LYRICS_KEY = "downloadLyrics";
     public static final String PLUGINS = "plugins";
@@ -690,6 +692,10 @@ public final class SettingsCatalog {
                 .build());
         out.add(SettingSpec.action("checkUpdate", ABOUT, "settings.checkUpdate.title", "")
                 .icon("system_update")
+                .group("app")
+                .build());
+        out.add(SettingSpec.toggle(AUTO_UPDATE_ON_EXIT_KEY, ABOUT, "settings.autoUpdateOnExit.title", false)
+                .desc("settings.autoUpdateOnExit.desc")
                 .group("app")
                 .build());
 

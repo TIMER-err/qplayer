@@ -97,6 +97,11 @@
             </intent-filter>
         </service>
 
+        <!-- Result of the install-on-exit PackageInstaller session (UpdateInstaller). -->
+        <receiver
+            android:name=".update.UpdateInstallStatusReceiver"
+            android:exported="false" />
+
         <!-- Serves the downloaded update APK to the system installer (content:// URI). -->
         <provider
             android:name="androidx.core.content.FileProvider"

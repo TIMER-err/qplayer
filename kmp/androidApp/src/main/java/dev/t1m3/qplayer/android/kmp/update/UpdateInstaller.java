@@ -53,7 +53,7 @@ public final class UpdateInstaller implements PlayerController.Installer {
     private static final int ATTEMPTS_PER_SOURCE = 6;
 
     @Override
-    public void downloadAndInstall(String[] urls) {
+    public void download(String[] urls, dev.t1m3.qplayer.bridge.ReleaseUpdateChecker.VerifiedWindowsInstaller verified) {
         if (urls == null || urls.length == 0) {
             controller.setUpdateProgress(-2);
             return;
@@ -90,8 +90,7 @@ public final class UpdateInstaller implements PlayerController.Installer {
                 // release instead of downloading it again.
                 if (source.equals(readText(marker)) && isNewerApk(app, out)) {
                     Logger.info("update APK already downloaded, reusing {}", out);
-                    controller.setUpdateProgress(100);
-                    main.post(() -> installApk(out));
+                    controller.updateDownloaded(out.getAbsolutePath());
                     return;
                 }
                 marker.delete();
@@ -103,8 +102,7 @@ public final class UpdateInstaller implements PlayerController.Installer {
                             continue;
                         }
                         writeText(marker, source);
-                        controller.setUpdateProgress(100);
-                        main.post(() -> installApk(out));
+                        controller.updateDownloaded(out.getAbsolutePath());
                         return;
                     }
                     Logger.warn("update source failed, trying next: {}", url);
@@ -267,6 +265,71 @@ public final class UpdateInstaller implements PlayerController.Installer {
         }
     }
 
+    @Override
+    public void install(String stagedPath, boolean onExit) {
+        File apk = new File(stagedPath);
+        if (onExit) {
+            // Task removed: the main looper may not get another turn before the process goes,
+            // so stream the APK into the install session right away on its own thread.
+            new Thread(() -> {
+                if (isNewerApk(app, apk)) installFromBackground(apk);
+                controller.updateInstallFinished();
+            }, "qplayer-update-on-exit").start();
+            return;
+        }
+        main.post(() -> {
+            if (!isNewerApk(app, apk)) {
+                Logger.warn("staged update APK is no longer installable: {}", apk);
+                controller.updateInstallFinished();
+                return;
+            }
+            if (onExit) installFromBackground(apk);
+            else installApk(apk);
+            controller.updateInstallFinished();
+        });
+    }
+
+    /**
+     * The task was swiped away with install-on-exit on. No activity is left to start the
+     * installer UI from, so this commits a {@link android.content.pm.PackageInstaller} session:
+     * the system then asks for confirmation itself (Android 12+ can skip it once the user
+     * has let QPlayer update itself before). Without the unknown-sources grant nothing can
+     * be installed from here; the ready button stays for the next launch.
+     */
+    public void installFromBackground(File apk) {
+        if (!canInstall() || !apk.isFile()) return;
+        try {
+            android.content.pm.PackageInstaller installer = app.getPackageManager().getPackageInstaller();
+            android.content.pm.PackageInstaller.SessionParams params =
+                    new android.content.pm.PackageInstaller.SessionParams(
+                            android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(app.getPackageName());
+            if (Build.VERSION.SDK_INT >= 31) {
+                params.setRequireUserAction(
+                        android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            }
+            int id = installer.createSession(params);
+            try (android.content.pm.PackageInstaller.Session session = installer.openSession(id)) {
+                try (java.io.InputStream in = new java.io.FileInputStream(apk);
+                     java.io.OutputStream out = session.openWrite("qplayer.apk", 0, apk.length())) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    session.fsync(out);
+                }
+                Intent status = new Intent(app, UpdateInstallStatusReceiver.class);
+                int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                        | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+                android.app.PendingIntent callback =
+                        android.app.PendingIntent.getBroadcast(app, id, status, flags);
+                session.commit(callback.getIntentSender());
+            }
+            Logger.info("install-on-exit session committed");
+        } catch (Throwable e) {
+            Logger.warn("install-on-exit session failed: {}", e.toString());
+        }
+    }
+
     /** Back from the unknown-sources grant: resume the parked install now that the
      *  permission is in place. Main thread (Activity.onResume). */
     public void resumePendingInstall() {
@@ -287,14 +350,12 @@ public final class UpdateInstaller implements PlayerController.Installer {
             // Park the APK and send the user to grant the permission; resumePendingInstall
             // continues when they come back, so they needn't re-download.
             pendingInstallApk = apk;
-            controller.setUpdateProgress(-1);
             try {
                 app.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + app.getPackageName()))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (Throwable e) {
                 Logger.error("open install-sources settings failed: {}", e.toString());
-                controller.setUpdateProgress(-2);
             }
             return;
         }
@@ -307,10 +368,42 @@ public final class UpdateInstaller implements PlayerController.Installer {
             app.startActivity(new Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
-            controller.setUpdateProgress(-1);
         } catch (Throwable e) {
             Logger.error("install apk failed: {}", e.toString());
-            controller.setUpdateProgress(-2);
+        }
+    }
+
+    // --- "Ready to install" notification -----------------------------------
+
+    private static final String READY_CHANNEL = "qplayer.update";
+    private static final int READY_NOTIFICATION_ID = 4201;
+
+    /** Posts the "downloaded, ready to install" notification; tapping it opens the app,
+     *  where the "update now" button is waiting. Best effort without POST_NOTIFICATIONS. */
+    public void notifyReady(String version) {
+        try {
+            android.app.NotificationManager nm =
+                    (android.app.NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel(READY_CHANNEL,
+                        dev.t1m3.qplayer.i18n.I18n.tr("update.ready.title"),
+                        android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            }
+            Intent open = app.getPackageManager().getLaunchIntentForPackage(app.getPackageName());
+            android.app.PendingIntent tap = open == null ? null : android.app.PendingIntent.getActivity(
+                    app, READY_NOTIFICATION_ID, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            androidx.core.app.NotificationCompat.Builder builder =
+                    new androidx.core.app.NotificationCompat.Builder(app, READY_CHANNEL)
+                            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                            .setContentTitle(dev.t1m3.qplayer.i18n.I18n.tr("update.ready.title"))
+                            .setContentText(dev.t1m3.qplayer.i18n.I18n.tr("update.ready.body", version))
+                            .setAutoCancel(true);
+            if (tap != null) builder.setContentIntent(tap);
+            nm.notify(READY_NOTIFICATION_ID, builder.build());
+        } catch (Throwable e) {
+            Logger.warn("update ready notification failed: {}", e.toString());
         }
     }
 }

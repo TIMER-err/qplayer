@@ -93,6 +93,7 @@ import dev.t1m3.qplayer.app.shell.ShellNavigator
 import dev.t1m3.qplayer.app.shell.SourceSetupPrompt
 import dev.t1m3.qplayer.app.shell.UpdateProgressPill
 import dev.t1m3.qplayer.app.shell.DownloadQueuePill
+import dev.t1m3.qplayer.app.components.UpdateReadyButton
 import dev.t1m3.qplayer.app.components.collectDerived
 import dev.t1m3.qplayer.app.shell.bottomNavBarHeight
 import dev.t1m3.qplayer.app.shell.rememberAppActions
@@ -493,6 +494,16 @@ fun QPlayerApp(
                             x = miniX + (miniWidth - pillWidth) / 2,
                             y = miniY - 58.dp - if (updatePillShown) 54.dp else 0.dp,
                         ),
+                    )
+                }
+
+                // Downloaded update waiting for the user: bottom-right, above the player bar.
+                if (system.update.ready && !nav.lyricPageShown) {
+                    UpdateReadyButton(
+                        bridge = bridge,
+                        version = system.update.version,
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .padding(end = insets.right + 16.dp, bottom = bottomContentInset + 8.dp),
                     )
                 }
 
