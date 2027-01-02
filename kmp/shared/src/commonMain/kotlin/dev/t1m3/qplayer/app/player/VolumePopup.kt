@@ -83,6 +83,11 @@ fun VolumePopup(
     barTop: Float,
     onDismiss: () -> Unit,
 ) {
+    val settings by bridge.settings.state.collectAsState()
+    val volume = settings.appVolume
+    var previousVolume by remember { mutableIntStateOf(if (volume > 0) volume else 80) }
+    LaunchedEffect(volume) { if (volume > 0) previousVolume = volume }
+
     val scale = remember { Animatable(0.8f) }
     val alpha = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(false) }
@@ -107,10 +112,6 @@ fun VolumePopup(
     }
     if (!shown && !open) return
 
-    val settings by bridge.settings.state.collectAsState()
-    val volume = settings.appVolume
-    var previousVolume by remember { mutableIntStateOf(80) }
-    LaunchedEffect(volume) { if (volume > 0) previousVolume = volume }
     var sliderValue by remember { mutableFloatStateOf(volume.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     // Seed on open, then follow the persisted value whenever the thumb is not held.

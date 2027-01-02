@@ -37,9 +37,9 @@ fun ManagedPageLoader(nav: ShellNavigator, type: RouteType, content: @Composable
     val zoomUnderlay = motion.preset == 0 && present &&
         nav.currentOverlay != RouteType.Lyrics &&
         nav.pageDepth(type) < nav.stack.size
-    val shown = present && !zoomUnderlay
-    val animateChange = present || nav.direction == NavDirection.Back ||
-        (motion.preset == 0 && nav.transitionActive && nav.leavingType == type)
+    val leavingOnTop = nav.isLeavingOnTop(type)
+    val shown = present && !zoomUnderlay && !leavingOnTop
+    val animateChange = present || nav.direction == NavDirection.Back || leavingOnTop
 
     // The QML loader existed before its page was built, parked at the hidden endpoint,
     // so even the first open animates in.
@@ -61,7 +61,7 @@ fun ManagedPageLoader(nav: ShellNavigator, type: RouteType, content: @Composable
             y.snapTo(targetY)
             return@LaunchedEffect
         }
-        val spec = tween<Float>(ROUTE_MOTION_MS, easing = if (present) Ui.easeEnter else Ui.easeLeave)
+        val spec = tween<Float>(ROUTE_MOTION_MS, easing = if (shown) Ui.easeEnter else Ui.easeLeave)
         coroutineScope {
             launch { opacity.animateTo(targetOpacity, spec) }
             launch { scale.animateTo(targetScale, spec) }
