@@ -40,8 +40,20 @@ public final class MediaPlaylistCacheIndex {
                 }
                 return;
             }
+            String text;
             try {
-                State state = gson.fromJson(StorageFiles.readUtf8(file), State.class);
+                text = StorageFiles.readUtf8(file);
+            } catch (Throwable error) {
+                // A read error may be transient (locked, antivirus): keep the file and
+                // don't overwrite it this session.
+                synchronized (byId) {
+                    loadFailed = true;
+                }
+                Logger.warn("MediaPlaylistCacheIndex load failed: {}", error.getMessage());
+                return;
+            }
+            try {
+                State state = gson.fromJson(text, State.class);
                 if (state == null || state.schemaVersion != SCHEMA || state.items == null) {
                     throw new java.io.IOException("unsupported playlist metadata index");
                 }
@@ -52,10 +64,18 @@ public final class MediaPlaylistCacheIndex {
                     loadFailed = false;
                 }
             } catch (Throwable error) {
-                synchronized (byId) {
-                    loadFailed = true;
+                // Readable but unusable (corrupt or another schema): it will never load, so
+                // set it aside and start fresh rather than refusing to save forever.
+                Logger.warn("MediaPlaylistCacheIndex unreadable, starting fresh: {}", error.getMessage());
+                try {
+                    Files.move(file, file.resolveSibling(file.getFileName() + ".corrupt"),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (Throwable moveError) {
+                    Logger.warn("MediaPlaylistCacheIndex could not set aside: {}", moveError.getMessage());
                 }
-                Logger.warn("MediaPlaylistCacheIndex load failed: {}", error.getMessage());
+                synchronized (byId) {
+                    loadFailed = false;
+                }
             }
         }
     }

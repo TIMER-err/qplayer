@@ -94,7 +94,10 @@ fun RootHeader(
                         onClick = { nav.openDialog(AppDialog.Volume) },
                     )
                 }
-                if (!nav.wide) {
+                // The header's own width, not the window's: a non-maximized desktop window
+                // is "wide" yet its rail trims tools (AppNavigationRail take(...)), and this
+                // menu is where the trimmed ones stay reachable.
+                if (compact) {
                     var menuOpen by remember { mutableStateOf(false) }
                     Box {
                         GlyphIconButton(icon = "more_vert", onClick = { menuOpen = true })

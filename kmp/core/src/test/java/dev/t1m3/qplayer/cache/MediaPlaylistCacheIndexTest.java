@@ -43,7 +43,9 @@ public final class MediaPlaylistCacheIndexTest {
         }
     }
 
-    @Test public void failedLoadDoesNotOverwriteExistingIndexOnSave() throws Exception {
+    /** A corrupt index must not block saving forever: it is kept aside as .corrupt and
+     *  a fresh index is written, so the cache heals on the next save. */
+    @Test public void corruptIndexIsSetAsideAndRebuilt() throws Exception {
         String oldBase = AppDirs.base();
         String oldCache = AppDirs.cacheBase();
         try {
@@ -61,7 +63,11 @@ public final class MediaPlaylistCacheIndexTest {
             index.upsert(playlist);
             index.save();
 
-            assertEquals("{not-valid-json", java.nio.file.Files.readString(file));
+            assertEquals("{not-valid-json",
+                    java.nio.file.Files.readString(file.resolveSibling("playlists-v2.json.corrupt")));
+            MediaPlaylistCacheIndex restored = new MediaPlaylistCacheIndex();
+            restored.load();
+            assertEquals("New", restored.get("fixture:playlist:new").name);
         } finally {
             AppDirs.setBase(oldBase);
             AppDirs.setCacheBase(oldCache);

@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -152,6 +153,17 @@ fun MiuixDialog(
             closing = false
             actionConsumed = false
             closed()
+        }
+    }
+
+    // Blocks a second tap delivered in the same burst (double tap, tap + Enter). It is
+    // released on the next frame, not held until the dialog closes: dialogs that stay
+    // shown after an action — `show = true` hosts removed from composition instead, or
+    // a retry that leaves the dialog up — must keep their buttons working.
+    LaunchedEffect(actionConsumed) {
+        if (actionConsumed) {
+            withFrameNanos { }
+            actionConsumed = false
         }
     }
 

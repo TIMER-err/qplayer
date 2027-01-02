@@ -14,7 +14,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
-import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -129,10 +128,8 @@ public final class SourceWebLoginActivity extends ComponentActivity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.setWebViewClient(new WebViewClient());
 
-        try {
-            WebStorage.getInstance().deleteAllData();
-        } catch (Throwable ignored) {
-        }
+        // No WebStorage.deleteAllData() here: storage is process-wide, so it would also wipe
+        // the localStorage/IndexedDB plugins keep in AndroidWebAuthScript's WebView.
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
@@ -188,9 +185,10 @@ public final class SourceWebLoginActivity extends ComponentActivity {
         super.onDestroy();
     }
 
+    /** Drops the login cookies once the credential is handed over. Cookies only: web
+     *  storage is shared with the plugin WebView, see onCreate. */
     private void clearWebData() {
         try {
-            WebStorage.getInstance().deleteAllData();
             CookieManager manager = CookieManager.getInstance();
             manager.removeAllCookies(ignored -> manager.flush());
         } catch (Throwable ignored) {
