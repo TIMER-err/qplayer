@@ -56,11 +56,12 @@ class Media3AudioBackend(context: Context) : AudioBackend {
             val external = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
                 reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
             if (!playWhenReady && external) markExternalPause()
-            // Permanent loss while the screen is on: another app really took over. With the
-            // screen off it may be an OEM's spurious loss, which keeps the resume workaround.
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS &&
-                power?.isInteractive != false
-            ) {
+            // Unplugging headphones / losing Bluetooth audio must clear playingIntent even with
+            // screen off so returning to the app never blasts speaker audio.
+            if (!playWhenReady && (
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ||
+                (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS && power?.isInteractive != false)
+            )) {
                 onFocusLost?.run()
             }
         }
@@ -174,6 +175,7 @@ class Media3AudioBackend(context: Context) : AudioBackend {
     }
 
     private fun post(action: () -> Unit) {
+        if (released) return
         if (Looper.myLooper() == thread.looper) action() else handler.post(action)
     }
 

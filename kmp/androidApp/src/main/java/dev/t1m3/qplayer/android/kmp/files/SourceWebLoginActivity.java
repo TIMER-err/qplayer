@@ -14,6 +14,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -37,20 +38,22 @@ public final class SourceWebLoginActivity extends ComponentActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView webView;
     private boolean completed;
+    private boolean pollingActive;
     private String loginUrl;
     private String cookieUrl;
     private String credentialCookieName;
 
     private final Runnable cookiePoll = new Runnable() {
         @Override public void run() {
-            if (completed || webView == null) return;
+            if (completed || !pollingActive || webView == null) return;
             String header = CookieManager.getInstance().getCookie(cookieUrl);
             if (containsLoginCredential(header, credentialCookieName)) {
                 completed = true;
+                pollingActive = false;
                 Intent result = new Intent();
                 result.putExtra(EXTRA_COOKIE_HEADER, header);
                 setResult(Activity.RESULT_OK, result);
-                clearWebCookies();
+                clearWebData();
                 finish();
                 return;
             }
@@ -121,8 +124,15 @@ public final class SourceWebLoginActivity extends ComponentActivity {
         settings.setSupportZoom(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.setWebViewClient(new WebViewClient());
 
+        try {
+            WebStorage.getInstance().deleteAllData();
+        } catch (Throwable ignored) {
+        }
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
@@ -133,29 +143,59 @@ public final class SourceWebLoginActivity extends ComponentActivity {
             if (webView != null) {
                 cookieManager.flush();
                 webView.loadUrl(loginUrl);
+                pollingActive = true;
+                handler.removeCallbacks(cookiePoll);
                 handler.postDelayed(cookiePoll, 800L);
             }
         });
     }
 
-    @Override protected void onDestroy() {
+    @Override protected void onPause() {
         handler.removeCallbacks(cookiePoll);
         if (webView != null) {
+            webView.onPause();
+        }
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            if (pollingActive && !completed) {
+                handler.removeCallbacks(cookiePoll);
+                handler.postDelayed(cookiePoll, 300L);
+            }
+        }
+    }
+
+    @Override protected void onDestroy() {
+        pollingActive = false;
+        handler.removeCallbacks(cookiePoll);
+        boolean hadWebView = webView != null;
+        if (hadWebView) {
             ViewGroup parent = (ViewGroup) webView.getParent();
             if (parent != null) parent.removeView(webView);
             webView.stopLoading();
             webView.loadUrl("about:blank");
             webView.clearHistory();
+            webView.clearCache(true);
             webView.removeAllViews();
             webView.destroy();
             webView = null;
         }
+        if (hadWebView) clearWebData();
         super.onDestroy();
     }
 
-    private void clearWebCookies() {
-        CookieManager manager = CookieManager.getInstance();
-        manager.removeAllCookies(ignored -> manager.flush());
+    private void clearWebData() {
+        try {
+            WebStorage.getInstance().deleteAllData();
+            CookieManager manager = CookieManager.getInstance();
+            manager.removeAllCookies(ignored -> manager.flush());
+        } catch (Throwable ignored) {
+            // Disabled or missing System WebView should never crash teardown.
+        }
     }
 
     private static boolean containsLoginCredential(String header, String cookieName) {

@@ -31,6 +31,8 @@ public final class UpdateInstaller implements PlayerController.Installer {
     private final Context app;
     private final PlayerController controller;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.atomic.AtomicBoolean downloading =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /** A downloaded APK awaiting the "install unknown apps" grant; {@link #resumePendingInstall}
      *  retries it (without re-downloading) once the user returns from the settings screen.
@@ -52,6 +54,11 @@ public final class UpdateInstaller implements PlayerController.Installer {
 
     @Override
     public void downloadAndInstall(String[] urls) {
+        if (urls == null || urls.length == 0) {
+            controller.setUpdateProgress(-2);
+            return;
+        }
+        if (!downloading.compareAndSet(false, true)) return;
         new Thread(() -> {
             // Keep the CPU (and the Wi-Fi radio) awake while the app is backgrounded,
             // otherwise the socket stalls in doze and the download dies.
@@ -104,6 +111,7 @@ public final class UpdateInstaller implements PlayerController.Installer {
                 }
                 controller.setUpdateProgress(-2);
             } finally {
+                downloading.set(false);
                 try { if (cpu != null && cpu.isHeld()) cpu.release(); } catch (Throwable ignored) {}
                 try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (Throwable ignored) {}
             }
@@ -186,18 +194,44 @@ public final class UpdateInstaller implements PlayerController.Installer {
         HttpURLConnection conn = null;
         long have = out.isFile() ? out.length() : 0;
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(15_000);
-            conn.setReadTimeout(60_000);
-            conn.setRequestProperty("User-Agent", "qplayer-updater");
-            conn.setRequestProperty("Accept-Encoding", "identity");
-            if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
-            int code = conn.getResponseCode();
+            URL current = new URL(url);
+            int code;
+            for (int hop = 0; ; hop++) {
+                conn = (HttpURLConnection) current.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(15_000);
+                conn.setReadTimeout(60_000);
+                conn.setRequestProperty("User-Agent", "qplayer-updater");
+                conn.setRequestProperty("Accept-Encoding", "identity");
+                if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+                code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    if (hop >= 5) return Result.FATAL;
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.trim().isEmpty()) return Result.FATAL;
+                    URL next = new URL(current, location);
+                    String nextProto = next.getProtocol();
+                    boolean httpsOk = "https".equalsIgnoreCase(nextProto);
+                    boolean httpOk = "http".equalsIgnoreCase(nextProto)
+                            && "http".equalsIgnoreCase(current.getProtocol());
+                    if (!httpsOk && !httpOk) return Result.FATAL;
+                    current = next;
+                    continue;
+                }
+                break;
+            }
             if (code == 416 && total[0] > 0 && have >= total[0]) return Result.DONE;
             if (code >= 500 || code == 408 || code == 429) return Result.RETRY;
-            if (code >= 400) return Result.FATAL;
-            boolean append = have > 0 && code == 206;
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                return Result.FATAL;
+            }
+            boolean append = have > 0 && code == HttpURLConnection.HTTP_PARTIAL;
             if (!append) have = 0; // server ignored Range: start over
             long len = conn.getContentLengthLong();
             if (len > 0) total[0] = have + len;
@@ -207,7 +241,8 @@ public final class UpdateInstaller implements PlayerController.Installer {
                 long read = have;
                 int n;
                 int lastPct = -1;
-                while ((n = in.read(buf)) > 0) {
+                while ((n = in.read(buf)) != -1) {
+                    if (n == 0) continue;
                     fos.write(buf, 0, n);
                     read += n;
                     if (total[0] > 0) {
