@@ -104,16 +104,14 @@ fun AppNavigationRail(
     val overlay = nav.currentOverlay
     val t = expandProgress.coerceIn(0f, 1f)
 
-    val isMaximized = !system.isDesktop || system.hostWindow.maximized || system.hostWindow.fullscreen
-    val visibleRootItems = if (isMaximized) items else items.take(5)
-    val showAiChat = hasAiChat && (isMaximized || visibleRootItems.size < 5)
+    // Every destination and tool shows at any window size; the list scrolls when it
+    // does not fit. (Trimming to five items on non-maximized windows left 已下载,
+    // 睡眠定时, plugin actions and 桌面歌词 with no entry point at all.)
+    val visibleRootItems = items
+    val showAiChat = hasAiChat
     val visiblePrimaryCount = visibleRootItems.size + if (showAiChat) 1 else 0
-    val visibleTools = if (isMaximized) {
-        actions.items
-    } else {
-        actions.items.take((5 - visiblePrimaryCount).coerceAtLeast(0))
-    }
-    val showDesktopLyric = actions.desktopLyricAvailable && isMaximized
+    val visibleTools = actions.items
+    val showDesktopLyric = actions.desktopLyricAvailable
 
     val brandHeight = when {
         hostWindow && onToggleExpand != null -> topInset + 50.dp
