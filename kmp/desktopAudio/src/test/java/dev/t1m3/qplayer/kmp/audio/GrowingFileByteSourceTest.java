@@ -101,6 +101,33 @@ public class GrowingFileByteSourceTest {
         }
     }
 
+    @Test(timeout = 5_000)
+    public void opensAlreadyPromotedFileWhenPendingPathIsGone() throws Exception {
+        Path complete = Files.createTempFile("qplayer-grow-done-", ".cache");
+        Path missingPending = complete.resolveSibling(complete.getFileName() + ".missing");
+        Files.write(complete, new byte[]{7, 8, 9});
+        try (GrowingFileByteSource src = new GrowingFileByteSource(
+                missingPending.toString(), false, complete.toString())) {
+            byte[] buf = new byte[8];
+            assertEquals(3, src.read(buf, 0, 8));
+            assertEquals(-1, src.read(buf, 0, 8));
+        } finally {
+            Files.deleteIfExists(complete);
+        }
+    }
+
+    @Test(timeout = 5_000)
+    public void failsAfterMissingGraceWhenPendingDisappearsWithoutPromotion() throws Exception {
+        Path pending = Files.createTempFile("qplayer-grow-vanish-", ".part");
+        try (GrowingFileByteSource src = new GrowingFileByteSource(
+                pending.toString(), false, null, 80_000_000L)) {
+            Files.delete(pending);
+            assertThrows(IOException.class, () -> src.read(new byte[8], 0, 8));
+        } finally {
+            Files.deleteIfExists(pending);
+        }
+    }
+
     private static void assertWaiting(Future<?> future) throws Exception {
         try {
             future.get(150, TimeUnit.MILLISECONDS);

@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -62,16 +63,22 @@ final class HttpByteSource implements SeekableByteSource {
         downloader.start();
     }
 
-    private HttpURLConnection connect(long start, long revision) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+    private static final int MAX_REDIRECTS = 5;
+
+    private HttpURLConnection openAttempt(URL target, long start, long revision,
+                                          Map<String, String> activeHeaders) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) target.openConnection();
         synchronized (lock) {
-            if (closed || revision != requestRevision) throw new InterruptedIOException("audio request cancelled");
+            if (closed || revision != requestRevision) {
+                conn.disconnect();
+                throw new InterruptedIOException("audio request cancelled");
+            }
             connections.put(revision, conn);
         }
         conn.setConnectTimeout(10_000);
         conn.setReadTimeout(20_000);
         conn.setRequestProperty("User-Agent", "qplayer");
-        for (Map.Entry<String, String> header : headers.entrySet()) {
+        for (Map.Entry<String, String> header : activeHeaders.entrySet()) {
             String key = header.getKey();
             if ("Host".equalsIgnoreCase(key) || "Content-Length".equalsIgnoreCase(key)
                     || "Connection".equalsIgnoreCase(key) || "Range".equalsIgnoreCase(key)
@@ -80,14 +87,167 @@ final class HttpByteSource implements SeekableByteSource {
         }
         conn.setRequestProperty("Accept-Encoding", "identity");
         if (start > 0) conn.setRequestProperty("Range", "bytes=" + start + "-");
-        conn.setInstanceFollowRedirects(true);
+        conn.setInstanceFollowRedirects(false);
         return conn;
+    }
+
+    private HttpURLConnection connectWithRedirects(long start, long revision) throws IOException {
+        URL currentUrl = new URL(url);
+        validateHttpScheme(currentUrl);
+        boolean initialIsPrivate = hasNonGlobalAddress(currentUrl.getHost());
+        Map<String, String> activeHeaders = headers;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection conn = openAttempt(currentUrl, start, revision, activeHeaders);
+            int status;
+            try {
+                status = conn.getResponseCode();
+            } catch (IOException error) {
+                conn.disconnect();
+                throw error;
+            }
+            if (!isRedirectStatus(status)) {
+                return conn;
+            }
+            String location = conn.getHeaderField("Location");
+            conn.disconnect();
+            if (location == null || location.isEmpty() || hop == MAX_REDIRECTS) {
+                throw new IOException("HTTP audio redirect failed: " + status);
+            }
+            URL nextUrl = new URL(currentUrl, location);
+            validateHttpScheme(nextUrl);
+            screenRedirectTarget(nextUrl, initialIsPrivate);
+            if (!sameOrigin(currentUrl, nextUrl)) {
+                activeHeaders = stripSensitiveHeaders(activeHeaders);
+            }
+            currentUrl = nextUrl;
+        }
+        throw new IOException("HTTP audio redirect limit reached");
+    }
+
+    private static void validateHttpScheme(URL target) throws IOException {
+        String protocol = target.getProtocol();
+        String host = target.getHost();
+        if (host == null || host.isEmpty()
+                || !("https".equalsIgnoreCase(protocol) || "http".equalsIgnoreCase(protocol))) {
+            throw new IOException("unsupported audio URL protocol: " + protocol);
+        }
+    }
+
+    private static boolean hasNonGlobalAddress(String host) throws IOException {
+        for (InetAddress address : InetAddress.getAllByName(host)) {
+            if (isPrivateOrNonGlobalAddress(address)) return true;
+        }
+        return false;
+    }
+
+    private static void screenRedirectTarget(URL target, boolean initialIsPrivate) throws IOException {
+        for (InetAddress address : InetAddress.getAllByName(target.getHost())) {
+            if (!initialIsPrivate) {
+                if (isPrivateOrNonGlobalAddress(address)) {
+                    throw new IOException("blocked redirect to non-public audio address");
+                }
+            } else if (address.isLinkLocalAddress() || address.isAnyLocalAddress()) {
+                throw new IOException("blocked redirect to restricted local address");
+            }
+        }
+    }
+
+    private static boolean isPrivateOrNonGlobalAddress(InetAddress address) {
+        if (address == null) return true;
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress()
+                || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = address.getAddress();
+        if (raw.length == 4) {
+            return isNonGlobalIpv4(raw, 0);
+        }
+        if (raw.length == 16) {
+            int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            if ((b0 & 0xFE) == 0xFC) return true;
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return true;
+            if (b0 == 0xFE && (b1 & 0xC0) == 0xC0) return true;
+            if (b0 == 0xFF) return true;
+            if (b0 == 0x20 && b1 == 0x01 && (raw[2] & 0xFF) == 0x0D && (raw[3] & 0xFF) == 0xB8) return true;
+            if (b0 == 0x01 && b1 == 0x00 && hasZeroPrefix(raw, 2, 8)) return true;
+            if (hasZeroPrefix(raw, 0, 10)
+                    && ((raw[10] == 0 && raw[11] == 0)
+                    || ((raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF))) {
+                return isNonGlobalIpv4(raw, 12);
+            }
+            if (b0 == 0x00 && b1 == 0x64 && (raw[2] & 0xFF) == 0xFF && (raw[3] & 0xFF) == 0x9B) {
+                if (hasZeroPrefix(raw, 4, 12)) return isNonGlobalIpv4(raw, 12);
+                if (raw[4] == 0 && raw[5] == 1) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasZeroPrefix(byte[] raw, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (raw[i] != 0) return false;
+        }
+        return true;
+    }
+
+    private static boolean isNonGlobalIpv4(byte[] raw, int off) {
+        int b0 = raw[off] & 0xFF;
+        int b1 = raw[off + 1] & 0xFF;
+        int b2 = raw[off + 2] & 0xFF;
+        if (b0 == 0 || b0 == 10 || b0 == 127 || b0 >= 224) return true;
+        if (b0 == 100 && (b1 & 0xC0) == 64) return true;
+        if (b0 == 169 && b1 == 254) return true;
+        if (b0 == 172 && (b1 & 0xF0) == 16) return true;
+        if (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2)) return true;
+        if (b0 == 192 && b1 == 168) return true;
+        if (b0 == 198 && (b1 == 18 || b1 == 19)) return true;
+        if (b0 == 198 && b1 == 51 && b2 == 100) return true;
+        return b0 == 203 && b1 == 0 && b2 == 113;
+    }
+
+    private static boolean isRedirectStatus(int status) {
+        return status == HttpURLConnection.HTTP_MOVED_PERM
+                || status == HttpURLConnection.HTTP_MOVED_TEMP
+                || status == HttpURLConnection.HTTP_SEE_OTHER
+                || status == 307
+                || status == 308;
+    }
+
+    private static boolean sameOrigin(URL a, URL b) {
+        return a.getProtocol().equalsIgnoreCase(b.getProtocol())
+                && a.getHost().equalsIgnoreCase(b.getHost())
+                && effectivePort(a) == effectivePort(b);
+    }
+
+    private static int effectivePort(URL target) {
+        int port = target.getPort();
+        if (port >= 0) return port;
+        if ("https".equalsIgnoreCase(target.getProtocol())) return 443;
+        if ("http".equalsIgnoreCase(target.getProtocol())) return 80;
+        return target.getDefaultPort();
+    }
+
+    private static Map<String, String> stripSensitiveHeaders(Map<String, String> current) {
+        if (current.isEmpty()) return current;
+        Map<String, String> filtered = null;
+        for (Map.Entry<String, String> entry : current.entrySet()) {
+            String key = entry.getKey();
+            if ("Authorization".equalsIgnoreCase(key)
+                    || "Proxy-Authorization".equalsIgnoreCase(key)
+                    || "Cookie".equalsIgnoreCase(key)) {
+                if (filtered == null) filtered = new LinkedHashMap<>(current);
+                filtered.remove(key);
+            }
+        }
+        return filtered != null ? Collections.unmodifiableMap(filtered) : current;
     }
 
     private void download(long start, long revision) {
         HttpURLConnection conn = null;
         try (RandomAccessFile writer = new RandomAccessFile(tempFile, "rw")) {
-            conn = connect(start, revision);
+            conn = connectWithRedirects(start, revision);
             int status = conn.getResponseCode();
             long responseEnd;
             long responseTotal;
