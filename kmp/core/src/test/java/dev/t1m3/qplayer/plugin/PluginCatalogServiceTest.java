@@ -64,6 +64,23 @@ public class PluginCatalogServiceTest {
         }
     }
 
+    @Test public void downloadAndVerifyRejectsTraversalVersions() {
+        PluginCatalogService service = new PluginCatalogService(
+                new PluginPackageVerifier(), Collections.singletonList(source()),
+                (url, limit) -> new byte[0]);
+        for (String bad : Arrays.asList("../evil", "1.0..2", "a/b", ".hidden")) {
+            PluginCatalogEntry entry = new PluginCatalogEntry();
+            entry.id = "netease";
+            entry.name = "N";
+            entry.version = bad;
+            entry.downloadUrl = "https://example.invalid/p.qplug";
+            entry.homepage = "https://example.invalid";
+            entry.publisherKey = PUBLISHER_KEY;
+            org.junit.Assert.assertThrows(IOException.class,
+                    () -> service.downloadAndVerify(entry));
+        }
+    }
+
     @Test
     public void cancellationWaitsForInjectedDownloaderExitAndDoesNotRetry() throws Exception {
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);

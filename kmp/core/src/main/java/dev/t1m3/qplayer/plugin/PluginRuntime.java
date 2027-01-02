@@ -8,6 +8,7 @@ import org.mozilla.javascript.ContextFactory;
 import org.mozilla.javascript.Function;
 import org.mozilla.javascript.NativeArray;
 import org.mozilla.javascript.NativeObject;
+import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.Script;
 import org.mozilla.javascript.ScriptRuntime;
 import org.mozilla.javascript.Scriptable;
@@ -215,12 +216,12 @@ public final class PluginRuntime implements AutoCloseable {
         return new BaseFunction() {
             @Override public Object call(Context cx, Scriptable callScope, Scriptable thisObj, Object[] args) {
                 if (args.length != 1 || !(args[0] instanceof String)) {
-                    throw new PluginExecutionException("require expects one relative path");
+                    throw Context.reportRuntimeError("require expects one relative path");
                 }
                 try {
                     return loadModule(cx, normalizeModule((String) args[0], parent));
                 } catch (IOException e) {
-                    throw new PluginExecutionException("cannot load plugin module", e);
+                    throw Context.reportRuntimeError("cannot load plugin module: " + e.getMessage());
                 }
             }
         };
@@ -230,9 +231,9 @@ public final class PluginRuntime implements AutoCloseable {
         return new BaseFunction() {
             @Override public Object call(Context cx, Scriptable callScope, Scriptable thisObj, Object[] args) {
                 if (args.length != 1 || !(args[0] instanceof Scriptable)) {
-                    throw new PluginExecutionException("qplayer.register expects one plugin object");
+                    throw Context.reportRuntimeError("qplayer.register expects one plugin object");
                 }
-                if (registered != null) throw new PluginExecutionException("plugin registered twice");
+                if (registered != null) throw Context.reportRuntimeError("plugin registered twice");
                 registered = (Scriptable) args[0];
                 return Undefined.instance;
             }
@@ -246,7 +247,7 @@ public final class PluginRuntime implements AutoCloseable {
                 PluginPermission required = PluginHostMethods.requiredPermission(method);
                 if ((required == null && !isUnprivilegedMethod(method))
                         || (required != null && !permissions.contains(required))) {
-                    throw new PluginExecutionException("permission denied for host method " + method);
+                    throw Context.reportRuntimeError("permission denied for host method " + method);
                 }
                 Map<String, Object> arguments = args.length > 1
                         ? asMap(fromJs(args[1])) : Collections.emptyMap();
@@ -398,7 +399,7 @@ public final class PluginRuntime implements AutoCloseable {
     private static Scriptable toJsObject(Map<String, Object> value, Scriptable scope) {
         Scriptable object = Context.getCurrentContext().newObject(scope);
         for (Map.Entry<String, Object> entry : value.entrySet()) {
-            object.put(entry.getKey(), object, toJs(entry.getValue(), scope));
+            putJsProperty(object, entry.getKey(), toJs(entry.getValue(), scope));
         }
         return object;
     }
@@ -411,7 +412,7 @@ public final class PluginRuntime implements AutoCloseable {
             Scriptable object = Context.getCurrentContext().newObject(parent);
             for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
                 String key = String.valueOf(entry.getKey());
-                object.put(key, object, toJs(entry.getValue(), parent));
+                putJsProperty(object, key, toJs(entry.getValue(), parent));
             }
             return object;
         }
@@ -514,10 +515,39 @@ public final class PluginRuntime implements AutoCloseable {
         return value instanceof Map ? (Map<String, Object>) value : Collections.emptyMap();
     }
 
+    private static void putJsProperty(Scriptable object, String key, Object val) {
+        int index = parseJsArrayIndex(key);
+        if (index >= 0) {
+            object.put(index, object, val);
+        } else {
+            object.put(key, object, val);
+        }
+    }
+
+    private static int parseJsArrayIndex(String key) {
+        if (key == null || key.isEmpty()) return -1;
+        int len = key.length();
+        if (len == 1) {
+            char c = key.charAt(0);
+            return (c >= '0' && c <= '9') ? (c - '0') : -1;
+        }
+        if (len > 10 || key.charAt(0) < '1' || key.charAt(0) > '9') return -1;
+        long value = 0L;
+        for (int i = 0; i < len; i++) {
+            char c = key.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            value = value * 10L + (c - '0');
+        }
+        return value <= Integer.MAX_VALUE ? (int) value : -1;
+    }
+
     private static Throwable unwrap(Throwable error) {
         Throwable value = error;
         while ((value instanceof CompletionException || value instanceof java.util.concurrent.ExecutionException)
                 && value.getCause() != null) value = value.getCause();
+        if (value instanceof RhinoException) {
+            return new PluginExecutionException(((RhinoException) value).details(), value);
+        }
         return value;
     }
 

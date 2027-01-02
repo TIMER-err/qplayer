@@ -156,6 +156,44 @@ public class PluginRuntimeTest {
                 () -> PluginRuntime.start(temporary.getRoot().toPath(), manifest, noOpHost()));
     }
 
+    @Test
+    public void numericStringMapKeysAreReadableInJavascript() throws Exception {
+        Files.write(temporary.getRoot().toPath().resolve("main.js"), (
+                "module.exports = { handlers: {\n"
+                + " read: function(arg) { return { zero: arg.map['0'], fortyTwo: arg.map['42'], neg: arg.map['01'] }; }\n"
+                + "} };\n").getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> numericMap = new java.util.LinkedHashMap<>();
+        numericMap.put("0", "a");
+        numericMap.put("42", "b");
+        numericMap.put("01", "c");
+        try (PluginRuntime runtime = PluginRuntime.start(
+                temporary.getRoot().toPath(), manifest(), noOpHost())) {
+            Map<?, ?> result = (Map<?, ?>) runtime.invoke(
+                    "read", Collections.<String, Object>singletonMap("map", numericMap))
+                    .get(2, TimeUnit.SECONDS);
+            assertEquals("a", result.get("zero"));
+            assertEquals("b", result.get("fortyTwo"));
+            assertEquals("c", result.get("neg"));
+        }
+    }
+
+    @Test
+    public void deniedHostCallRejectsPromiseCatchBranch() throws Exception {
+        Files.write(temporary.getRoot().toPath().resolve("main.js"), (
+                "module.exports = { handlers: {\n"
+                + " denied: function() {\n"
+                + "   return Promise.resolve().then(function() { return qplayer.call('http.request', {}); })\n"
+                + "     .then(function() { return 'unexpected'; }, function(err) { return 'caught:' + String(err); });\n"
+                + " }\n"
+                + "} };\n").getBytes(StandardCharsets.UTF_8));
+        try (PluginRuntime runtime = PluginRuntime.start(
+                temporary.getRoot().toPath(), manifest(), noOpHost())) {
+            Object value = runtime.invoke("denied", Collections.emptyMap())
+                    .get(2, TimeUnit.SECONDS);
+            org.junit.Assert.assertTrue(String.valueOf(value).startsWith("caught:"));
+        }
+    }
+
     private static PluginManifest manifest() {
         PluginManifest manifest = new PluginManifest();
         manifest.schemaVersion = 1;

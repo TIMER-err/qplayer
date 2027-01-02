@@ -77,6 +77,8 @@ public final class PluginCatalogService implements AutoCloseable {
 
     private static final int MAX_RELEASE_BYTES = 2 * 1024 * 1024;
     private static final long MAX_PLUGIN_BYTES = 64L * 1024L * 1024L;
+    private static final java.util.regex.Pattern SAFE_VERSION =
+            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9._+-]{0,63}");
     private final PluginPackageVerifier packageVerifier;
     private final CatalogLoader catalogLoader;
     private final CatalogDownloader catalogDownloader;
@@ -288,28 +290,36 @@ public final class PluginCatalogService implements AutoCloseable {
     private VerifiedPluginPackage downloadAndVerifyTracked(PluginCatalogEntry entry, String[] candidates)
             throws IOException, GeneralSecurityException {
         validateEntry(entry);
-        Path target = AppDirs.cacheDir().resolve("plugin-downloads")
-                .resolve(entry.id + "-" + entry.version + ".qplug").normalize();
-        Files.createDirectories(target.getParent());
+        Path downloadsDir = AppDirs.cacheDir().resolve("plugin-downloads").toAbsolutePath().normalize();
+        Path target = downloadsDir.resolve(entry.id + "-" + entry.version + ".qplug").normalize();
+        if (!target.startsWith(downloadsDir) || !downloadsDir.equals(target.getParent())) {
+            throw new IOException("plugin download path escapes cache directory");
+        }
+        Files.createDirectories(downloadsDir);
         Path pending = StorageFiles.pendingPath(target);
         try {
             downloadFirst(candidates, pending, MAX_PLUGIN_BYTES);
             network.checkCancelled();
-            StorageFiles.replace(pending, target);
             PublicKey publisher = decodeKey(entry.publisherKey);
             // The pinned publisher key, not the release tag, is the trust anchor:
             // require a signature from it and require the package to be the plugin
-            // this source is pinned for. The version is whatever the signed
-            // manifest says, since the tag is only a naming convention.
-            VerifiedPluginPackage verified = packageVerifier.verify(target, publisher, false);
-            if (!entry.id.equals(verified.manifest().id)) {
+            // this source is pinned for. Verify pending BEFORE promoting to target
+            // so unverified bytes never land at the final cache path.
+            VerifiedPluginPackage verifiedPending = packageVerifier.verify(pending, publisher, false);
+            if (!entry.id.equals(verifiedPending.manifest().id)) {
                 throw new GeneralSecurityException("plugin package identity mismatch");
             }
-            if (!entry.version.equals(verified.manifest().version)) {
+            if (!entry.version.equals(verifiedPending.manifest().version)) {
                 Logger.warn("plugin {} release tag {} does not match manifest version {}",
-                        entry.id, entry.version, verified.manifest().version);
+                        entry.id, entry.version, verifiedPending.manifest().version);
             }
-            return verified;
+            StorageFiles.replace(pending, target);
+            return new VerifiedPluginPackage(
+                    target,
+                    verifiedPending.manifest(),
+                    verifiedPending.hashes(),
+                    verifiedPending.signed(),
+                    verifiedPending.packageDigest());
         } finally {
             Files.deleteIfExists(pending);
         }
@@ -339,8 +349,7 @@ public final class PluginCatalogService implements AutoCloseable {
         if (entry == null) throw new IOException("plugin entry is null");
         try { dev.t1m3.qplayer.media.MediaId.validateProvider(entry.id); }
         catch (IllegalArgumentException error) { throw new IOException("invalid plugin id", error); }
-        if (entry.name == null || entry.name.isEmpty()
-                || entry.version == null || entry.version.isEmpty()) {
+        if (entry.name == null || entry.name.isEmpty() || !isSafeVersion(entry.version)) {
             throw new IOException("plugin entry fields are invalid");
         }
         if (entry.downloadUrl == null || !entry.downloadUrl.startsWith("https://")
@@ -349,6 +358,12 @@ public final class PluginCatalogService implements AutoCloseable {
         }
         try { decodeKey(entry.publisherKey); }
         catch (GeneralSecurityException error) { throw new IOException("publisher key is invalid", error); }
+    }
+
+    private static boolean isSafeVersion(String version) {
+        return version != null
+                && SAFE_VERSION.matcher(version).matches()
+                && !version.contains("..");
     }
 
     private static PublicKey decodeKey(String base64) throws GeneralSecurityException {
